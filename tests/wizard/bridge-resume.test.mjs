@@ -230,7 +230,7 @@ test('missing pairing and occupied listener give different recovery instructions
   const port=server.address().port
   await bridge.restore({load:()=>({port,key:'1'.repeat(64)})})
   await assert.rejects(async()=>bridge.call(inspect,{}),/already in use.*existing assistant/)
-  assert.throws(()=>bridge.call(inspect,{}),/already in use/)
+  await assert.rejects(async()=>bridge.call(inspect,{}),/already in use/)
 })
 
 test('a tool result from an incompatible version is rejected without losing the authenticated link',async t=>{
@@ -319,4 +319,62 @@ test('restart credentials rotate per profile and origin, without storing a one-t
   if(process.platform!=='win32')assert.equal((await stat(join(home,files[0]))).mode&0o077,0)
   store.revoke(second)
   assert.deepEqual(await readdir(home),[])
+})
+
+test('a later call listens again, with the current record, after the port was busy',async t=>{
+  const old=createServer()
+  old.listen(0,'127.0.0.1')
+  await once(old,'listening')
+  t.after(()=>old.close())
+  const port=old.address().port
+  const bridge=createBridge(origin,port)
+  t.after(()=>bridge.close())
+  let key=crypto.randomUUID()
+  await bridge.restore({load:()=>({port,key}),save:()=>true,revoke(){}})
+  await assert.rejects(async()=>bridge.call(inspect,{}),/already in use/)
+  await assert.rejects(async()=>bridge.call(inspect,{}),/already in use.*existing assistant/)
+  // The old process rotates the key, then exits.
+  key=crypto.randomUUID()
+  await new Promise(resolve=>old.close(resolve))
+  await assert.rejects(async()=>bridge.call('humanoit_open_panel',{panel:'Hair'}),/disconnected.*poll/)
+  const socket=new WebSocket('ws://127.0.0.1:'+port+endpoint,{origin})
+  await once(socket,'open')
+  const nonce=crypto.randomUUID()
+  socket.send(JSON.stringify({nonce}))
+  assert.deepEqual(await receive(socket),{signature:await sign(key,nonce,'bridge')})
+  socket.send(JSON.stringify({signature:await sign(key,nonce,'editor')}))
+  // The write that failed above is not replayed. The next request is this read.
+  await respond(socket,bridge.call(inspect,{}))
+})
+
+test('an explicit disconnect is not resumed until a new record exists',async t=>{
+  const port=await reservePort()
+  const bridge=createBridge(origin,port)
+  t.after(()=>bridge.close())
+  // A store that cannot remove its record, as on a read-only host.
+  let record={port,key:crypto.randomUUID()}
+  const url='ws://127.0.0.1:'+port+endpoint
+  async function connect(){
+    let key=record.key
+    const socket=new WebSocket(url,{origin})
+    await once(socket,'open')
+    const nonce=crypto.randomUUID()
+    socket.send(JSON.stringify({nonce}))
+    await receive(socket)
+    socket.send(JSON.stringify({signature:await sign(key,nonce,'editor')}))
+    return socket
+  }
+  await bridge.restore({load:()=>record,save:()=>false,revoke(){}})
+  const read=bridge.call(inspect,{})
+  const socket=await connect()
+  await respond(socket,read)
+  await disconnect(socket,1000)
+  // The server's close event can follow the client's.
+  await new Promise(resolve=>setTimeout(resolve,50))
+  assert.throws(()=>bridge.call(inspect,{}),/ended this pairing/)
+  await assert.rejects(once(new WebSocket(url,{origin}),'open'),/ECONNREFUSED/)
+  record={port,key:crypto.randomUUID()}
+  const resumed=bridge.call(inspect,{})
+  await new Promise(resolve=>setTimeout(resolve,50))
+  await respond(await connect(),resumed)
 })

@@ -17,9 +17,12 @@ export function createBridge(origin,defaultPort=port,discovery){
   let liveTools
   editorOrigin(origin)
   let listener,peer,pending,pairing,profile,suspended=false,sessionOnly=false,unavailable
+  // retry: a later call can listen again from the saved record. revoked: a
+  // key the editor ended, if its record could not be removed.
+  let retry=false,revoked
   function close(reason='The editor disconnected. Pair again.'){
     const server=listener
-    suspended=false
+    suspended=retry=false
     listener=peer=null
     liveTools=undefined
     discovery?.reset()
@@ -34,11 +37,24 @@ export function createBridge(origin,defaultPort=port,discovery){
     if(saved&&!listener)return pair(saved.key,undefined,saved.port,true)
     if(!saved)unavailable='No saved MCP pairing for this configuration. Use the exact server path, editor URL and --profile from the editor. If they match and MCP is enabled, choose Renew pairing and copy in AI assistant settings. Use humanoit_pair only with fresh instructions.'
   }
+  // Read the record again. Another process can have rotated its key.
+  function recover(){
+    const saved=profile?.load()
+    if(!saved||saved.key===revoked)return
+    pair(saved.key,undefined,saved.port,true)
+    const server=listener
+    return new Promise(resolve=>{
+      server.once('listening',resolve)
+      server.once('error',resolve)
+      server.once('close',resolve)
+    })
+  }
   function pair(code,signal,listenPort=defaultPort,resume=false){
     if(signal?.aborted)return Promise.reject(Error('Pairing cancelled.'))
     if(suspended&&!peer)close('A new pairing replaced the suspended editor.')
     if(listener)throw Error('A session is already connected or waiting for this MCP client.')
     unavailable=undefined
+    retry=false
     return new Promise((resolve,reject)=>{
       const server=listener=new WebSocketServer({
         host:'127.0.0.1',port:listenPort,path:endpoint,maxPayload:maxOutput,perMessageDeflate:false,
@@ -64,6 +80,7 @@ export function createBridge(origin,defaultPort=port,discovery){
           'MCP port '+listenPort+' is already in use. Use the existing assistant process or close the duplicate before restarting with the same configuration. Keep the saved pairing.':
           'Cannot start the local bridge. Check the loopback port.'
         close(unavailable)
+        retry=resume&&error.code==='EADDRINUSE'
       })
       server.on('connection',socket=>{
         let expected,next,nonce,catalogId,checking=false
@@ -82,8 +99,11 @@ export function createBridge(origin,defaultPort=port,discovery){
           // or close with no status during navigation. Disable sends 1000.
           if(status===1000){
             profile?.revoke(code)
+            revoked=profile?.load()?.key
             unavailable='The editor ended this pairing. Stop and wait for the user to pair again.'
-            return close(unavailable)
+            close(unavailable)
+            retry=true
+            return
           }
           if(![editorSuspend,1001,1005,1006].includes(status))return close()
           peer=null
@@ -153,6 +173,11 @@ export function createBridge(origin,defaultPort=port,discovery){
     })
   }
   function call(name,args,signal,onProgress){
+    const ready=retry&&!listener?recover():undefined
+    if(ready)return ready.then(()=>{
+      if(!listener)throw Error(unavailable)
+      return call(name,args,signal,onProgress)
+    })
     // A call may arrive after the close frame but before ws reports its
     // status. Never queue edits or replay anything already sent.
     const waiting=suspended||(peer&&peer.readyState!==peer.OPEN)
