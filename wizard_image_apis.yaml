@@ -39,25 +39,25 @@ models:
     api_key_ref: ARK_API_KEY
 
   - provider_name: BytePlus Ark
-    model_name: seedream-5-5-261028
+    model_name: dola-seedream-5-5-261028
     url: https://ark.ap-southeast.bytepluses.com/api/v3
     friendly_name: seedream-5.5-nsfw
     api_key_ref: ARK_API_KEY
 
   - provider_name: BytePlus Ark
-    model_name: seedream-5-0-lite-260128
+    model_name: seedream-5-0-260128
     url: https://ark.ap-southeast.bytepluses.com/api/v3
     friendly_name: seedream-5-0-nsfw
     api_key_ref: ARK_API_KEY
 
   - provider_name: BytePlus Ark
-    model_name: seedream-5-0-pro-260628
+    model_name: dola-seedream-5-0-pro-260628
     url: https://ark.ap-southeast.bytepluses.com/api/v3
     friendly_name: seedream-5-0-pro-nsfw
     api_key_ref: ARK_API_KEY
 
   - provider_name: BytePlus Ark
-    model_name: seedream-5-0-flash-260915
+    model_name: dola-seedream-5-0-flash-260915
     url: https://ark.ap-southeast.bytepluses.com/api/v3
     friendly_name: seedream-5-0-flash-nsfw
     api_key_ref: ARK_API_KEY

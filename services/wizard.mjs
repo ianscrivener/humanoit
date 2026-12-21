@@ -6,6 +6,8 @@ import {providerConfig} from './api-keys.mjs'
 import {defaultImageModelsPath,loadImageModels,seedreamImage,seedreamRequest} from './image-models.mjs'
 
 const gemini='https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent'
+// The browser sends this ID when the user selects the built-in model.
+const nanoBanana='nano-banana'
 const tripo='https://openapi.tripo3d.ai/v3'
 const requests={generate:19e6,scan:68e6,poll:512}
 const taskId=id=>typeof id==='string'&&/^[\w-]{6,120}$/.test(id)
@@ -27,6 +29,15 @@ function picture(value,scan=false){
   return {mimeType:prefix[1],data}
 }
 
+// Return only a short error code, for example ModelNotOpen. Provider messages
+// can contain private data.
+async function errorCode(response){
+  try{
+    const code=JSON.parse((await response.text()).slice(0,65536))?.error?.code
+    return typeof code==='string'&&/^[A-Za-z][A-Za-z.]{2,80}$/.test(code)?', '+code:''
+  }catch{return ''}
+}
+
 // Never forward provider errors, signed URLs or raw transport errors. They may
 // echo submitted images, local paths or credentials.
 async function request(fetcher,provider,url,init,limit,binary=false){
@@ -36,7 +47,7 @@ async function request(fetcher,provider,url,init,limit,binary=false){
     if(binary)check(response.ok,'Tripo completed the scan but its download failed (HTTP '+status+'). Resume the saved job for a fresh download link.')
     check(status!==429,provider+' quota reached. Check billing and rate limits.')
     check(![401,403].includes(status),'Check your '+provider+' key and provider access.')
-    check(response.ok,provider+' request failed (HTTP '+status+'). Check the job before retrying.')
+    if(!response.ok)throw new WizardError(provider+' request failed (HTTP '+status+await errorCode(response)+'). Check the job before retrying.')
     const chunks=[]
     let size=0
     for await(const chunk of response.body){
@@ -87,8 +98,7 @@ export function createWizardService(env,dir,fetcher=fetch,modelsPath=defaultImag
     }
     return result
   }
-  // Image models listed in wizard_image_apis.yaml. An input without modelId
-  // keeps the built-in Nano Banana path.
+  // Image models listed in wizard_image_apis.yaml. Nano Banana is built in.
   async function generateWithModel(input,signal){
     const {modelId,images,prompt,aspectRatio}=input
     check(typeof modelId==='string','Choose an image model.')
@@ -117,7 +127,7 @@ export function createWizardService(env,dir,fetcher=fetch,modelsPath=defaultImag
     check(typeof prompt==='string'&&prompt.trim()&&prompt.length<=16000,'Provide a prompt up to 16,000 characters.')
     check(['9:16','16:9','1:1','3:4','4:3','2:3','3:2'].includes(aspectRatio)&&['1K','2K','4K'].includes(imageSize),'Unsupported image dimensions.')
     check(Array.isArray(images)&&images.length>=1&&images.length<=14,'Choose between 1 and 14 references.')
-    if(input.modelId!==undefined)return generateWithModel(input,signal)
+    if(input.modelId!==undefined&&input.modelId!==nanoBanana)return generateWithModel(input,signal)
     check(env.integrations?.geminiEnabled!==false,'Enable Nano Banana in Settings.')
     const key=env.GEMINI_API_KEY
     check(key,'Add your Gemini key in Settings → Nano Banana.')
@@ -205,9 +215,12 @@ export function createWizardService(env,dir,fetcher=fetch,modelsPath=defaultImag
   }
   // Never return URLs or key values. The browser only needs names and status.
   async function models(){
-    return (await loadImageModels(modelsPath)).map(({id,shortName,provider,adapter,apiKeyRef})=>({
-      id,shortName,provider,usable:!!adapter&&!!apiKeyRef&&!!env.keyFor?.(apiKeyRef)
+    const listed=(await loadImageModels(modelsPath)).map(({id,shortName,provider,adapter,apiKeyRef})=>({
+      id,shortName,provider,settings:adapter?apiKeyRef:null,
+      status:!adapter||!apiKeyRef?'unsupported':env.keyFor?.(apiKeyRef)?'ready':'key'
     }))
+    return [{id:nanoBanana,shortName:'Nano Banana',provider:'Google',settings:'gemini',
+      status:!env.GEMINI_API_KEY?'key':env.integrations?.geminiEnabled===false?'disabled':'ready'},...listed]
   }
   return {generate,scan,poll,models}
 }
@@ -220,7 +233,8 @@ export function wizardMiddleware(service){
     const {host,origin}=req.headers
     if(!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)||
       !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||
-      origin!==(req.socket.encrypted?'https://':'http://')+host||req.headers['x-humanoit']!=='wizard')
+      // Browsers omit Origin on a same-origin GET.
+      origin!==(req.socket.encrypted?'https://':'http://')+host&&(origin||req.method!=='GET')||req.headers['x-humanoit']!=='wizard')
       return fail(403,'Local editor access only.')
     const route=req.url.slice(1)
     if(req.method==='GET'&&route==='models'){
