@@ -7,8 +7,10 @@ import {createRequire} from 'node:module'
 const dataDir=()=>humanoitPaths().settings
 // Missing switches preserve the behavior of existing installations.
 const switches=['geminiEnabled','geminiHair','geminiLips','tripoEnabled','tripoSingle','tripoMulti']
+// Image model keys use environment-style names, for example ARK_API_KEY.
+const keyRef=id=>typeof id==='string'&&/^[A-Z][A-Z0-9_]{2,63}$/.test(id)
 const valid=data=>data&&typeof data==='object'&&!Array.isArray(data)&&Object.entries(data).every(([id,key])=>
-  switches.includes(id)?typeof key==='boolean':['gemini','tripo'].includes(id)&&(key===null||typeof key==='string'&&/^[!-~]{1,1024}$/.test(key)))
+  switches.includes(id)?typeof key==='boolean':(['gemini','tripo'].includes(id)||keyRef(id))&&(key===null||typeof key==='string'&&/^[!-~]{1,1024}$/.test(key)))
 
 // Local, infrequent operations. Read on demand so dev, preview and restarted
 // servers share changes without rebuilding services or resetting paid job IDs.
@@ -57,7 +59,9 @@ export function providerConfig(server,store=keyStore()){
     FORMA_TRIPO_MODEL:env.FORMA_TRIPO_MODEL,
     get integrations(){return store.status()},
     get GEMINI_API_KEY(){return store.read().gemini},
-    get TRIPO_API_KEY(){return store.read().tripo}
+    get TRIPO_API_KEY(){return store.read().tripo},
+    // Image models name their key in wizard_image_apis.yaml (api_key_ref).
+    keyFor(ref){return keyRef(ref)?store.read()[ref]:undefined}
   }
 }
 

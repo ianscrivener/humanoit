@@ -1,5 +1,6 @@
 import {fittingTemplateId} from './model.js'
 import {localFetch} from '../platform/companion.js'
+import {preferredImageModel} from './image-model.js'
 
 // The duplicate profile on a back sheet is a scale guide. Only a front job
 // owns its side slot, so a back revision can never overwrite that profile.
@@ -118,6 +119,7 @@ async function splitSheet(job,data,signal){
 export async function generate(options){
   const {imageUrl,signal,job}=options
   const {ids,prompt,aspectRatio}=generationPlan(options)
+  const modelId=options.modelId??preferredImageModel()
   const images=[]
   for(const id of ids){
     signal?.throwIfAborted()
@@ -127,7 +129,7 @@ export async function generate(options){
   const response=await localFetch('wizard','/api/humanoit/wizard/generate',{
     method:'POST',signal,redirect:'error',cache:'no-store',
     headers:{'X-Humanoit':'wizard','Content-Type':'application/json'},
-    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K'})
+    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K',...(modelId?{modelId}:{})})
   },{interactive:false})
   const result=await response.json().catch(()=>null)
   if(!response.ok||!result)throw Error(result?.error||'Cannot generate images. Check Companion and Nano Banana settings.')

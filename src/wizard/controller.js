@@ -353,7 +353,7 @@ function begin(event,signal,ctx,options={}){
     if(!state.tripo)throw Error('Enable Tripo in New Human first.')
     if(!projectStore||projectStore.connected===false)throw Error('Connect a Projects folder before scanning.')
   }else{
-    if(!state.allowGeneration)throw Error('Enable Nano Banana in New Human first.')
+    if(!state.allowGeneration)throw Error('Enable image generation in New Human first.')
     generationPlan({...event,state})
   }
   const name=event.job||type

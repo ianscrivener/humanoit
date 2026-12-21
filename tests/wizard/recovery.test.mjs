@@ -166,7 +166,7 @@ if(process.env.WIZARD_BROWSER==='1'){
     assert.equal(disabled.allowGeneration,false)
     assert.equal(disabled.tripo,false)
     assert.deepEqual((await poll(disabled.revision)).state,disabled)
-    await assert.rejects(update(disabled.revision,{type:'generate',nodeId:'ideation',job:'master'}),/Enable Nano Banana/)
+    await assert.rejects(update(disabled.revision,{type:'generate',nodeId:'ideation',job:'master'}),/Enable image generation/)
     for(const type of ['generation','tripo'])await dispatch({type,enabled:true})
     const fresh=await page.evaluate(async()=> (await import('/controller.js')).newWizard())
     assert.notEqual(fresh.id,wizardId)
