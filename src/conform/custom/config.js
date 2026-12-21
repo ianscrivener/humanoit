@@ -191,7 +191,7 @@ export function prepareFit(b,positionsCm,triangles,options={}){
     check(!!options.aligned||!!alignHead||(!autoSolve&&!!initial),
       'Start with 3 matched head points or supply aligned:true for an already aligned head.')
     if(alignHead){
-      check(keypoints.length>=12||views.points+views.curveRays>=3,'Place at least 3 matched points on the head or use a combined scan.')
+      check(keypoints.length/4+views.points+views.curveRays>=3,'Place at least 3 matched points on the head or use a combined scan.')
       start.fill(0,444,450);start[580]=1
     }
     for(let i=0;i<keypoints.length;i+=4)check(keypoints[i]<faceVertexCount,'Place all pins on the head for a single head scan.')
@@ -233,5 +233,7 @@ export function prepareFit(b,positionsCm,triangles,options={}){
   if(views.values.length)for(const stage of stages)stage.camera=viewSchedule(stage,options)
   check(stages.some(s=>s.kind===4||(s.kind===0&&s.settings.icp>0)||(s.kind===1&&s.values[2]>0))||keypoints.length>0||views.values.length>0,'Place pins or enable surface matching.')
   return {target,second,keypoints,start,stages,pipeline,variant:second?'combined':variant,angles,preview:!!options.preview,solveFace,faceSeed,priorFace,priorSeam,alignHead,views,
+    partialHead:headOnly&&options.partialHead===true,
+    headAlignment:{lockScale:!!options.lockScale,fitRotation:options.fitRotation!==false},
     alignBody:!headOnly&&(autoSolve||options.align===true),weld:options.weld!==false,flip:!!options.flipWinding,autoSolve:!!autoSolve}
 }

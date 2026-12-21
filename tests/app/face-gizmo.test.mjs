@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {OrthographicCamera,PerspectiveCamera,Vector3} from 'three'
-import {handles,handleDrag} from '../../src/app/face-gizmo.js'
+import {handles,handleDrag,screenMove} from '../../src/app/face-gizmo.js'
 
 const mark={id:'left',mirror:'right',vertex:0}
 function scene(camera=new OrthographicCamera(-.4,.4,.4,-.4),yaw=0){
@@ -59,4 +59,18 @@ test('single-axis hit drags use the projected pivot and marker speed',()=>{
   drag(event(450,400))
   drag(event(470,415))
   assert.deepEqual(edits,[{marker:mark,field:'translation',value:[10,0,0]}])
+})
+
+test('a perspective face drag follows the press plane after a depth change and returns exactly to zero',()=>{
+  const ctx=scene(new PerspectiveCamera(50,1),38)
+  ctx.s.look={faceFidelity:true}
+  const viewport={getBoundingClientRect:()=>({width:800,height:800,left:0,top:0})}
+  const start={clientX:400,clientY:400}
+  const drag=screenMove(ctx,mark,viewport,start)
+  const target={clientX:448,clientY:402}
+  const expected=drag(target)
+  ctx.model.positions[2]+=.065
+  drag({clientX:498,clientY:503,shiftKey:true})
+  assert.deepEqual(drag(target),expected)
+  assert.deepEqual(drag(start),[0,0,0])
 })

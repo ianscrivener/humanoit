@@ -6,6 +6,7 @@ import {tx} from './project-library.js'
 import {athleticKey} from '../epic/definition.js'
 export {listProjects} from './project-library.js'
 import {voiceSlot,checkVoice} from '../motion/voice.js'
+import {performanceSlot,checkPerformance} from '../motion/performance-take.js'
 import {restProfile} from '../extremities/rest-profile.js'
 import {checkedFootDetail} from '../extremities/foot-detail.js'
 import {checkedHandDetail} from '../extremities/hand-detail.js'
@@ -21,10 +22,13 @@ import {checkFaceSteps} from '../head/operations.js'
 import {web} from '../platform/host.js'
 import {normalizeSavedProject} from './legacy-project.js'
 import {detachRig,rigSlots,validateRig} from '../rig/schema.js'
-import {checkedSides} from '../portrait/eye-settings.js'
+import {checkedSides,validatePupilResponse} from '../portrait/eye-settings.js'
 import {namedFeatures,dentalSettings,lashSettings} from '../portrait/head-properties.js'
 import {unpackFaceMap} from '../skin/face-map.js'
 import {libraryId} from '../skin/parameters.js'
+import {checkPartOffsets} from '../head/part-offsets.js'
+import {checkPerformanceValues,readFidelity} from '../portrait/fidelity-file.js'
+import {normalizePosed,posedSlots,posedDefaults,validatePoseCharts} from '../skin/posed-settings.js'
 import {validateLipLook} from '../lips/map.js'
 import {checkedLipPreset} from '../lips/recipe.js'
 import {checkedMakeup,namedMakeup} from '../portrait/makeup.js'
@@ -123,7 +127,15 @@ export function normalizeProject(input,library){
     if(lipMap!==undefined)maps.lipMap=lipMap
     ordinary.look=look
   }
+  // Fixed-size binary offsets, like skin charts, exceed the string budget.
+  const offsets=ordinary.head?.partOffsets
+  if(offsets!==undefined){
+    checkPartOffsets(offsets)
+    ordinary.head={...ordinary.head}
+    delete ordinary.head.partOffsets
+  }
   const source=safe(ordinary)
+  if(offsets!==undefined)source.head.partOffsets={...offsets}
   if(plain(source.look))Object.assign(source.look,maps)
   const engine=source.engine==='momentum'?'momentum':'epic'
   const key=engine==='epic'&&source.version===3&&source.preset==='petite'?'asian':source.preset||'neutral'
@@ -157,6 +169,9 @@ export function normalizeProject(input,library){
   const viewpoint=readViewpoint(source.viewpoint)
   if(viewpoint)s.viewpoint=viewpoint
   for(const k of core)s[k]={...base[k],...(plain(source[k])?source[k]:{})}
+  Object.assign(s.look,readFidelity(s.look))
+  const posed=normalizePosed(s.look)
+  for(const key of Object.keys(posedDefaults))if(Object.hasOwn(s.look,key))s.look[key]=posed[key]
   // Older projects carried an unused default donor even when no blend was applied.
   const donors=donorsFor(engine)
   const available=id=>donors.includes(id)||okKey(id)&&library?.get(id)
@@ -207,6 +222,7 @@ export function normalizeProject(input,library){
   }
   if(s.look.creatorEyes)s.look.creatorEyes=checkedPair(s.look.creatorEyes)
   if(s.look.eyeSides)s.look.eyeSides=checkedSides(s.look.eyeSides)
+  validatePupilResponse(s.look)
   if(source.look&&source.look.creatorMakeup==null){
     delete s.look.creatorMakeup;delete s.look.makeupBase
   }
@@ -232,6 +248,8 @@ export function normalizeProject(input,library){
   checkFaceSteps(s.head)
   if(!plain(s.head.teeth))s.head.teeth={}
   if(source.head&&source.head.teeth==null)s.head.teeth={}
+  delete s.head.faceFidelity
+  checkPerformanceValues(s.head)
   checkDentalIdentity(s.head)
   checkSmoothing(s.head.smoothing,s.head.localSmoothing)
   checkNeckFit(s.head.neckFit)
@@ -337,12 +355,14 @@ export function normalizeProject(input,library){
   s.ranges.multiplier=clamp(+s.ranges.multiplier||2.5,1,5)
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
-  const slots=['outer','head','bottom','body','face','groom',...textureSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
+  const slots=['outer','head','bottom','body','face','groom',...textureSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
   for(const [slot,x] of Object.entries(s.attachments)){
     if(!plain(x)||typeof x.id!=='string'||!/^[0-9a-f]{64}$/.test(x.id))throw Error('Invalid attachment reference')
     if(voiceSlot(slot))checkVoice(slot,x)
+    else if(performanceSlot(slot))checkPerformance(slot,x)
     else if(!slots.includes(slot))throw Error('Invalid attachment reference')
   }
+  validatePoseCharts(s.attachments)
   validateRig(s)
   for(const slot of referenceSlots)if(s.attachments[slot])validateReference(s.attachments[slot],slot)
   if(s.look.hair==='studio'||s.look.groom)validateGroom(s.look.groom,!!s.attachments.groom,{project:true})
@@ -616,12 +636,23 @@ export async function assemblyProjectFiles(s,read=getAsset){
 export async function bundle(s,thumbnail){
   const files=await projectFiles(s)
   for(const item of Object.values(s.attachments||{}))files['assets/'+item.id]=new Uint8Array(await getAsset(item.id))
+  if(thumbnail)files['thumbnail.jpg']=Uint8Array.from(atob(thumbnail.split(',')[1]),c=>c.charCodeAt(0))
+  // Transfer the freshly serialized files and IndexedDB asset copies, but
+  // leave any shared migration record buffers on the main thread.
+  const transfer=Object.values(files).map(bytes=>bytes.buffer)
   if(web&&s.engine==='epic'&&(s.attachments?.body||s.attachments?.face)){
     const {includeMigration}=await import('../character/project-migration.js')
     await includeMigration(s,files)
   }
-  if(thumbnail)files['thumbnail.jpg']=Uint8Array.from(atob(thumbnail.split(',')[1]),c=>c.charCodeAt(0))
-  return zipSync(files,{level:1})
+  if(typeof Worker==='undefined')return zipSync(files,{level:1})
+  const worker=new Worker(new URL('./project-zip-worker.js',import.meta.url),{type:'module'})
+  try{
+    return await new Promise((resolve,reject)=>{
+      worker.onmessage=event=>resolve(event.data)
+      worker.onerror=worker.onmessageerror=()=>reject(Error('Could not compress this project.'))
+      worker.postMessage(files,transfer)
+    })
+  }finally{worker.terminate()}
 }
 const migrations=new WeakSet()
 export const needsPrivateCopy=state=>migrations.has(state)

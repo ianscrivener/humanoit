@@ -7,6 +7,26 @@ import {HEAD} from '../../head/archive.js'
 export const point=(p,i)=>new Vector3().fromArray(p,3*i).multiplyScalar(1000).sub(origin)
 const origin=new Vector3(0,1602,55)
 export const anchors=[[825,'Leftmost eye corner'],[938,'Inner corner of that eye'],[4009,'Inner corner of the other eye'],[3896,'Rightmost eye corner'],[17088,'Nose tip'],[17148,'Base of the nose'],[16958,'Front of the chin']]
+// The solve, regional masks and depth grids use the template eye height.
+// Translate the working coordinates once using the *pre-face* body. Never
+// recenter a candidate on its own eyes or resize the head to fit the grid.
+export function headOffset(rest,template){
+  const shift=[0,0,0]
+  for(const [i] of anchors.slice(0,4)){
+    for(let k=0;k<3;k++)shift[k]+=(rest[3*i+k]-template[3*i+k])/4
+  }
+  return shift
+}
+export function inHeadFrame(positions,[x,y,z]){
+  if(x===0&&y===0&&z===0)return positions
+  const p=positions.slice()
+  for(let i=0;i<p.length;i+=3){
+    p[i]-=x
+    p[i+1]-=y
+    p[i+2]-=z
+  }
+  return p
+}
 function geometry(p,t){
   const g=new BufferGeometry()
   g.setAttribute('position',new BufferAttribute(p,3))

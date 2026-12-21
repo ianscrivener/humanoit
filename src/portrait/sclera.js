@@ -1,4 +1,15 @@
-import {random,smooth,TAU} from './surface.js'
+import {Color} from 'three'
+import {random,smooth,TAU,sat} from './surface.js'
+
+// The white of the eye picks up a small amount of the surrounding skin
+// color. Keep this in linear light and independent of the stored override.
+export function scleraTint(sclera,{skin,faceFidelity}){
+  if(sclera.bUseCustomTint)return sclera.Tint.slice(0,3)
+  if(faceFidelity!==true||!skin)return [1,1,1]
+  const {r,g,b}=skin.isColor?skin:new Color(skin)
+  const shade=.82+.12*Math.sqrt(sat(.21*r+.72*g+.07*b))
+  return [r,g,b].map(v=>shade+.06*sat(v))
+}
 
 // One set of pigment and vascular layers covers the entire globe, including
 // the corners sampled by the baker when an eye rolls. Units here are mm.

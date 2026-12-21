@@ -2,7 +2,7 @@
 // independent. Rest-space distances travel with the skin through smiles.
 import * as T from 'three'
 import {lipMapHeight,lipMapWidth,unpackLipMap} from '../lips/map.js'
-import {makeLipRelief} from './lip-relief.js'
+import {makeLipRelief,makeLipSurface} from './lip-relief.js'
 import {lipBounds} from './pigment.js'
 import {bell,smooth} from './surface.js'
 
@@ -39,28 +39,30 @@ function lipTexture(bytes,format,name){
 
 // A material owns its sampler, including in Compare. The personalized
 // texture replaces the R8 relief on the same unit, keeping the WebGL budget.
-let relief
+let relief,procedural
 export function lipTextures(){
   relief??=makeLipRelief()
   const base=lipTexture(relief,T.RedFormat,'Vermilion · Humanoit relief')
   const uniform={value:base}
   let stamp
-  function update(value){
-    if(stamp===value)return
+  function update(value,fidelity=false){
+    const surface=value??(fidelity?(procedural??=makeLipSurface(relief)):undefined)
+    if(stamp===surface)return
     let next=base
     if(value!=null){
       const {bytes,source}=unpackLipMap(value)
       next=lipTexture(bytes,T.RGBAFormat,'Vermilion · '+source)
-    }
+    }else if(fidelity)next=lipTexture(surface,T.RGBAFormat,'Vermilion · Humanoit surface')
     if(uniform.value!==base)uniform.value.dispose()
     uniform.value=next
-    stamp=value
+    stamp=surface
   }
   return {uniform,update,dispose(){update(undefined);base.dispose()}}
 }
 
 export const lipGLSL=`
 uniform vec4 lipFinish;
+uniform vec2 lipFilm; // fidelity mode, moisture at the wet line
 uniform vec2 lipResponse; // light spread near contact and fold definition
 uniform vec3 lowerLipTint;
 uniform vec3 lipControls; // lower blend, custom chart present, chart strength
@@ -77,6 +79,13 @@ float lipBorder(vec3 p){
   width+=smoothstep(.78,1.,lipFinish.z)*mix(1.55,-.32,lower)*(1.-.5*side);
   float limit=lipFinish.w*side*(1.24+1.45*lower);
   float d=vLipBand.x-limit+lipFinish.z*(.26+.87*lower)*(1.-side);
+  if(lipFilm.x>.5&&lipControls.y<.5&&abs(d)<12.){
+    // Preserve the peaks, leaving a soft edge near the commissures.
+    float u=p.x*1000.;
+    float ripple=.16*sin(1.7*u+2.4*lower)+.095*sin(4.2*u+.8*sin(u))+.05*sin(9.7*u);
+    d+=ripple*(1.-.45*side);
+    width*=.55+.22*side;
+  }
   return smoothstep(-.82*width,1.16*width,d)*(1.-lipFinish.w*smoothstep(17.,26.,x)*.87);
 }
 // Filter in the neutral frame. An RGBA8 chart uses signed height, pigment
@@ -87,8 +96,16 @@ vec4 sampleLipChart(vec3 p){
   if(vLipBand.x<0.||vLipBand.z<=0.)return vec4(0.);
   vec4 field=textureGrad(lipSurface,uv,du,dv)-vec4(vec3(128./255.),0.);
   float core=smoothstep(.025,.19,abs(vLipBand.y))*smoothstep(.0,2.7,vLipBand.x);
-  if(lipControls.y<.5)
-    return vec4(field.r*core*vLipBand.z*lipFinish.y*(1.-smoothstep(.014,.025,abs(p.x))),0.,0.,0.);
+  if(lipControls.y<.5){
+    if(lipFilm.x<.5)
+      return vec4(field.r*core*vLipBand.z*lipFinish.y*(1.-smoothstep(.014,.025,abs(p.x))),0.,0.,0.);
+    field*=vLipBand.z*(1.-smoothstep(.016,.025,abs(p.x)));
+    float relief=lipFinish.y*(2.12-1.02*lipFinish.y);
+    field.r*=core*relief;
+    field.g*=smoothstep(0.,1.25,vLipBand.x)*(.88+.5*lipResponse.y);
+    field.ba*=core*vec2(1.,lipFilm.y);
+    return field;
+  }
   // Only the height contribution follows the relief slider. No donor
   // sample is mixed in as the artist fades the captured surface.
   field*=lipControls.z*vLipBand.z*(1.-smoothstep(.020,.0254,abs(p.x)));
@@ -100,12 +117,13 @@ vec4 sampleLipChart(vec3 p){
 // follows a row of grooves. Compare its 3D length on the template and
 // on the deformed surface, independent of perspective and head rotation.
 float lipSlopeGain(vec3 p,vec3 dx,vec3 dy){
-  if(lipControls.y<.5)return 1.;
+  if(lipControls.y<.5 && lipFilm.x<.5)return 1.;
   vec2 along=vec2(dFdy(vLipBand.y),-dFdx(vLipBand.y));
   vec3 rest=dFdx(p)*along.x+dFdy(p)*along.y;
   vec3 posed=dx*along.x+dy*along.y;
   float stretch=sqrt((dot(posed,posed)+1.e-20)/(dot(rest,rest)+1.e-20));
-  float weight=smoothstep(.0,2.7,vLipBand.x)*vLipBand.z*lipControls.z*lipFinish.y;
+  float strength=lipControls.y>.5?lipControls.z:1.;
+  float weight=smoothstep(.0,2.7,vLipBand.x)*vLipBand.z*strength*lipFinish.y;
   return 1.+weight*clamp(1.35*(1.-stretch),-.56,.45);
 }
 float lipCoating(vec3 p){
@@ -134,6 +152,13 @@ vec3 colourLips(vec3 skin,vec3 p,vec4 detail,float separateAO,float pigment){
   vec3 transmittance=(1.-Rinf*Rinf)*attenuation/denom;
   vec3 result=reflectance+transmittance*transmittance*tissue/max(vec3(.001),1.-tissue*reflectance);
   result*=exp(-vec3(.38,1.18,.95)*lip*pigment);
+  if(lipFilm.x>.5&&lipControls.y<.5&&lip>0.){
+    float rim=4.*lip*(1.-lip)*vLipBand.z;
+    float edge=(.23*(detail.g-.5)+.09*(detail.a-.5))*rim;
+    result*=1.+edge+.083*rim*top;
+    result*=mix(vec3(1.),vec3(.90,.86,.91),lip*top);
+    result*=exp(-vec3(.74,.43,.37)*pigment*lip);
+  }
   result*=1.+lip*vec3(.02,-.10,-.075)*core;
   // Tint the recessed, moist part of the fold. The actual opening and
   // its outline still come from the mesh, including for open-mouth poses.

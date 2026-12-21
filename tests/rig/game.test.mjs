@@ -72,6 +72,13 @@ test('reduction preserves the bind pose, expression targets and rigid attachment
   out.updateMatrixWorld(true)
   assert.ok(Math.abs(mesh.getVertexPosition(0,new Vector3()).distanceTo(new Vector3(1,1.97,3))-.06)<1e-6)
 })
+test('merging facial influences never rounds a weight above one',()=>{
+  const {out,rig,skin}=fixture()
+  skin.attributes.skinIndex.array[1]=skin.attributes.skinIndex.array[0]
+  skin.attributes.skinWeight.array.set([.01,.2,.72,.07])
+  reduceGameRig(out,rig)
+  assert.deepEqual([...skin.attributes.skinWeight.array],[1,0,0,0])
+})
 test('missing joints or invalid influences stop game export',()=>{
   const {out,rig,skin}=fixture()
   assert.throws(()=>reduceGameRig(out,rig,{profile:'unknown'}),/Unsupported game rig profile/)

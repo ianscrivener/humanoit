@@ -173,7 +173,8 @@ export function joinRig(base,b,m,settings){
     if(shapes?.length){
       const fixed=ids.some(id=>id>=0&&id<space.faceEnd)
       const rot=new T.Matrix3().setFromMatrix4(space.root)
-      const ref=new T.Vector3()
+      const ref=new T.Vector3(),travel=ref.clone()
+      const cards=g.userData.lashBindings
       const attrs=[]
       // The procedural teeth do not share DNA vertex order. Move each arch
       // by the same rigid transform used for that expression in the editor.
@@ -221,6 +222,16 @@ export function joinRig(base,b,m,settings){
               else ref.fromArray(m.head.eyeRight,j-3*RIGHT)
             }else ref.fromArray(m.head.lashes,j-3*LIDS)
             p.fromArray(delta,j).add(ref).applyMatrix4(frame).sub(ref.applyMatrix4(space.model))
+            if(cards){
+              // fitLashCards translates each whole column by skin minus
+              // guide root. Apply the change of that translation as well
+              // as the animated guide's own bend in its moving frame.
+              const {guide,j:left,k:right,u}=cards[i]
+              ref.fromArray(m.head.lashes,3*guide)
+              travel.fromArray(delta,3*(LIDS+guide)).add(ref).applyMatrix4(frame).sub(ref.applyMatrix4(space.model))
+              p.sub(travel)
+              p.add(travel.fromArray(delta,left).lerp(ref.fromArray(delta,right),u).applyMatrix3(rot))
+            }
             if(p.lengthSq()>1e-14)p.toArray(a,3*i)
           }
         }

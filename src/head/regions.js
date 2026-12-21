@@ -1,11 +1,11 @@
 import {Euler} from 'three'
 import {principalQuaternion,addRotation} from '../conform/alignment.js'
 import {blendPatch,projectRegions} from '../conform/face-projection.js'
+import {hasBlend,hasLocal} from './operations.js'
 
 const rad=180/Math.PI
-const modes=['proportions','features','both']
-export const hasRegions=h=>!!(h&&(h.appliedBlends?.length||Object.keys(h.strokes||{}).length||Object.keys(h.regionEdits||{}).length||
-  h.creatorBlend&&Object.values(h.blend||{}).some(op=>(Array.isArray(op)?op:[op]).some(x=>x?.weight>0))))
+const modes=['proportions','features','both','placement','volume']
+export const hasRegions=h=>!!(h&&(h.appliedBlends?.length||hasLocal(h)||h.creatorBlend&&hasBlend(h)))
 const named=(db,id)=>{
   const index=db.byName[id]?.index
   if(!Number.isInteger(index))throw Error('Unrecognized facial region.')
@@ -96,7 +96,7 @@ export function createRegions(model,db){
     // centres so blending the left side first cannot bias the right.
     const reference=selected.length===2?state.map(t=>({translation:t.translation.slice()})):state
     for(const p of selected){
-      const q=mode==='features'?undefined:orientation(sources,p.index)
+      const q=mode==='features'||mode==='volume'?undefined:orientation(sources,p.index)
       blendPatch(p,state,sources,mode,!global&&!absolute,q,reference)
       if(q)state[p.index].rotation=angles(state[p.index].quaternion)
     }

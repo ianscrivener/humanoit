@@ -8,18 +8,27 @@ export const makeupTypes=Object.freeze({
   Lips:['None','Natural','Hollywood','Cupid']
 })
 export const makeupDefaults={
-  Foundation:{bApplyFoundation:false,PresetIndex:0,Color:[0,0,0,0],Intensity:.5,Roughness:.65,Concealer:.57},
+  Foundation:{bApplyFoundation:false,PresetIndex:0,Color:[0,0,0,0],Intensity:.5,Roughness:.65,Concealer:.57,
+    // null follows foundation on older looks until the first separate edit.
+    bApplyConcealer:null,ConcealerColor:[0,0,0,0],ConcealerRoughness:.6},
   Eyes:{Type:'None',Edge:.5,SecondaryStrength:1,PrimaryColor:[.086,.013,.004,1],SecondaryColor:[0,0,0,1],Roughness:.75,Opacity:.85,Metalness:0},
   Blush:{Type:'None',Color:[.224,.011,.02,1],Intensity:.4,Roughness:.6},
   Lips:{Type:'None',Color:[.22,.01,.008,1],Roughness:.25,Opacity:.7,Metalness:1}
 }
 export const makeupGroups=Object.keys(makeupDefaults)
-export function maskName(group,layer){
+export function concealerEnabled(layer){
+  return layer?.bApplyConcealer??layer?.bApplyFoundation??false
+}
+export function concealerColor(foundation){
+  return foundation.ConcealerColor?.[3]?foundation.ConcealerColor:shiftFoundation(foundation.Color,0,0,.17)
+}
+export function maskName(group,layer,fidelity=true){
   if(!layer)return null
-  return group==='Foundation'?(layer.bApplyFoundation?'Foundation':null):layer.Type==='None'?null:layer.Type
+  if(group!=='Foundation')return layer.Type==='None'?null:layer.Type
+  return layer.bApplyFoundation||fidelity&&concealerEnabled(layer)?'Foundation':null
 }
 export const maskList=m=>makeupGroups.map(k=>maskName(k,m?.[k])).filter(Boolean)
-export const hasMakeup=m=>!!m&&makeupGroups.some(k=>maskName(k,m[k]))
+export const hasMakeup=(m,fidelity=true)=>!!m&&makeupGroups.some(k=>maskName(k,m[k],fidelity))
 export function checkedMakeup(input={}){
   if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Invalid makeup document.')
   const out={}
@@ -37,6 +46,7 @@ export function checkedMakeup(input={}){
       }
       if(key==='Type')valid(makeupTypes[name].includes(value),key)
       else if(key==='PresetIndex')valid(Number.isInteger(value)&&value>=-1&&value<35,key)
+      else if(key==='bApplyConcealer')valid(value===null||typeof value==='boolean',key)
       else if(key==='bApplyFoundation')valid(typeof value==='boolean',key)
       else valid(Number.isFinite(value)&&value>=0&&value<=1,key)
       normalized[key]=value
@@ -67,6 +77,6 @@ export function namedMakeup(preset){
 export function makeupFor(look){
   const m=look.creatorMakeup??checkedMakeup()
   const foundation=m.Foundation
-  if(foundation.PresetIndex===-1||foundation.Color[3]!==0&&(!look.makeupBase||look.makeupBase===look.skin))return m
+  if(foundation.PresetIndex===-1||look.faceFidelity!==true&&foundation.Color[3]!==0&&(!look.makeupBase||look.makeupBase===look.skin))return m
   return {...m,Foundation:{...foundation,Color:shiftFoundation(skinLinear(look),foundation.PresetIndex)}}
 }

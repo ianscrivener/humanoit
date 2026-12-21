@@ -27,7 +27,7 @@ export function browWidth(t,m){
   return (2.37+1.06*m)*(.81+.22*sin(PI*t))*(1-.746*smooth(.51,1.08,t))
 }
 
-function tintAt(a,i,m,c,arches){
+function tintAt(a,i,m,c,arches,clean=false,lashes=true){
   const x=abs(a[i])*1000,y=a[i+1]*1000-1600,z=a[i+2]*1000
   if(y< -110||y>112||x>94||z< -35)return
   let r=1,g=1,b=1
@@ -49,7 +49,7 @@ function tintAt(a,i,m,c,arches){
     dye((.053+.047*cheek)*pore,1.28,1.55,1.51)
     const beard=smooth(-17,-57,y)*(1-smooth(57,78,x))*smooth(48,89,z)
     const muzzle=spot(x,y,8,-53,24,6.4)
-    dye(min(1,beard*.73+jaw*.29+muzzle*.56)*m,.733,.819,.891)
+    if(!clean)dye(min(1,beard*.73+jaw*.29+muzzle*.56)*m,.733,.819,.891)
     const t=(x-11.8)/42.2
     const tc=max(0,min(1,t))
     const dy=(y-browY(tc,m,Math.sign(a[i])))/(browWidth(tc,m)+.63)
@@ -60,11 +60,11 @@ function tintAt(a,i,m,c,arches){
     if(y>1&&y<18&&x>16&&x<50){
       const u=at(a,lashTop,x,1),v=at(a,lashTop,x,2)
       const lash=bell((y-u)/1.07)*bell((z-v)/1.86)*smooth(17,23,x)*(1-smooth(45,48,x))
-      dye(lash*(1-.26*m),.059,.042,.056)
+      if(lashes)dye(lash*(1-.26*m),.059,.042,.056)
       const ly=at(a,lashBottom,x,1),lz=at(a,lashBottom,x,2)
       const line=bell((y-ly)/.71)*bell((z-lz)/1.15)*smooth(22,32,x)*(1-smooth(44,46,x))
       const water=bell((y-ly-.69)/.52)*bell((z-lz+.81)/.92)
-      dye(line,.52,.373,.355)
+      if(lashes)dye(line,.52,.373,.355)
       dye(water,1.091,.812,.83)
       dye(spot(x,y,19.4,5.8,3,1.85),.96,.45,.49)
       dye(spot(x,y,20.3,5.24,2.9,.53),.8,.62,.58)
@@ -107,21 +107,30 @@ export function pigmentation(anchor){
   }
   const archIds=Array.from(new Set([...archA.keys(),...archB.keys()]))
   const browColor=[.217,.178,.172]
-  let prev,style,prevDensity
-  function update(m,hair,density=68){
-    if(m===prev&&hair===style&&prevDensity===density)return false
-    prev=m;style=hair;prevDensity=density
-    for(const i of active)for(let j=i;j<i+3;j++)tint[j]=lerp(first[j],second[j],m)
+  // Cache separate endpoints so old projects retain the original shading.
+  // Removing the shadow after interpolation would leave part of it behind.
+  function bare(frame,lashes){
+    const result=(frame?second:first).slice()
+    for(const i of active)tintAt(anchor,i,frame,result,frame?archB:archA,true,lashes)
+    return result
+  }
+  let clean,prev,style,prevDensity,prevLash,prevFidelity,unlinedA,unlinedB
+  function update(m,hair,density=68,lash=1,fidelity=false){
+    if(m===prev&&hair===style&&prevDensity===density&&prevLash===lash&&prevFidelity===fidelity)return false
+    prev=m;style=hair;prevDensity=density;prevLash=lash;prevFidelity=fidelity
+    const a=lash?first:(unlinedA??=bare(0,false))
+    const b=lash?(fidelity?(clean??=bare(1,true)):second):(unlinedB??=bare(1,false))
+    for(const i of active)for(let j=i;j<i+3;j++)tint[j]=lerp(a[j],b[j],m)
     for(const [i,bun,crop] of roots){
       const shadow=1-.66*(hair==='bun'?bun:hair==='crop'?crop:0)
-      for(let j=i;j<i+3;j++)tint[j]=lerp(first[j],second[j],m)*shadow
+      for(let j=i;j<i+3;j++)tint[j]=lerp(a[j],b[j],m)*shadow
     }
     if(density!==68){
       const d=Math.min(1.135,Math.max(0,density/68))
       for(const i of archIds)for(let k=0;k<3;k++){
-        const a=(archA.get(i)||0)*(browColor[k]-1)
-        const b=(archB.get(i)||0)*(browColor[k]-1)
-        tint[i+k]=lerp(first[i+k]*(1+d*a)/(1+a),second[i+k]*(1+d*b)/(1+b),m)
+        const x=(archA.get(i)||0)*(browColor[k]-1)
+        const y=(archB.get(i)||0)*(browColor[k]-1)
+        tint[i+k]=lerp(a[i+k]*(1+d*x)/(1+x),b[i+k]*(1+d*y)/(1+y),m)
       }
     }
     return true

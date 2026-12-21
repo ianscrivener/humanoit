@@ -2,6 +2,7 @@ import {packFetch} from '../platform/pack-reader.js'
 import {mapSize,unpackFaceMap} from './face-map.js'
 import * as T from 'three'
 import {bodyPatchMap,bodyPatchGLSL} from './body-variation.js'
+import {identityUniforms,updateIdentity,identityGLSL} from './identity-material.js'
 import {microGLSL} from './micro.js'
 import {libraryGLSL} from './library.js'
 import {diffusionMap} from './diffusion.js'
@@ -35,13 +36,15 @@ export function skinMaterial(complexion){
   const lut=diffusionMap(),color=new T.Color()
   const map=complexion.uniforms.dermis.value
   let stamp,patchesLoaded=false
-  const uniforms={skinDiffusion:{value:lut}}
+  const uniforms={...identityUniforms(),skinDiffusion:{value:lut}}
   for(const key of ['Photo','Coverage','Surface','Gain','Spread','Back','Oil','Light','Relief','Pattern','Region','Specks','Patches']){
     uniforms['skin'+key]={value:new T.Vector4()}
   }
   function update(look){
     const s=readSkin(look)
-    if(!patchesLoaded&&(s.skinPatchTone||s.skinPatchFlush)){
+    const identity=look.faceFidelity===true
+    updateIdentity(uniforms,s,identity)
+    if(!patchesLoaded&&(identity||s.skinPatchTone||s.skinPatchFlush)){
       map.image.data.set(bodyPatchMap(),8*mapSize*mapSize)
       patchesLoaded=true
       map.needsUpdate=true
@@ -66,6 +69,8 @@ export function skinMaterial(complexion){
     uniforms.skinSpread.value.set(scale*s.skinRed,scale*s.skinGreen,scale*s.skinBlue,s.skinScatter*.01)
     uniforms.skinBack.value.set(s.skinTransmission*.01,s.skinDepth,s.skinForward*.01,s.skinShadow*.01)
     uniforms.skinOil.value.set(s.skinOil*.01,0,s.skinZone*.01,s.skinSweat*.01)
+    // Keep the authored fuzz value for the body and uncovered face. The
+    // lighting pass accounts for actual visible fibers locally per camera.
     uniforms.skinLight.value.set(0,s.skinFuzz*.01,uniforms.skinLight.value.z,((s.skinIOR-1)/(s.skinIOR+1))**2)
     uniforms.skinRelief.value.set(s.skinPoreScale*.01,s.skinLines*.01,s.skinDry*.01,s.skinCavity*.01)
     uniforms.skinPattern.value.set(s.skinMottle*.01,s.skinFreckleSize*.01,s.skinFreckleDark*.01,s.skinSpots*.01)
@@ -80,7 +85,7 @@ export function skinMaterial(complexion){
 
 // Input coordinates are the undeformed, welded template in metres. Two
 // rotated scales keep large pigmentation independent of the pore repeat.
-export const skinGLSL=microGLSL+libraryGLSL+bodyPatchGLSL+`
+export const skinGLSL=microGLSL+libraryGLSL+bodyPatchGLSL+identityGLSL+`
 
 uniform vec4 skinPhoto,skinCoverage,skinSurface;
 uniform vec4 skinGain,skinOil,skinRelief,skinPattern,skinRegion,skinSpecks;
@@ -113,6 +118,8 @@ SkinSample sampleSkin(vec3 p,vec3 base){
   region*=1.+pores;
   MicroSample relief=skinNormals(p,skinRelief.x,1.34*zone*region*skinSpecks.y);
   vec4 fine=complexionSample(p/skinRelief.x);
+  bool identity=skinPoreOffset.w>0.;
+  if(identity)directionalPores(p,skinRelief.x,1.34*zone*region*skinSpecks.y,face*zone,relief,fine);
   vec4 broad=complexionSample(p*.277+vec3(.34,.73,.16));
   vec4 spots=complexionSample(p/skinPattern.y+vec3(.021,.051,.011));
   float mottle=.72*(broad.g-.5)+.28*(fine.g-.5);
@@ -135,11 +142,30 @@ SkinSample sampleSkin(vec3 p,vec3 base){
     +patchAt(q,vec2(55.,6.),vec2(10.,9.))*pow(.5+.5*cos(14.*atan(corner.y,corner.x+.001)+2.*fine.g),6.)
     +eyes*pow(.5+.5*cos(q.y*1.97-.004*corner.x*corner.x+4.*broad.g),6.));
   lines*=skinRelief.y*(1.-smoothstep(.7,2.6,fwidth(q.y)));
+  // Leave room for the irregular age creases applied alongside motion.
+  if(identity)lines*=.35;
 
   float density=mix(skinSpecks.x,skinFinish.w,face);
   float weight=mix(.57,.14+.86*vFeatures.z,face);
   float freckles=density*spots.b*smoothstep(.55-.56*density,.95-.47*density,spots.b+spots.g*.32);
-  float pigment=weight*freckles*skinPattern.z*2.+skinPattern.w*broad.b*(.23+.77*sun);
+  float pigment=weight*freckles*skinPattern.z*2.;
+  vec3 identityTint=vec3(0.);
+  if(identity){
+    float pixel=max(length(dFdx(p)),length(dFdy(p)));
+    pigment*=1.-face;
+    if(face>0.){
+      vec3 local=localAccents(vec2(p.x*1000.,q.y))*front;
+      oil=clamp(oil+.48*zone*local.z,0.,.9);
+      rough=clamp(rough-.17*zone*local.z,.22,.94);
+      identityTint=local.y*vec3(.135,-.34,-.28)-local.x*vec3(.41,.56,.64);
+      identityTint+=face*(pigmentField(p,skinBroadField,pixel)+pigmentField(p.zxy,skinFineField,pixel));
+      if(skinFinish.w>0.&&skinPattern.z>0.){
+        float marks=facialSpecks(p,cheek,nose,skinFinish.w,skinPattern.y,pixel);
+        identityTint-=front*marks*skinPattern.z*skinSpeckAbsorption;
+      }
+    }
+  }
+  pigment+=skinPattern.w*broad.b*(.23+.77*sun);
   // Independent scales break up the repeated stamp spacing. The captured
   // map is sampled on the undeformed head so it follows pose and expression.
   if(skinPhoto.w>0.){
@@ -166,7 +192,7 @@ SkinSample sampleSkin(vec3 p,vec3 base){
   float flush=vFeatures.z*(skinFinish.z-.32)+skinPattern.x*mottle+skinRegion.y*joints*.6;
   vec3 varied=tone*exp(vec3(.12,-.34,-.23)*flush-vec3(.87,1.37,1.63)*pigment
                 -vec3(.39,.53,.27)*eyes*skinRegion.x-vec3(.29,.47,.68)*sun*skinRegion.z);
-  varied*=exp(red*vec3(.27,-.32,-.48));
+  varied*=exp(identityTint+red*vec3(.27,-.32,-.48));
   varied*=1.+front*skinSurface.w*((fine.r-.5)*.34+(fine.a-.5)*.17+(spots.g-.5)*.18);
   varied*=1.+.136*dry-.19*lines-.081*sweat;
   varied*=exp(-skinSpecks.z*(1.+pores)*relief.cavity*vec3(.30,.39,.45));
@@ -177,6 +203,8 @@ SkinSample sampleSkin(vec3 p,vec3 base){
   sampleData.variation=vec2(broad.g,fine.g)-.5;
   vec4 chart=sampleLipChart(p);
   sampleData.fold=vec2(chart.r,chart.a)*lipResponse.y*lipControls.y;
+  // Procedural droplets follow the resting chart through stretch and folding.
+  if(lipFilm.x>.5&&lipControls.y<.5)sampleData.fold.y=chart.a;
   sampleData.pigment=complexionColor(clamp(mix(tone,varied,zone),.001,1.),p,fine,skinRegion.w,chart.g);
   sampleData.height=((fine.r-.5)*.49*skinFinish.x*(.68+.32*face)+dry*(fine.a-.5)*.28-.82*lines)*zone;
   // A wider dynamic range makes small captured furrows legible under

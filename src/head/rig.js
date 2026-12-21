@@ -1,5 +1,6 @@
 import {Euler,Matrix4,Quaternion,Vector3} from 'three'
 import {HEAD,JOINTS} from './archive.js'
+import {addPerformance} from './performance.js'
 import {faces,allExpressionPresets} from './catalog.js'
 
 const DEG=Math.PI/180
@@ -25,6 +26,7 @@ export function expressionMap(db,muscles){
         else set(op[0],x*op[1])
       }
     }
+    if(settings.faceFidelity===true)addPerformance(expr,set)
     let overrides
     for(const [id,v] of Object.entries(settings.rawExpression||{})){
       const i=index.get(id.replace(/^CTRL_expressions\./,''))
@@ -44,9 +46,13 @@ export function expressionMap(db,muscles){
 export function evaluateChannels(db,raw,output=new Float32Array(JOINTS*9),anatomy){
   const values=new Float32Array(826)
   values.set(raw.subarray(0,263))
-  values.fill(1,263,808)
   const {psdRows,psdCols,psdValues,jointControlOffsets,jointChannels,jointValues}=db
-  for(let i=0;i<psdRows.length;i++)values[psdRows[i]]*=values[psdCols[i]]*psdValues[i]
+  // Initialize only rows present in the calibration. An absent product
+  // must contribute zero, even when its joint offsets are available.
+  if(psdRows?.length&&psdRows.length===psdCols?.length&&psdRows.length===psdValues?.length){
+    for(const row of psdRows)values[row]=1
+    for(let i=0;i<psdRows.length;i++)values[psdRows[i]]*=values[psdCols[i]]*psdValues[i]
+  }
   output.fill(0)
   for(let i=0;i<808;i++){
     const w=Math.min(1,values[i])

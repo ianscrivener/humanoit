@@ -48,22 +48,25 @@ function sections({geometry:g}){
 function camera(yaw,tilt){
   const a=yaw*Math.PI/180,b=tilt*Math.PI/180
   const s=Math.sin(a),c=Math.cos(a),u=Math.sin(b),v=Math.cos(b)
-  return {s,c,u,v,world(x,y,d){
-    const h=mid-y,r=d*v-h*u
+  // Looking down projects the nape and the neck cut toward the bottom
+  // edge. Leave another 10 mm there, fixed across all compared surfaces.
+  const cy=mid-(tilt>0?10:0)
+  return {s,c,u,v,cy,world(x,y,d){
+    const h=cy-y,r=d*v-h*u
     return new Vector3((x-mid)*c+r*s,h*v+d*u-5,r*c-(x-mid)*s-45)
   }}
 }
 
 // Double-sided depth raster. Clip the neck in world space even on tilted
 // views, so an oblique cut cannot masquerade as a chin or a shoulder.
-function render({geometry:g},q,{s,c,u,v},budget){
+function render({geometry:g},q,{s,c,u,v,cy},budget){
   const p=g.attributes.position.array,t=g.index.array
   const depth=new Float32Array(size*size).fill(-Infinity)
   let clipped=false
   for(let i=0;i<p.length;i+=3){
     const x=p[i],y=p[i+1]+5,z=p[i+2]+45,r=x*s+z*c
     q[i]=mid+x*c-z*s
-    q[i+1]=mid-y*v+r*u
+    q[i+1]=cy-y*v+r*u
     q[i+2]=r*v+y*u
   }
   for(let i=0;i<t.length;i+=3){
@@ -84,7 +87,7 @@ function render({geometry:g},q,{s,c,u,v},budget){
       const f=((k-x)*by-(j-y)*bx)/det,h=((j-y)*ax-(k-x)*ay)/det
       if(f< -1e-7||h< -1e-7||f+h>1.0000001)continue
       const distance=z+f*(q[b+2]-z)+h*(q[d+2]-z),id=j*size+k
-      if(distance>depth[id]&&(mid-j)*v+distance*u-5>=floorY)depth[id]=distance
+      if(distance>depth[id]&&(cy-j)*v+distance*u-5>=floorY)depth[id]=distance
     }
   }
   return {depth,clipped}

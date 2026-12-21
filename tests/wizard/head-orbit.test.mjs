@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {SphereGeometry} from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
+import {anchors,headOffset,inHeadFrame} from '../../src/precision/solve/surface.js'
 import {headOrbit} from '../../src/precision/solve/head-orbit.js'
 import {commands} from '../../src/automation/headfit-protocol.js'
 
@@ -68,4 +69,34 @@ test('a local depression inside an unchanged frontal outline is visible in depth
   assert.ok(front.depthMm>0&&front.normalDeg>0&&front.curvaturePerMm>0)
   assert.ok(tiles[0][center+2]>tiles[0][center])
   assert.ok(orbit.after.sections.find(row=>row.y===0).delta.maxZ<0)
+})
+
+test('a tall wearer shares one head frame across all candidates without fitting away changes',()=>{
+  const {data,scan,p}=fixture()
+  const rest=new Float32Array(3*5000),template=rest.slice()
+  for(const [i] of anchors.slice(0,4))rest.set([.005,.086,.004],i*3)
+  const offset=headOffset(rest,template)
+  const tall=p.map((value,i)=>value+offset[i%3])
+  const before=tall.slice()
+  const aligned=inHeadFrame(tall,offset)
+  assert.deepEqual(tall,before)
+  assert.equal(inHeadFrame(p,headOffset(template,template)),p)
+  const shifted=tall.map((value,i)=>i%3===0?value+.008:value)
+  const {orbit}=headOrbit(data,scan,inHeadFrame(shifted,offset),aligned)
+  assert.equal(orbit.before.measured,42)
+  assert.ok(orbit.before.iou>.999)
+  assert.equal(orbit.after.measured,42)
+  assert.ok(orbit.after.iou<orbit.before.iou)
+  assert.equal(orbit.after.sections.find(row=>row.y===0).delta.minX,8)
+})
+
+test('the upper oblique view retains the back of a wide neck at the cut plane',()=>{
+  const g=new SphereGeometry(1,24,20).scale(7,6,8).translate(76,-133,-98)
+  const scan=new MeshBVH(g),data={triangles:g.index.array}
+  const p=g.attributes.position.array.map((v,i)=>(v+[0,1602,55][i%3])/1000)
+  const {orbit}=headOrbit(data,scan,p)
+  const row=orbit.angles.find(a=>a.yaw===120&&a.tilt===40)
+  assert.equal(row.clipped,false)
+  assert.ok(row.iou>.99)
+  assert.equal(orbit.after.toScan.Nape.p90Mm,0)
 })

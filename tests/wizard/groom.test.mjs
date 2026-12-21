@@ -138,3 +138,23 @@ test('cancelling access mid-read leaves the mounted character untouched',async t
   assert.equal(ctx.history.length,0)
   assert.equal(ctx.s.look.hair,'none')
 })
+
+test('layered lob uses fresh procedural guides without carrying research strands into the new cut',async t=>{
+  const {ctx,list,call,studio}=fixture(t)
+  ctx.s.look.hair='studio'
+  ctx.s.look.groom={...settings('custom'),strandOnly:true,pending:false}
+  ctx.s.attachments.groom={id:'synthetic'}
+  studio.asset={strandOnly:true}
+  const {current,styles}=await list()
+  assert.equal(current.researchOnly,true)
+  const {id}=styles.find(s=>s.id==='preset:lob')
+  const next=await call('apply_hairstyle',{id,expected:current.revision})
+  assert.equal(next.researchOnly,false)
+  assert.equal(next.cut,'lob')
+  assert.equal(ctx.s.attachments.groom,undefined)
+  assert.equal(ctx.history[0].attachments.groom.id,'synthetic')
+  const {src}=preset('lob')
+  assert.ok(src.every(Number.isFinite))
+  assert.notDeepEqual(src,preset('bob').src)
+  assert.deepEqual(src,preset('lob').src)
+})

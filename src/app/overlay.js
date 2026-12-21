@@ -328,6 +328,15 @@ export function overlay(ctx,root){
   function markerDrag(event){
     if(event.button!==0)return
     if(event.target.dataset.poseHandle||event.target.dataset.bone||event.target.dataset.joint||event.target.classList.contains('joint-hit'))return pose.pointerDown(event)
+    // A zero point offset is a pin. Reapplying an initial transform can
+    // also mirror an asymmetric partner. Restore the entire press state.
+    const fidelity=ctx.s.look.faceFidelity===true
+    const restore=s=>{s.head=structuredClone(ctx.pending.s.head)}
+    const returned=e=>{
+      if(!fidelity||e.clientX!==event.clientX||e.clientY!==event.clientY)return false
+      if(ctx.pending)ctx.edit(restore,'drag')
+      return true
+    }
     if(event.target.dataset.precision){
       event.preventDefault();event.stopPropagation()
       const vertex=+event.target.dataset.precision
@@ -339,23 +348,29 @@ export function overlay(ctx,root){
       const enabled=orbit.enabled
       orbit.enabled=false;dragging=true
       const drag=e=>{
-        if(e.pointerId!==event.pointerId)return
+        if(e.pointerId!==event.pointerId||returned(e))return
         const d=delta(e)
         if(ctx.pending||Math.hypot(...d)>.025)movePoint(ctx,start,d)
       }
       const finish=e=>{
         if(e.pointerId!=null&&e.pointerId!==event.pointerId)return
+        if(e.type==='keydown'){
+          if(e.key!=='Escape')return
+          e.preventDefault();e.stopImmediatePropagation()
+        }
         window.removeEventListener('pointermove',drag)
         window.removeEventListener('pointerup',finish)
         window.removeEventListener('pointercancel',finish)
         window.removeEventListener('blur',finish)
+        window.removeEventListener('keydown',finish,true)
         orbit.enabled=enabled;dragging=false
-        if(ctx.pending)ctx.edit(()=>{},'end')
+        if(ctx.pending)ctx.edit(fidelity&&e.type!=='pointerup'?restore:()=>{},'end')
       }
       window.addEventListener('pointermove',drag)
       window.addEventListener('pointerup',finish)
       window.addEventListener('pointercancel',finish)
       window.addEventListener('blur',finish)
+      if(fidelity)window.addEventListener('keydown',finish,true)
       return
     }
     const region=event.target.dataset.bodyRegion
@@ -387,7 +402,7 @@ export function overlay(ctx,root){
     dragging=true;orbit.enabled=false
     if(dragKey)paint()
     const move=e=>{
-      if(e.pointerId!==event.pointerId)return
+      if(e.pointerId!==event.pointerId||returned(e))return
       if(axis){edited=!!axis(e)||edited;return}
       const d=screen(e)
       if(!edited&&Math.hypot(...d)<.025)return

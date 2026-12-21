@@ -4,6 +4,7 @@ import {headFrame} from '../head/projection.js'
 import {portraitVertex} from '../head/body-surface.js'
 import {poseFromFit} from '../head/index.js'
 import {facePlayer} from './face-player.js'
+import {faceSample} from '../head/performance.js'
 
 // A loop needs just one reference to recover its unposed facial surface
 // at each recorded expression. Leave the original solver offsets intact.
@@ -27,7 +28,9 @@ export function refitPreviewFace({body,model,db,fit,state},reference,prior=new W
   const next=faceReference(model,body)
   return sample=>{
     if(prior.get(sample)===next)return
-    const surface=face(sample.raw),src=surface.positions,dst=sample.positions[0]
+    const raw=faceSample(sample.raw,model.head.raw)
+    if(!face||!raw)return
+    const surface=face(raw,0),src=surface.positions,dst=sample.positions[0]
     const {points,anchor:base,projection:f}=prior.get(sample)??reference
     const old=sample.positions[1]
     for(const id of ids)palette[id].makeRotationFromQuaternion(turn.fromArray(sample.rotations,id*4).normalize().multiply(inverse[id]))

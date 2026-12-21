@@ -85,19 +85,46 @@ try{
  assert.deepEqual(after.EyeRight,reference)
  await travel(false);assert.deepEqual(await state(),before)
  await travel(true);assert.deepEqual(await state(),after)
+ const fidelity=root.locator('label.toggle').filter({hasText:'Face fidelity'})
+ await fidelity.click();await wait()
+ assert.equal(await p.evaluate(()=>forma.s.look.faceFidelity),true)
  for(const [group,spec] of Object.entries(eyeLimits))for(const [key,[min,max]] of Object.entries(spec)){
    if(/Color[UV]$/.test(key))continue
    await tool(['Cornea','Sclera'].includes(group)?'Optics':'Iris')
+   // Coverage is the footprint of the additional vascular layer.
+   // Enable that layer before testing its extent.
+   if(key==='VascularityCoverage')await root.locator('[data-control=eye-VascularityIntensity] .track').press('End')
    const slider=root.locator('[data-control="eye-'+key+'"] input[type=range]')
+   const initial=(await state()).EyeLeft[group][key]
    await slider.press('Home');await wait()
    const low=(await state()).EyeLeft[group][key],h1=(await digest())[0]
    await slider.press('End');await wait()
    const high=(await state()).EyeLeft[group][key],h2=(await digest())[0]
    results.controls[key]={low,high,distinct:h1!==h2}
    assert.ok(Math.abs(low-min)<1e-6&&Math.abs(high-max)<1e-6,key)
-   assert.notEqual(h1,h2,key+' same output')
-   await travel(false);await travel(false)
+   if(key==='IrisRotation'||key==='Rotation'){
+     // Endpoints are a full turn apart. Compare against a quarter turn.
+     await slider.evaluate(el=>{
+       el.value='.25'
+       for(const type of ['input','change'])el.dispatchEvent(new Event(type,{bubbles:true}))
+     })
+     await wait()
+     assert.notEqual(h1,(await digest())[0],key+' same output')
+     await travel(false)
+   }else assert.notEqual(h1,h2,key+' same output')
+   await travel(false)
+   if(initial!==low)await travel(false)
  }
+ await tool('Optics');await click('Both')
+ const asymmetric=await state()
+ await root.locator('[data-control=eye-Size] .track').press('Home');await wait()
+ const linked=await state()
+ assert.deepEqual(linked.EyeLeft.Iris,asymmetric.EyeLeft.Iris)
+ assert.deepEqual(linked.EyeRight.Iris,asymmetric.EyeRight.Iris)
+ assert.equal(linked.EyeLeft.Cornea.Size,linked.EyeRight.Cornea.Size)
+ await travel(false)
+ await fidelity.click();await wait()
+ assert.equal(await p.evaluate(()=>forma.s.look.faceFidelity),false)
  await tool('Iris');await click('Material')
  assert.equal(await root.locator('[data-control=eye-Dilation] .track').getAttribute('min'),'0.85')
  await tool('Optics');await click('Both')

@@ -18,6 +18,7 @@ import {eyePreview} from '../portrait/eye-preview.js'
 import {hairStudio} from '../hair-studio/index.js'
 import {createStrandShadows} from '../hair-studio/strand-shadow.js'
 import * as T from 'three'
+import {fiberShadows} from '../portrait/fiber-shadow.js'
 import {createPortrait} from '../portrait/index.js'
 import {createWardrobe} from '../wardrobe/index.js'
 import {createSkirt} from '../skirt/index.js'
@@ -46,7 +47,7 @@ export function updateBodyBounds(geometry,frame,editing=false){
   geometry.computeBoundingBox()
   if(editing||frame.preview||frame.blendPreview){
     geometry.boundingBox.getBoundingSphere(geometry.boundingSphere??=new T.Sphere())
-  }else if(frame.routinePreview&&!geometry.morphAttributes.position){
+  }else if((frame.routinePreview||frame.facePlayback)&&!geometry.morphAttributes.position){
     // Keep the same tight picking sphere as computeBoundingSphere without
     // its second bounding-box scan. Body positions are packed XYZ triples.
     const sphere=geometry.boundingSphere??=new T.Sphere()
@@ -76,8 +77,9 @@ export async function createFigure(body) {
   mesh.name='Fitted body'
   const group=new T.Group()
   group.add(mesh)
-  const portrait=body.engine==='epic'?createPortrait(body,surface.uniforms.eyeClosure.value):null
+  const portrait=body.engine==='epic'?createPortrait(body,surface.uniforms.eyeClosure.value,surface.uniforms.lashShadow):null
   const studio=portrait?hairStudio(body,portrait.group):null
+  if(portrait)fiberShadows(mesh,portrait)
   const strandShadows=studio&&createStrandShadows(group,studio,surface)
   const skirt=body.engine==='epic'?createSkirt(body):null
   const wardrobe=body.engine==='epic'?createWardrobe(body):null
@@ -130,10 +132,11 @@ export async function createFigure(body) {
     if(!sample){
       if(!preview)return false
       preview.restore();preview=null
+      surface.motion.frame(current.head.raw)
     }else{
       if(!portrait?.group.visible||!current?.head)return false
       preview??=eyePreview(body,geometry,portrait,current,settings)
-      preview.update(sample)
+      surface.motion.frame(preview.update(sample))
     }
     syncMapped()
     return true
@@ -249,6 +252,7 @@ export async function createFigure(body) {
     updateBodyBounds(geometry,m,look.bodyEditing)
     look=materialView(look)
     if(contactOnly&&!first&&!preview){
+      surface.motion.frame((m.head??m.rest?.head)?.raw,body.head?.rawControls,look)
       syncDigits(m,look)
       return
     }
@@ -267,7 +271,7 @@ export async function createFigure(body) {
     illustratedHair?.update(m,options)
     // The material switch can disable the source maps. Slot selection still needs both UV tiles.
     slotUVs=look.creatorMaterials?.enabled===true
-    surface.update(look,dirty||first?portrait?.tint:null,!!custom)
+    surface.update(look,dirty||first?portrait?.tint:null,!!custom,m.head??m.rest?.head??null)
     syncDigits(m,look)
     if(skirt){
       skirt.group.visible=dressed&&!!look.skirt&&(!look.bottom||look.bottom==='none')

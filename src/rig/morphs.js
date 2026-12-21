@@ -1,3 +1,5 @@
+import {poseRaw} from './pose-review.js'
+import {performanceSettings} from '../head/performance.js'
 import {expressionNames} from '../character/expressions.js'
 import epicTables from '../epic/tables.js'
 const profileOnly=import.meta.env?.HUMANOIT_PROFILE_ONLY
@@ -9,19 +11,10 @@ export function mappedPoses(head){
 }
 import {gzipSync,gunzipSync} from 'fflate'
 import {LIDS,LASH} from '../head/archive.js'
-export {poses}
+export {poses,poseRaw}
 export const shapeVersion=1,shapeStride=(LIDS+LASH)*3
 const header=16,bytes=header+4*shapeStride*poses.length
 const tag=0x41524b31
-export function poseRaw(rawControls,channels,amount=1){
-  const raw=new Float32Array(263)
-  for(const [key,v] of Object.entries(channels)){
-    const index=rawControls.indexOf(key)
-    if(index<0)throw Error('Missing mapped control '+key)
-    raw[index]=Math.min(1,Math.max(0,amount*v))
-  }
-  return raw
-}
 async function fitBuffer(head,settings,progress){
   const entries=mappedPoses(head)
   const pose=head.previewPose(settings)
@@ -67,4 +60,19 @@ export function decodeShapes(data){
   const arr=shapeViews(bin.buffer,bin.byteOffset)
   for(const x of arr)if(!x.delta.every(v=>Math.abs(v)<.4))bad()
   return arr
+}
+
+// The neutral signature and the 51-shape file format predate this option.
+// Old attachments are legacy fits. Changing the look never rewrites them.
+export function requiresRefit(s){
+  const source=s.attachments.rigShapes
+  if(!source)return false
+  return (source.faceFidelity===true)!==(s.look?.faceFidelity===true)
+}
+export async function loadRigShapes(head,s,read,progress){
+  const source=s.attachments.rigShapes
+  if(!source)return null
+  const saved=decodeShapes(await read(source.id))
+  if(!requiresRefit(s))return saved
+  return transientShapes(head,{...performanceSettings(s),expression:{},rawExpression:{}},progress)
 }

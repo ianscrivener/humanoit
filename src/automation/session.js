@@ -1,5 +1,5 @@
 import {mcpPorts} from '../../companion/ports.mjs'
-import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof,request,requestEnvelope,sign,signingKey} from './protocol.js'
+import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof,request,requestEnvelope,sign,signingKey,wizardNeedsFiles} from './protocol.js'
 import {clearPendingFit,CommandError,runEditorCommand} from './editor.js'
 import {forgetKey,preference,preferences,remember,rememberKey,restoreKey} from './session-store.js'
 import {web} from '../platform/host.js'
@@ -49,13 +49,17 @@ export function editorSession(ctx){
       active.scans=new AbortController()
       if(scope==='control'||scope===active.job?.grant||scope==='capture'&&['humanoit_head_overview','humanoit_verify_head','humanoit_fit_head'].includes(active.job?.name))
         active.job?.abort.abort()
-      if(scope!=='capture')clearPendingFit(ctx)
+      if(scope!=='capture'){
+        ctx.files?.cancelAutosave?.()
+        clearPendingFit(ctx)
+      }
     }
     if(active.paired)connected()
     else update(message)
   }
   function stop(reason,code=1000,keepJobs=false){
     const old=active
+    ctx.files?.cancelAutosave?.()
     active=null
     old?.job?.abort.abort()
     if(!keepJobs){
@@ -103,7 +107,7 @@ export function editorSession(ctx){
     }
     if((session.recheck||session.pollRequired)&&poll)args={wizardId:args?.wizardId}
     const abort=new AbortController()
-    const projectAccess=name==='humanoit_wizard_poll'||(name==='humanoit_wizard_update'&&args?.event?.type==='scan')
+    const projectAccess=poll||wizardNeedsFiles(name,args)
     const signal=commands[name].handler==='wizard'?
       AbortSignal.any([abort.signal,(projectAccess?session.scans:session.wizard).signal]):abort.signal
     session.job={name,grant:permission(name,args),abort}

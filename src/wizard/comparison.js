@@ -1,3 +1,6 @@
+import {bodyOutline,bodyDifference} from './body-outline.js'
+import {silhouetteMarks} from './silhouette.js'
+
 // The caller supplies the approved views and fresh editor captures. Preserve
 // the entire frame, including the silhouette and any visible fitting errors.
 const angles=['front','side']
@@ -26,7 +29,17 @@ export function registeredFrames(images,marks,width,height){
   return bounds.map(b=>[x-b.left*scale,y-b.top*scale,(b.left+b.right)*scale,(b.top+b.bottom)*scale])
 }
 
-function pair(ctx,index,reference,result,portrait,marks){
+export function measure(image,portrait,manual,view,inspect){
+  const canvas=document.createElement('canvas')
+  const scale=Math.min(1,640/Math.max(image.width,image.height))
+  canvas.width=Math.max(1,Math.round(image.width*scale))
+  canvas.height=Math.max(1,Math.round(image.height*scale))
+  const ctx=canvas.getContext('2d')
+  ctx.drawImage(image,0,0,canvas.width,canvas.height)
+  return silhouetteMarks(ctx.getImageData(0,0,canvas.width,canvas.height),portrait,manual,view,inspect)
+}
+
+function pair(ctx,index,reference,result,portrait,marks,draft,nodeId){
   const width=portrait?2400:1600,height=portrait?1200:1600
   const x=portrait?0:index*width,y=portrait?index*height:0
   const outer=portrait?40:32,gap=16
@@ -34,7 +47,28 @@ function pair(ctx,index,reference,result,portrait,marks){
   const top=portrait?100:160,bottom=portrait?100:150
   const available=height-top-bottom
   const angle=index?'LEFT PROFILE':'FRONT'
-  label(ctx,angle,x+width/2,y+top/2,portrait?54:68,'#e6e9ed')
+  const detected=[],profiles=[]
+  for(const [i,image] of [reference,result].entries()){
+    try{
+      detected.push(measure(image,portrait,marks?.[i],angles[index],
+        nodeId==='body'?scan=>profiles.push(bodyOutline(scan,angles[index])):undefined))
+    }catch(error){
+      if(!draft){
+        const tip=nodeId==='head'&&!marks?'Supply measured headFrame marks for a visible head or recapture.':
+          'Use one fully framed '+(portrait?'head with visible neck':'standing figure')+' on a plain contrasting background.'
+        throw Error(angle+' '+roles[i]+': '+error.message+' '+tip)
+      }
+      break
+    }
+  }
+  marks=detected.length===2?detected:null
+  const difference=profiles.length===2&&bodyDifference(...profiles,angles[index])
+  if(difference?.block&&!draft)throw Error(angle+' · '+difference.text+'. Compare a Body draft first. Check the actual T stance and fitInputs before refitting.')
+  if(difference){
+    label(ctx,angle,x+width/2,y+52,55,'#e6e9ed')
+    label(ctx,difference.text,x+width/2,y+119,38,'#ffd089')
+  }else if(marks)label(ctx,angle,x+width/2,y+top/2,portrait?54:68,'#e6e9ed')
+  else label(ctx,angle+' · DRAFT · UNALIGNED',x+width/2,y+top/2,48,'#ffd089')
   const mid=y+top+available/2
   const aligned=marks&&registeredFrames([reference,result],marks,panel,available)
   // Match the height of both frames where possible, even if the reference
@@ -61,7 +95,7 @@ async function encode(canvas,type,quality){
   return blob
 }
 
-export async function comparisonSheet({nodeId,reference,result,signal,headFrame}){
+export async function comparisonSheet({nodeId,reference,result,signal,headFrame,draft=false}){
   signal?.throwIfAborted()
   if(!['body','head','hair','clothing'].includes(nodeId))throw Error('Choose a fitting branch to compare.')
   const portrait=nodeId==='head'||nodeId==='hair'
@@ -82,10 +116,14 @@ export async function comparisonSheet({nodeId,reference,result,signal,headFrame}
         const file=(role==='reference'?reference:result)?.[angle]
         if(!(file instanceof Blob)||file.type&&!/^image\/(png|jpeg|webp)$/.test(file.type))
           throw Error('Missing '+angle+' '+role+' image.')
-        frames.push(await createImageBitmap(file))
+        try{
+          frames.push(await createImageBitmap(file))
+        }catch{
+          throw Error('Cannot decode '+angle+' '+role+'. Supply a valid PNG, JPEG or WebP image.')
+        }
         signal?.throwIfAborted()
       }
-      pair(ctx,index,...frames,portrait,nodeId==='head'&&headFrame?.[angle])
+      pair(ctx,index,...frames,portrait,nodeId==='head'&&headFrame?.[angle],draft,nodeId)
     }finally{
       for(const frame of frames)frame.close()
     }

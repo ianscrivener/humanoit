@@ -13,8 +13,8 @@ import {getAsset} from '../storage.js'
 // MediaPipe rounds width to four pixels. Use the original aspect ratio when
 // mapping x, and restore the detector's retry mirror in readback, not by
 // reversing the camera frustum (which changes back-face culling).
-export function portraitCamera(item,photo,pivot,rect=photo){
-  const camera=cameraForReference()('Front',item.camera,1000,1000,1000,500,500)
+export function portraitCamera(item,photo,pivot,rect=photo,angle='Front'){
+  const camera=cameraForReference()(angle,item.camera,1000,1000,1000,500,500)
   camera.position.add(pivot)
   camera.updateMatrixWorld()
   const {width:w,height:h,ratio,reverse}=photo
@@ -71,8 +71,8 @@ export function bindPortraitLook(figure,light,model,source,{hideBrows,hideHair})
 // shared. No scene replacement, DOM calls, editor setup or history writes.
 // Attachments and base identity assets are fixed for a whole solve.
 export async function createPortraitSampler(ctx,state,data){
-  const {photo}=data
-  if(!photo||data.crop||!state.attachments?.faceReferenceFront?.height)throw Error('Align the front face before sampling.')
+  const {photo:front}=data
+  if(!front||data.crop||!state.attachments?.faceReferenceFront?.height)throw Error('Align the front face before sampling.')
   const {renderer}=ctx.stage
   const scene=new Scene(),light=makeLight(scene)
   const figure=await createFigure(ctx.body)
@@ -99,7 +99,7 @@ export async function createPortraitSampler(ctx,state,data){
     }
   }catch(e){dispose();throw e}
 
-  async function draw(candidate,{hideBrows=false,hideHair=false,rect,model}){
+  async function draw(candidate,{hideBrows=false,hideHair=false,rect,model,angle='Front',photo=front}){
     if(closed)throw Error('Portrait sampler disposed.')
     const {x=0,y=0,width,height}=rect??photo
     if(![x,y,width,height].every(Number.isInteger)||x<0||y<0||width<=0||height<=0||
@@ -111,7 +111,7 @@ export async function createPortraitSampler(ctx,state,data){
     }
     const pivot=new Vector3().fromArray(model.joints,bone)
     pivot.y+=.052;pivot.z+=.024
-    const camera=portraitCamera(candidate.attachments.faceReferenceFront,photo,pivot,rect)
+    const camera=portraitCamera(candidate.attachments['faceReference'+angle],photo,pivot,rect,angle)
     const look=bindPortraitLook(figure,light,model,candidate.look,{hideBrows,hideHair})
     // Motion playback is independent of appearance. Always compare resting hair.
     if(figure.studio?.simulation)figure.studio.stop()

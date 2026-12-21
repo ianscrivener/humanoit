@@ -122,6 +122,42 @@ export function precisionLayer(db,anchor){
   return Object.assign(apply,{offset})
 }
 
+// Eye volume blends carry the change from the open surface to fully
+// closed, including any soft closure of precision edits. Keep this sparse
+// and local to the two patches so unilateral blends and workers agree.
+export function storeLidTravel(db,anchor,close,patches,target,receiver){
+  const raw=new Float32Array(db.raw.length).fill(1)
+  const closed=fit=>close(fit.shape,fit.eyes.open,raw,fit.eyes)
+  const end=closed(target),start=receiver&&closed(receiver)
+  if(end===target.shape&&start===receiver?.shape)return
+  for(let i=0;i<HEAD;i++){
+    const j=3*(JOINTS+i),eye=anchor[3*i]>0?'eye_L':'eye_R'
+    for(let k=j;k<j+3;k++){
+      const distance=end[k]-target.shape[k]-(receiver?start[k]-receiver.shape[k]:0)
+      if(Math.abs(distance)>1e-7){
+        const patch=patches[db.byName[eye].index]
+        patch.travel??=[]
+        patch.travel.push(k,distance)
+      }
+    }
+  }
+}
+
+export function bindLidTravel(db,eyes,state,settings){
+  const strength=clamp(settings.globalDelta??1,0,2)*clamp(settings.detailScale??1,0,2)*clamp(settings.scale??1,.75,1.3)
+  if(!strength)return
+  for(const eye of ['eye_L','eye_R']){
+    const index=db.byName[eye]?.index
+    if(index===undefined)continue
+    for(const {patch,amount} of state[index].details){
+      if(!patch.travel)continue
+      const id=db.raw.indexOf(eye==='eye_L'?'eyeBlinkL':'eyeBlinkR')
+      eyes.travel??=[]
+      eyes.travel.push({id,amount:amount*strength,rows:patch.travel})
+    }
+  }
+}
+
 // The original blink closes the fitted base lids. Fade the extra opening
 // around the mobile part of each lid during closure, leaving the outer
 // corner, brow and cheek corrections in place. Never bake this into DNA.
@@ -134,7 +170,7 @@ export function lidClosure(db,anchor){
     if(d<1)rows.push([j+3*JOINTS,x>0?left:right,Math.min(1,(1-d)*1.65)])
   }
   return (delta,base,raw,socket)=>{
-    if((delta===base&&!socket?.mobile)||!(raw[left]||raw[right]))return delta
+    if((delta===base&&!socket?.mobile&&!socket?.travel)||!(raw[left]||raw[right]))return delta
     const out=delta.slice()
     // Remove lid lift along its whole arc, including the depth component.
     // Precision corrections have a separate, softer falloff.
@@ -144,6 +180,10 @@ export function lidClosure(db,anchor){
     if(delta!==base)for(const [j,id,w] of rows){
       const strength=raw[id]*w
       out[j+1]+=(base[j+1]-delta[j+1])*strength
+    }
+    if(socket?.travel)for(const {id,amount,rows} of socket.travel){
+      const weight=raw[id]*amount
+      if(weight)for(let i=0;i<rows.length;i+=2)out[rows[i]]+=rows[i+1]*weight
     }
     return out
   }

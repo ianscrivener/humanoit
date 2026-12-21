@@ -1,3 +1,6 @@
+import {previewFiberCulling} from '../portrait/fiber-culling.js'
+import {suspendFiberInspection} from '../portrait/fiber-contact.js'
+import {suspendSkinInspection} from '../skin/motion.js'
 import {resolvePipeline} from './preview-pipelines.js'
 import {previewMaterials} from './preview-materials.js'
 import {tearDetail} from '../clothing/tear-render.js'
@@ -78,7 +81,12 @@ export async function createStage(host,body,{panOnDrag=false}={}){
   renderer.shadowMap.autoUpdate=false
   renderer.setClearColor(0x000000,0)
   const materials=previewMaterials()
-  const quality=qualityPipeline(renderer,materials.restore)
+  const ribbons=previewFiberCulling()
+  function restorePass(){
+    ribbons.restore()
+    materials.restore()
+  }
+  const quality=qualityPipeline(renderer,restorePass)
   const detail=previewGeometry(()=>render())
   quality.stats.geometry=detail.stats
   host.appendChild(renderer.domElement)
@@ -132,11 +140,15 @@ export async function createStage(host,body,{panOnDrag=false}={}){
     // Resolve at draw time. A fit worker, a playback frame or a new hair
     // bake can insert meshes between two calls to figure.update().
     materials.prepare({pipeline,figure,reference:reference?.figure,seat:seat.group,renderer,camera})
-    quality.capture?.prepare(scene,figure,reference?.figure)
+    if(quality.capture)quality.capture.prepare(scene,figure,reference?.figure)
+    else{
+      ribbons.prepare(renderer,camera,figure)
+      ribbons.prepare(renderer,camera,reference?.figure)
+    }
   }
   scene.onAfterRender=()=>{
     quality.capture?.restore()
-    materials.restore()
+    restorePass()
   }
   let baseDistance=5,cameraState,cropDepth=0,cropGate=0,lensFar=camera.far
   const viewport=host.classList.contains('canvas-host')?host.parentElement:null
@@ -237,11 +249,13 @@ export async function createStage(host,body,{panOnDrag=false}={}){
     // Keep the live camera marked for all deferred temporal samples.
     // Stills, board views and library portraits use their full detail.
     const lens=camera
+    const restore=studioOnly?suspendSkinInspection(figure,reference?.figure):null
+    const restoreFibers=studioOnly?suspendFiberInspection(figure,reference?.figure):null
     lens.userData.studioViewport=!studioOnly
     try{
       if(preview&&!studioOnly){quality.cancel();preview()}
       else quality.draw(scene,lens,orbit,pipeline.look,studioOnly)
-    }finally{lens.userData.studioViewport=true}
+    }finally{restoreFibers?.();restore?.();lens.userData.studioViewport=true}
     for(const fn of onRender)fn()
   }
   function padding(){

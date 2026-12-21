@@ -53,3 +53,29 @@ test('keeps pins, excludes height and hidden limbs, and respects mirror edits',(
   assert.deepEqual(pose.change([1,0,0]).angles,{upperarm_l:[1,0,0],upperarm_r:[3,0,0]})
   assert.equal(state.angles.upperarm_r[0],2)
 })
+
+test('a released pin must improve on the pinned shape in the same T stance and camera',async()=>{
+  const {fitBody}=await import('../../src/app/auto-align/fit-body.js')
+  const {bodyCandidate}=await import('../../src/wizard/body.js')
+  const ctx={body:{engine:'epic',controls:[{id:21}],jointNames:[]},bounds:{21:{min:31,max:49}},
+    fitIdentity(_,s){
+      assert.equal(s.pose,'t')
+      return {values:{21:s.targets[21]??36}}
+    }}
+  let calibrations=0
+  const view={angle:'Front',marks:[{key:11},{key:12}],spans:[],sample(){},calibrate(){calibrations++},
+    measure:m=>({residual:[m.values[21]-44]}),score:m=>1-Math.abs(m.values[21]-44)/100}
+  for(const width of [44,33]){
+    const state={pose:'t',targets:{21:width},engine:'epic',angles:{}}
+    const {pinnedState}=bodyCandidate(state,true)
+    const fit=await fitBody(ctx,state,[view],['body'],()=>{},pinnedState)
+    if(width===44){
+      assert.deepEqual(fit.results,[])
+      assert.equal(fit.state.targets[21],44)
+    }else{
+      assert.ok(fit.results[0].changed)
+      assert.ok(fit.state.targets[21]>36)
+    }
+  }
+  assert.equal(calibrations,2)
+})

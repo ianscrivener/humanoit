@@ -47,9 +47,10 @@ function meshParts({shoe,parts}){
 export function readProjectGeometry(type,input){
   if(!record(input)||input.version!==1)throw Error('Use version 1 project geometry.')
   const shoes=type==='projectShoes'
-  if(!shoes&&!anchors.has(input.anchor))throw Error('Choose a supported object joint.')
-  if(!shoes&&(input.shoe!==undefined||input.closed!==undefined)||shoes&&input.anchor!==undefined)
-    throw Error('Use either paired shoes or one joint-bound object.')
+  const flexible=type==='projectGarment'
+  if(!shoes&&!flexible&&!anchors.has(input.anchor))throw Error('Choose a supported object joint.')
+  if(!shoes&&(input.shoe!==undefined||input.closed!==undefined)||(shoes||flexible)&&input.anchor!==undefined)
+    throw Error('Only projectProp takes an anchor. Only projectShoes takes shoe sections or closed.')
   if(input.closed!==undefined&&typeof input.closed!=='boolean')throw Error('Use a boolean for closed footwear.')
   const raw=input.parts===undefined?[]:input.parts
   if(!Array.isArray(raw)||raw.length>24)throw Error('Use at most 24 project mesh parts.')
@@ -60,7 +61,7 @@ export function readProjectGeometry(type,input){
       if(!record(input.shoe))throw Error('Invalid shoe sections.')
       geometry.shoe=readShoe(input.shoe)
     }
-  }else geometry.anchor=input.anchor
+  }else if(!flexible)geometry.anchor=input.anchor
   const pieces=meshParts(geometry).concat(raw)
   if(!pieces.length)throw Error('Provide project mesh parts or shoe sections.')
   let vertices=0,triangles=0
@@ -79,6 +80,20 @@ export function meshRegions({shoe,parts}){
   if(shoe?.heel)names.add('heel')
   for(const {region} of parts)names.add(region)
   return names
+}
+
+// New imports only. Existing projects retain their original joint frame.
+// A garment name can also qualify a rigid component, e.g. "suit buttons".
+export class RigidClothingError extends Error{}
+export function checkRigidObject(item){
+  const clothing=/^(?:(?:body|jump|cat|wet|swim|track|pant|flight|space|diving|fullbody)?suits?|dress|pants|trousers|leggings|shirt|jacket|sleeves?|bodice)$/i
+  const hardware=/^(?:buttons?|pins?|buckles?|badges?|clasps?|clips?|brooch|zippers?|snaps?|studs?|cufflinks?|hardware|helmet|belt|shoes?|boots?|watch|case)$/i
+  const words=label=>label.replace(/([a-z])([A-Z])/g,'$1 $2').split(/[^a-z]+/i)
+  const name=words(item.name)
+  if(name.some(w=>hardware.test(w)))return
+  const garment=tokens=>tokens.some(w=>clothing.test(w))&&!tokens.some(w=>hardware.test(w))
+  if(garment(name)||item.geometry.parts.some(part=>garment(words(part.region))))
+    throw new RigidClothingError('Import clothing as projectGarment in the spread-arm fitting pose. Reserve projectProp for rigid objects.')
 }
 
 function joint(body,name){
@@ -127,7 +142,9 @@ export function cutProjectGeometry(builder,body,frame,item){
   const shoes=item.type==='projectShoes',p=new Vector3()
   const parts=meshParts(geometry)
   for(const sign of shoes?[1,-1]:[1]){
-    const fitPoint=shoes?shoeFit(body,frame,sign,fit):objectFit(body,frame,geometry.anchor,fit)
+    // Authored in the wearer's spread-arm frame, in absolute millimetres.
+    const fitPoint=item.type==='projectGarment'?(out,x,y,z)=>out.set(x,y,z).multiplyScalar(.001):
+      shoes?shoeFit(body,frame,sign,fit):objectFit(body,frame,geometry.anchor,fit)
     for(const {positions,uv,indices,region} of parts){
       const offset=builder.regions.length
       for(let i=0;i<positions.length/3;i++){

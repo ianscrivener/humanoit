@@ -3,10 +3,10 @@ import * as T from 'three'
 const {sin,cos,abs}=Math
 const smooth=T.MathUtils.smoothstep
 
-// Work from the solved rest pose in mm. Reserve three disjoint UV bands.
+// Work from the solved rest pose in mm. Reserve disjoint UV bands for each tissue.
 // Cap rings have negative level, giving even a flat chewing surface area.
 // Apply the optical tint to a copy, never to the live editor's vertex data.
-export function enamelSample(uv,color,i,tissue,j,x,y,z){
+export function enamelSample(uv,color,i,tissue,j,x,y,z,fidelity=false){
   const type=tissue[j],level=tissue[j+1],side=tissue[j+2],dist=tissue[j+3]
   let r=color.getX(i),g=color.getY(i),b=color.getZ(i)
   if(type===0){
@@ -29,6 +29,12 @@ export function enamelSample(uv,color,i,tissue,j,x,y,z){
     r*=root*(1+.095*contact)
     g*=root*(1+.22*contact)
     b*=root*(1+.18*contact)
+  }else if(fidelity){
+    // The dark rear wall should never pick up the saliva or central
+    // groove when the tongue moves away. Keep its pixels in a dry band.
+    const tongue=T.MathUtils.clamp(.87+.0013*z+.0006*y,.774,.912)
+    const throat=T.MathUtils.clamp(.977+.0003*z+.0003*y,.951,.991)
+    uv.setXY(i,T.MathUtils.clamp(.5+.010*x,.01,.99),T.MathUtils.lerp(tongue,throat,smooth(type,2,2.5)))
   }else{
     uv.setXY(i,.5+.010*x,.869+.00165*z+.0008*y)
   }
@@ -52,15 +58,17 @@ export function abradeEnamel(surface,size,wear){
 // texture. Lighting through the lip aperture belongs to the editor only.
 export function portableDentition(g,source){
   const {tissue,restPoint,color}=g.attributes
+  const finish=g.userData.dental?.finish
   const uv=new T.BufferAttribute(new Float32Array(color.count*2),2)
   for(let i=0;i<color.count;i++){
-    enamelSample(uv,color,i,tissue.array,4*i,restPoint.getX(i),restPoint.getY(i),restPoint.getZ(i))
+    enamelSample(uv,color,i,tissue.array,4*i,restPoint.getX(i),restPoint.getY(i),restPoint.getZ(i),!!finish)
   }
   g.setAttribute('uv',uv)
   g.deleteAttribute('tissue');g.deleteAttribute('restPoint');g.deleteAttribute('crownId')
   const size=512
   const maps=[0,1,2].map(()=>new Uint8Array(size*size*4))
   const [base,detail,surface]=maps
+  const [gloss,wetness,plaque]=finish??[0,0,0]
   let seed=73
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5
   const h=new Float32Array(size*size)
@@ -74,17 +82,32 @@ export function portableDentition(g,source){
     const ridge=sin(.41*y+.036*x+1.7*patches)
     const noise=random(),pores=random()
     h[i]=tooth?.045*lines+.019*patches+.014*ridge+.018*noise:.16*noise+.068*patches+.035*pores
-    const pigment=tooth?247+3*lines+4*patches+5*noise+1.4*ridge:245+19*noise+5*patches
+    // The tongue occupies the upper UV band. Match the editor's moist
+    // central groove in millimetres without freezing pose or lamp shadows.
+    const throat=finish&&t>.93
+    const tongue=finish&&t>.76&&!throat
+    const channel=tongue?Math.exp(-(((x/size-.5)*68)**2)):0
+    const saliva=tongue?.5+.5*wetness:0
+    h[i]*=throat?.08:1-saliva*(.34+.21*channel)
+    const pigment=throat?250:tongue?(245+9*noise+5*patches)*(1-.17*channel):
+      tooth?247+3*lines+4*patches+5*noise+1.4*ridge:245+19*noise+5*patches
     base[k]=byte(pigment)
     base[k+1]=byte(pigment)
     base[k+2]=byte(pigment+(tooth?1.7*patches:0))
     surface[k]=255
-    surface[k+1]=byte(255*(source.roughness+(tooth?-.009:.055)+noise*(tooth?.064:.135)+patches*.022))
+    const level=(t-.055)/.337
+    const deposit=tooth?plaque*smooth(level+.11*smooth(abs(x/size-.5),.196,.396),.19,.88):0
+    const polish=tooth?gloss:wetness
+    const rough=source.roughness-.112*polish+.10*deposit
+    const finishRough=rough+(tooth?-.021:-.031)+noise*.056+pores*.059+patches*.012-saliva*(.016+.047*channel)
+    const legacyRough=rough+(tooth?-.009:.055)+noise*(tooth?.064:.135)+patches*.022
+    surface[k+1]=byte(255*(throat?.55:finish?Math.max(.13,finishRough):legacyRough))
     surface[k+2]=0
     base[k+3]=surface[k+3]=detail[k+3]=255
   }
   abradeEnamel(surface,size,g.userData.dental?.wear)
   for(let i=0;i<h.length;i++){
+    if(finish)surface[i*4+1]=Math.min(byte(255*.55),surface[i*4+1])
     const x=i%size,y=Math.floor(i/size)
     const dx=h[x?i-1:i]-h[x<size-1?i+1:i]
     const dy=h[y?i-size:i]-h[y<size-1?i+size:i]

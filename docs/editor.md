@@ -57,11 +57,15 @@ Use **Anime face rig** in the viewport settings to switch between the illustrate
 
 ### Keep a gaze point while posing
 
-Under **Eyes → Motion → World target**, enter X, Y and Z in centimetres in the character's scene (Y up), or copy the current camera position once. Choose **Hold target**. Orbit the camera or turn the head in **Pose**: the point stays put. Static body and pose edits re-aim the eyes on release. Change coordinates and choose **Update target** to move it.
+Under **Eyes → Motion → World target**, enter X, Y and Z in centimetres in the character’s scene (Y up), or choose **Use camera position** to copy the camera’s current location. Choose **Hold target**. The point stays fixed as you orbit the camera or turn the head in **Pose**. Static body and pose edits re-aim the eyes on release. To move the point, change the coordinates and choose **Update target**.
 
-The two eyes share an approximate direction, not separate near-focus angles. The panel reports travel limits; if a pose puts the point behind the face, the last gaze stays in place. **Release** keeps that expression. Editing gaze manually, undoing or loading a project releases the point. Only the ordinary eye pose is saved. Idle and cursor motion remain independent preview effects.
+With **Face fidelity** on, the standard head aims each eye separately so the eyes can converge on a nearby point. With this option off or the illustrated face active, the eyes share a direction. The panel reports travel limits. If the point falls behind the face, the last gaze stays in place.
+
+**Release** keeps the expression. Editing gaze manually, undoing or loading a project releases the point. The project saves the eye pose. Idle and cursor motion remain independent preview effects.
 
 ## Shape a face in three views
+
+For a realistic close-up, [start with a stubble portrait](face-fidelity.md) and follow the face through grooming, skin detail, expression tests and export.
 
 Choose **Hair → Hairstyle → Shadow Blonde · Layered Waves** and preview **Smile** in **Face → Expression**. Open **Face → Precision → Points → Contour**. Select **Upper cheek · L** with **Mirror** on, then drag the point. Hold <kbd>Shift</kbd> to adjust depth. Keep the camera still and switch shading below the viewport.
 

@@ -66,7 +66,7 @@ export const commands={
     }),outputSchema:preview
   },
   humanoit_list_controls:{
-    description:'Search sliders and color channels by ID, label or group. Query posture for local neck and head pitch. Query iris for the active eye material on each side, baseColor for skin, lipColor or browColor for face pigments. Returns values, ranges and units. For exact reads pass ids. Requires control.',
+    description:'Search sliders and color channels by ID, label or group. Query pose. for local clavicle, arm and hand rotations. Query posture for local neck and head pitch. Query iris for the active eye material on each side, baseColor for skin, lipColor or browColor for face pigments. Returns values, ranges and units. Query eyebrow for individual hairs, browFill for the skin tint under them, lidShade and lipDepth for shading, lashes for shape, grooms and dye, beard for fitted-head facial hair. Raise beardDensity for stubble. Use beardChin for chin coverage and beardMustacheDensity for independent mustache density (-1 links to beard). beardChin scales chin coverage. beardSoulPatchDensity sets local density directly below the lower lip, 0–100 or −1 to follow the chin. beardMustacheDensity 0–100 overrides beard density and beardMustache coverage, −1 restores linked behavior. Use appearance.faceFidelity 1 to enable fitted-face strands and expression detail. Set length in mm (0 for shaved) independently from density (0 for bare). Use fiberOutput for GLB export options. Legacy mesh exports omit facial hair. For exact reads pass ids. Requires control.',
     inputSchema:z.strictObject({
       query:z.string().max(100).optional(),ids:z.array(id).min(1).max(128).optional(),
       offset:int.default(0),limit:int.min(1).max(128).default(50)
@@ -113,26 +113,26 @@ export const commands={
     }),readOnly:true
   },
   humanoit_check_garment_motion:{
-    description:'Check the visible sewn outfit in the current Body Dynamic routine. Open Body or Clothing and stop playback first. Returns three decoded poses, solver and pin counts. With wizard, publish front then left as review evidence and read the resulting images using wizard_image. Requires control and viewport capture.',
+    description:'Check the visible sewn and surface-bound project garments in the current Body Dynamic routine. Open Body or Clothing and stop playback first. Returns three decoded poses, solver and pin counts. With wizard, publish front then left as review evidence and read the resulting images using wizard_image. Requires control and viewport capture.',
     inputSchema:z.strictObject({
       version:z.uuidv4(),angle:z.enum(['front','left','right','back','threeQuarter']).default('front'),
       wizard:z.strictObject({wizardId:z.uuid(),revision:z.int().nonnegative(),nodeId:z.string().regex(/^(clothing|apparel-\d+)$/)}).optional()
     }).refine(a=>!a.wizard||['front','left'].includes(a.angle),'Use front or left for wizard motion evidence.'),
     outputSchema:z.strictObject({
       id:z.uuid().optional(),revision:z.int().nonnegative().optional(),
-      version:z.uuidv4(),routine:z.string(),backend:z.enum(['metal','cpu','cuda']),cached:z.boolean(),
+      version:z.uuidv4(),routine:z.string(),backend:z.enum(['metal','cpu','cuda','surface']),cached:z.boolean(),
       times:z.array(z.number()).length(3),angle:z.string(),
-      layers:z.array(z.strictObject({id,edges:int,pinnedEdges:int,pointPins:int})),
+      layers:z.array(z.strictObject({id,binding:z.literal('surface').optional(),edges:int,pinnedEdges:int,pointPins:int})),
       image:z.strictObject({mimeType:z.literal('image/png'),data:z.string().max(24*1024*1024)}).optional()
     })
   },
   humanoit_capture:{
-    description:'Render a PNG at the requested angle, focus and size, then restore the editor view. Use angle triptych for front, threeQuarter and left across one image (try 1536x512). Use handPair for both hands. Angle current skips auto-framing, ignores focus and side and uses the requested aspect. Pause playback and spin. Compare cameraKey across captures to detect camera drift. Requires control and viewport capture permission.',
+    description:'Render a PNG at the requested angle, focus and size, then restore the editor view. Use angle triptych for front, threeQuarter and left across one image (try 1536x512). Use handPair for both hands. Angle current skips auto-framing, ignores focus and side and uses the requested aspect. Pause playback and spin. Compare cameraKey across captures to detect camera drift. With Face fidelity enabled, current and single head, eyes or mouth captures return faceBrush for humanoit_paint_face_hair. Requires control and viewport capture permission.',
     inputSchema:z.strictObject({
       angle:capture.angle.default('front'),focus:capture.focus.default('full'),side:capture.side.default('both'),
       width:size.default(1024),height:size.default(1024)
     }),
-    outputSchema:z.strictObject({...capture,cameraKey:z.string().max(1024).optional(),image:z.strictObject({mimeType:z.literal('image/png'),data:z.string().max(24*1024*1024)})}),
+    outputSchema:z.strictObject({...capture,faceBrush:z.uuidv4().optional(),cameraKey:z.string().max(1024).optional(),image:z.strictObject({mimeType:z.literal('image/png'),data:z.string().max(24*1024*1024)})}),
     readOnly:true
   }
 }

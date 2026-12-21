@@ -1,4 +1,5 @@
-// Share one array sampler between chest, garment and foot maps.
+// Share one array sampler between chest, garment, foot and expression maps.
+import {posedSlots} from './posed-settings.js'
 import * as T from 'three'
 export const chestKeys=['BaseColor','Normal','Cavity']
 export const fabricKeys=['BaseColor','Normal','Mask']
@@ -9,23 +10,45 @@ export const layerSlots=[
 ]
 export function buildLayers(items,maxSize,attachments={}){
   const layers=layerSlots.filter(id=>items[id])
-  if(!layers.length)return {}
-  const depth=layers.length
-  const size=Math.min(maxSize,2048,Math.max(...layers.map(k=>Math.max(items[k].width,items[k].height))))
+  const charts=posedSlots.filter(id=>items[id])
+  if(!layers.length&&!charts.length)return {}
+  const chartSize=Math.max(0,...charts.map(k=>items[k].width))
+  // Leave room for the fitted 2K field even when the only uploaded
+  // image is a small brush mask. Enabling that field is a live toggle.
+  const regional=layers.length?Math.max(...layers.map(k=>Math.max(items[k].width,items[k].height))):2048
+  const size=Math.min(maxSize,2048,Math.max(chartSize,regional))
+  // Small expression charts share slices on projects with large regional
+  // maps. A full set of 24 charts should not require 24 additional 2K layers.
+  let grid=1
+  while(chartSize&&grid<4&&size%(2*grid)===0&&size>=chartSize*grid*2)grid*=2
+  const depth=layers.length+Math.ceil(charts.length/(grid*grid))
   const pixels=new Uint8Array(size*size*4*depth),indices={}
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=size
   const mask=layers.find(k=>k.startsWith('mapChest')&&attachments[k]?.collar)
-  const g=canvas.getContext('2d',{alpha:!!mask,willReadFrequently:true})
+  const g=canvas.getContext('2d',{alpha:!!mask||!!charts.length,willReadFrequently:true})
   g.imageSmoothingQuality='high'
-  for(const [i,k] of layers.entries()){
-    indices[k]=i
+  for(let i=0;i<depth;i++){
     g.clearRect(0,0,size,size)
-    g.drawImage(items[k],0,0,size,size)
+    if(i<layers.length){
+      const key=layers[i]
+      indices[key]=i
+      // Preserve the original black backdrop when no alpha mask was used.
+      if(!mask&&charts.length)g.fillRect(0,0,size,size)
+      g.drawImage(items[key],0,0,size,size)
+    }else{
+      const w=size/grid
+      for(let j=0;j<grid*grid;j++){
+        const key=charts[(i-layers.length)*grid*grid+j]
+        if(!key)break
+        indices[key]=i*grid*grid+j
+        g.drawImage(items[key],j%grid*w,Math.floor(j/grid)*w,w,w)
+      }
+    }
     pixels.set(g.getImageData(0,0,size,size).data,i*size*size*4)
   }
   canvas.width=canvas.height=1
-  return {map:layerMap(pixels,size,depth),indices,size,mask:indices[mask]}
+  return {map:layerMap(pixels,size,depth),indices,size,grid,regional:!!layers.length,mask:indices[mask]}
 }
 function layerMap(pixels,size,depth){
   const map=new T.DataArrayTexture(pixels,size,size,depth)
@@ -91,7 +114,7 @@ export function createLayers(){
   }
   function update(strength,field){
     if(field!==extra)bind(field)
-    uniforms.customBlend.value=current.map?strength:0
+    uniforms.customBlend.value=current.map&&current.regional!==false?strength:0
   }
   function dispose(){extra=undefined;use()}
   return {uniforms,use,update,dispose}

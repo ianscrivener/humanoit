@@ -17,8 +17,27 @@ export function writeGlb(json,bin){
   put(n+20,b);put(n+24,0x004e4942);out.set(bin,28+n)
   return out
 }
-export function compactGlb(bytes){
+// PNG encoding finishes in arbitrary order. Put image data in the order
+// of its first use, moving only image slots. Samplers, texture sources,
+// accessors, sparse targets and extra data keep their original indices.
+function orderImages(images,views,contents){
+  const ids=[...new Set(images.map(i=>i.bufferView).filter(Number.isInteger))]
+  const slots=ids.slice().sort((a,b)=>a-b)
+  const move=new Map(ids.map((id,i)=>[id,slots[i]]))
+  const entries=ids.map(i=>[views[i],contents[i]])
+  for(const [i,slot] of slots.entries()){
+    views[slot]=entries[i][0]
+    contents[slot]=entries[i][1]
+  }
+  for(const image of images)if(move.has(image.bufferView))image.bufferView=move.get(image.bufferView)
+}
+
+export function compactGlb(bytes,{orderTextures=false,posed=false}={}){
   const {json,bin}=chunks(bytes)
+  const views=json.bufferViews
+  const contents=views.map(q=>bin.subarray(q.byteOffset||0,(q.byteOffset||0)+q.byteLength))
+  if(orderTextures&&json.images?.length)orderImages(json.images,views,contents)
+  if(posed)return repack(json,contents,new Map())
   // glTF skinning is in world space. Keep skinned meshes at scene level so
   // importers never expect a parent transform to change a bound vertex.
   const scene=json.scenes[json.scene||0]
@@ -32,8 +51,6 @@ export function compactGlb(bytes){
     scene.nodes.push(...skins)
     scene.name=root.name
   }
-  const views=json.bufferViews
-  const contents=views.map(q=>bin.subarray(q.byteOffset||0,(q.byteOffset||0)+q.byteLength))
   const ids=new Set()
   for(const mesh of json.meshes)for(const p of mesh.primitives)for(const target of p.targets||[])for(const id of Object.values(target))ids.add(id)
   for(const id of ids){
@@ -67,6 +84,10 @@ export function compactGlb(bytes){
     if(earlier===undefined){clocks.set(key,k);continue}
     if(k!==earlier&&data.length===contents[earlier].length&&data.every((v,j)=>v===contents[earlier][j]))aliases.set(k,earlier)
   }
+  return repack(json,contents,aliases)
+}
+function repack(json,contents,aliases){
+  const views=json.bufferViews
   let size=0
   for(const [i,v] of views.entries()){
     if(aliases.has(i))continue

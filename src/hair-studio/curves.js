@@ -8,7 +8,7 @@ import {refinementRows,validRefinement,refineFollowers} from './lock-refine.js'
 export const N=24, stride=N*3, guides=480
 // Scalp solves store the surface first and the residual fill last.
 export const surfaceCount=count=>Math.floor(count*.65)
-export const cuts={silk:'Silk',bob:'Bob',waves:'Waves',coils:'Curls',tail:'Ponytail',braid:'Braid',cascade:'Cascade'}
+export const cuts={silk:'Silk',bob:'Bob',waves:'Waves',coils:'Curls',tail:'Ponytail',braid:'Braid',cascade:'Cascade',lob:'Layered lob'}
 export const knownCut=cut=>Object.hasOwn(cuts,cut)||cut==='custom'
 export const regions=['All','Fringe','Sides','Back']
 const {sin,cos,PI,abs,max,min}=Math
@@ -171,7 +171,10 @@ export function preset(cut){
     const side=i%2?1:-1, u=((i>>1)+rng())/(guides/2)
     const depth=rng(), wave=cut==='waves',coil=cut==='coils'
     const angle=.49+u*(PI-.49)+.014*sin(u*83)
-    const endY=(cut==='bob'?-.091:-.205)+rng()*.044+.106*max(0,1-u*6)
+    // Graduated nape, tucked tips and a longer face-framing section.
+    const lob=cut==='lob'
+    const endY=lob?-.146+.054*smooth(.05,.78,u)+.024*depth+.007*sin(38*u)+rng()*.006:
+      (cut==='bob'?-.091:-.205)+rng()*.044+.106*max(0,1-u*6)
     const start=1.01-1.46*u
     const root=new T.Vector3(side*(.002+depth**3*.021),1.61+.108*cos(start),.01+.101*sin(start))
     const x=side*(.089+depth*.018)*sin(angle), z=.006+(.111+depth*.016)*cos(angle)
@@ -211,8 +214,9 @@ export function preset(cut){
       for(let j=1;j<=12;j++){
         const f=j/12, t=phase+f*(coil?18:7),amp=coil?.013:wave?.01:.0015
         const fall=smooth(0,.42,f), sweep=fall*(1-u)*.024
-        const xx=x+side*(sweep+.006*sin(PI*f)-.009*f**5)
-        const zz=z-.022*fall*max(0,1-u*3)-.025*fall*max(0,u-.4)
+        const tuck=lob?.015*smooth(.65,1,f):0
+        const xx=x+side*(sweep+.006*sin(PI*f)-.009*f**5-tuck*sin(angle))
+        const zz=z-tuck*cos(angle)-.022*fall*max(0,1-u*3)-.025*fall*max(0,u-.4)
         points.push(new T.Vector3(xx+amp*sin(t)*fall,1.614+(endY-.014)*f,zz+amp*cos(t)*fall))
       }
     }

@@ -70,8 +70,10 @@ export function createAccents(anchor,pigment){
       tint[i+1]*=ink*Math.exp(-1.55*contour-1.76*lip*e-.34*warmth*g)
       tint[i+2]*=ink*Math.exp(-1.35*contour-1.08*lip*e-.18*warmth*g)
     }
-    if(style.strength){
-      const strength=style.strength*(1.34*sat(style.density/68)+2.55*c)
+    // The fitted fibers supply their own coverage. Cosmetic fill remains
+    // editable even on a shaved brow, and leaves no shadow when turned off.
+    if(style.strength&&(!style.fidelity||c)){
+      const strength=style.strength*((style.fidelity?0:1.34*sat(style.density/68))+2.55*c)
       for(const [i,x,y,side] of arches){
         const dye=browTint(x,y,side,style)*strength
         tint[i]*=Math.exp(-.89*dye)

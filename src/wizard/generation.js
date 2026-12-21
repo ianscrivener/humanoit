@@ -1,5 +1,6 @@
 import {fittingTemplateId} from './model.js'
 import {localFetch} from '../platform/companion.js'
+import {preferredImageModel} from './image-model.js'
 
 // The duplicate profile on a back sheet is a scale guide. Only a front job
 // owns its side slot, so a back revision can never overwrite that profile.
@@ -41,9 +42,9 @@ export function generationPlan({state,nodeId,job,prompt='',imageIds}){
       'Hold the same scale, level camera, neutral expression, eye height and chin height in both halves. Keep details on the correct anatomical side.'
     )
     if(view){
-      lines.push('Match the full height T-pose in image 2, arms straight out horizontally from the shoulders. Keep both feet flat and level at the same baseline in each view. Leave margins around every fingertip, crown and sole.')
+      lines.push('Match the full height T-pose in image 2, arms straight out horizontally from the shoulders. Keep both feet flat and level at the same baseline in each view. In strict profile the far foot and arm may be hidden behind the near ones. Do not stagger the stance to show them. Leave margins around every fingertip, crown and sole.')
       if(kind==='body'){
-        lines.push('Match the bald scalp, bare feet and fitting outfit in image 2. Dress the character in opaque fitted short shorts and a snug long-sleeve crop top with the midriff visible. Preserve the precise body outline.')
+        lines.push('Use the bald scalp, bare feet and fitting outfit in image 2 only as a wardrobe guide. Take chest shape and depth exclusively from image 1. Use flat unpadded fabric that follows the actual torso without added volume, cups, shaped seams or painted shadows. Dress the character in solid gray-blue opaque fitted short shorts and a snug long-sleeve crop top with the midriff visible. Keep the fitting set near #555866 and leave off accessories. Preserve the precise body outline.')
       }else lines.push('Use image 2 only for pose and layout. Keep the complete original outfit, accessories, footwear and hair. Match every seam, material and hair detail from image 1.')
       const profile=previews.outputs[kind+'-side']
       if(back&&profile&&!refs.includes(profile)){
@@ -53,7 +54,7 @@ export function generationPlan({state,nodeId,job,prompt='',imageIds}){
     }else{
       lines.push('Use the view angles from image 2 for detailed head and shoulder portraits. Exclude the torso and arms. Frame the full crown, chin and neck. Preserve the eyes, brows, ears, lips and jaw exactly.',
         kind==='face'?'Match the bald look in image 2 with a clearly visible scalp and ears. Match crown height and skull depth, neutral head pitch, natural eyelid opening and gaze, lip seam, jaw taper, freckles and asymmetric marks. Preserve the original skin texture without beauty retouching or invented makeup. Remove headwear, eyewear and accessories.':
-          'Use image 2 only for alignment. Match the original hairstyle from image 1, hairline, texture, part, cut, length and volume. Show the full silhouette of the hair with a margin.')
+          'Use image 2 only for alignment. Match the original hairstyle from image 1, hairline, texture, part, cut, length and volume. Show the full silhouette of the hair with a margin. Remove headwear and accessories.')
     }
     refs.push(...(imageIds??[]))
   }
@@ -90,7 +91,7 @@ export async function reference(url,budget){
 }
 
 async function splitSheet(job,data,signal){
-  if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,/.test(data))throw Error('Nano Banana returned no usable image.')
+  if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,/.test(data))throw Error('The image model returned no usable image.')
   const image=new Image()
   image.src=data
   await image.decode()
@@ -118,6 +119,7 @@ async function splitSheet(job,data,signal){
 export async function generate(options){
   const {imageUrl,signal,job}=options
   const {ids,prompt,aspectRatio}=generationPlan(options)
+  const modelId=preferredImageModel()
   const images=[]
   for(const id of ids){
     signal?.throwIfAborted()
@@ -127,10 +129,10 @@ export async function generate(options){
   const response=await localFetch('wizard','/api/humanoit/wizard/generate',{
     method:'POST',signal,redirect:'error',cache:'no-store',
     headers:{'X-Humanoit':'wizard','Content-Type':'application/json'},
-    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K'})
+    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K',modelId})
   },{interactive:false})
   const result=await response.json().catch(()=>null)
-  if(!response.ok||!result)throw Error(result?.error||'Cannot generate images. Check Companion and Nano Banana settings.')
+  if(!response.ok||!result)throw Error(result?.error||'Cannot generate images. Check Companion and the image model settings.')
   const files=await splitSheet(job,result.image,signal)
   signal?.throwIfAborted()
   return files

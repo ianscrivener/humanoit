@@ -53,3 +53,17 @@ aside.sk-active>.skin-panel{overflow:auto;scrollbar-gutter:stable}
 .sk-intro .sk-packages[hidden]{display:none}
 .skin-panel p.sk-missing{color:var(--muted);padding:8px 0 6px}
 .skin-panel details .sk-packages{width:100%;margin-bottom:4px}
+
+.sk-picker{display:grid;gap:5px;margin-top:4px;color:var(--muted);font-size:11.5px;font-variant-numeric:tabular-nums}
+.sk-picker>div{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:20px}
+.sk-picker .sk-match{margin:0 0 3px;font-size:12px;color:var(--text,inherit)}
+.sk-palette{position:relative}
+.sk-palette canvas{display:block;width:100%;height:108px;border-radius:5px;touch-action:none;cursor:crosshair}
+.sk-palette i{pointer-events:none;position:absolute;width:11px;height:11px;transform:translate(-50%,-50%);border:2px solid white;box-shadow:0 0 0 1px #24110eb3,0 1px 4px #24110e88;border-radius:50%}
+.skin-panel .sk-choice{display:flex;align-items:center;gap:6px;padding:6px 0}
+.skin-panel .sk-choice label{flex:1}
+.skin-panel .sk-choice select{width:48%;min-width:0}
+.skin-panel .sk-choice button{font-size:17px;min-height:24px;padding:0 5px;color:var(--violet)}
+.skin-panel .sk-choice button:disabled{color:var(--muted);opacity:.6;cursor:default}
+.skin-panel .sk-choice[hidden],.skin-panel details:not([data-filter]) .sk-other-region,.skin-panel details[data-filter] .sk-regions{display:none}
+.sk-regions{padding:6px 0}

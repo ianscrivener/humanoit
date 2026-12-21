@@ -4,6 +4,8 @@
 import {Matrix3,Matrix4,Vector3,Group} from 'three'
 import {HEAD,LEFT,RIGHT,LIDS,LASH} from '../head/archive.js'
 import {follower} from '../portrait/surface.js'
+import {restDentition} from '../head/dental-envelope.js'
+import {biteTransfer} from './dental-transfer.js'
 
 // Sparse LDL' of the fixed skin-weight normal matrix. Factor once per clip,
 // then solve three translation components at each key. Damping limits the
@@ -51,6 +53,15 @@ export function factorSkin(matrix,n){
 }
 export function facialTransfer(rig,b,m,settings){
   const N=LIDS+LASH,n=rig.bones.length-rig.count
+  const lower=m.head.layout?.jaws?.[1]
+  const bite=settings?.faceFidelity===true&&lower&&biteTransfer(m.head)
+  // A rigid pin represents many procedural crown vertices. Preserve their
+  // registration while mixed weights in the lining follow soft tissue.
+  const importance=new Float64Array(N).fill(1)
+  if(bite)for(const [i,{start,end}] of restDentition(m.head).arches.entries()){
+    const {ids}=m.head.layout.jaws[i]
+    for(const id of ids)importance[HEAD+id]=(end-start)/ids.length
+  }
   const matrix=new Float64Array(n*n),offsets=new Uint32Array(N+1)
   const keys=[],values=[]
   for(let i=0;i<N;i++){
@@ -59,7 +70,7 @@ export function facialTransfer(rig,b,m,settings){
       const k=joint-rig.count
       if(k<0)continue
       keys.push(k);values.push(w)
-      for(const [other,q] of row)if(other>=joint)matrix[k*n+other-rig.count]+=w*q
+      for(const [other,q] of row)if(other>=joint)matrix[k*n+other-rig.count]+=w*q*importance[i]
     }
     offsets[i+1]=keys.length
   }
@@ -77,6 +88,11 @@ export function facialTransfer(rig,b,m,settings){
     const raw=m.head[name]
     for(let k=0;k<raw.length;k+=3)u.fromArray(raw,k).applyMatrix4(rig.space.model).toArray(points,k+start*3)
   }
+  const driver=bite&&rig.influences(HEAD+lower.ids[0])[0][0]
+  // The coupled attachment delta is relative to the native positions.
+  // Keep that frame intact as the solver switches to fitted coordinates.
+  const base=bite?points.slice():points
+  if(bite)bite(points.subarray(HEAD*3,LEFT*3),rig.space.model)
   function desired(raw){
     // follower caches its reference by object identity. Alternate buffers
     // like the live animation player so each expression gets a fresh frame.
@@ -92,16 +108,18 @@ export function facialTransfer(rig,b,m,settings){
       const ref=m.head[name]
       for(let k=0,j=start*3;k<ref.length;k+=3,j+=3){
         u.fromArray(dst,j).sub(v.fromArray(source,j))
-        if(start<rig.space.faceEnd)u.applyMatrix3(rot).add(v.fromArray(points,j))
+        if(start<rig.space.faceEnd)u.applyMatrix3(rot).add(v.fromArray(base,j))
         else u.add(v.fromArray(ref,k)).applyMatrix4(group.matrix)
         u.toArray(target,j)
       }
     }
   }
+  const mouth=target.subarray(HEAD*3,LEFT*3)
   const palette=new Float64Array(n*12)
   return function(raw,world,corrections){
     if(!raw.some(Boolean))return
     desired(raw)
+    const clearance=bite&&bite(mouth,HEAD<rig.space.faceEnd?rig.space.model:group.matrix)
     for(let i=0;i<n;i++){
       const id=i+rig.count,delta=corrections[id]
       const a=trans.multiplyMatrices(world[id],rig.skeleton.boneInverses[id]).elements
@@ -122,7 +140,7 @@ export function facialTransfer(rig,b,m,settings){
         c-=w*(palette[k+8]*x+palette[k+9]*y+palette[k+10]*z+palette[k+11])
       }
       for(let t=offsets[i];t<offsets[i+1];t++){
-        const k=ids[t]*3,w=weights[t]
+        const k=ids[t]*3,w=weights[t]*importance[i]
         rhs[k]+=a*w;rhs[k+1]+=b*w;rhs[k+2]+=c*w
       }
     }
@@ -131,5 +149,6 @@ export function facialTransfer(rig,b,m,settings){
       u.fromArray(rhs,i*3)
       if(u.lengthSq()>1e-13)corrections[i+rig.count].add(u.clampLength(0,.008))
     }
+    if(bite)corrections[driver].add(clearance)
   }
 }

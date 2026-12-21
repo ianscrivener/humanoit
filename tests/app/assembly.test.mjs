@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {strFromU8,zipSync} from 'fflate'
 import {project} from '../../src/app/models.js'
+import {placeAssemblyProject} from '../../src/app/export.js'
 import {assemblyIncludesProject,assemblyProjectFiles,projectFiles,readProject} from '../../src/app/storage.js'
 
 test('the assembly reopens on the same editable shape without the generated rig or its payloads',async()=>{
@@ -42,4 +43,19 @@ test('an imported identity keeps its original project but cannot put source DNA 
     const files=await assemblyProjectFiles(state,()=>bytes)
     assert.deepEqual(files['assets/'+state.attachments[slot].id],bytes)
   }
+})
+
+test('large curve assemblies keep a separately openable copy of the allowed editing files',async()=>{
+  const state=project('asian')
+  Object.assign(state.look,{faceFidelity:true,fiberOutput:'both'})
+  const entries=await assemblyProjectFiles(state)
+  const small={'character.glb':Uint8Array.of(1)}
+  placeAssemblyProject(small,entries)
+  assert.equal((await readProject(zipSync(small))).look.fiberOutput,'both')
+  const large={'character.glb':{byteLength:240e6},'FaceHair/character/groom.abc':[{byteLength:20e6},{level:1}]}
+  placeAssemblyProject(large,{})
+  assert.equal(large['character.humanoit'],undefined)
+  placeAssemblyProject(large,entries)
+  assert.equal(large['project.json'],undefined)
+  assert.equal((await readProject(large['character.humanoit'])).look.faceFidelity,true)
 })

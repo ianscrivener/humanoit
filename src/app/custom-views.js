@@ -1,5 +1,7 @@
+import {viewPins} from '../conform/scan-constraints.js'
+import {customFaceCurves} from '../conform/custom/presets.js'
 import {cameraSummary,exampleMarkers,saveViews,loadViews,markKey,viewMarks,viewCount,cameraTypes,
-  viewPoints,indexedMarks,placeMark,targetPixel,moveViews,curveLabel} from '../conform/viewpoints.js'
+  curveNames,viewPoints,indexedMarks,placeMark,targetPixel,moveViews,curveLabel} from '../conform/viewpoints.js'
 import {line,numeric,fold,pointFields,viewFields} from './custom-fields.js'
 import {h,span,button,div,tool,info,icon,choose,select,toggle,fmt,readFile,download,slug} from './ui.js'
 
@@ -8,27 +10,48 @@ export const lockedView=s=>s.points&&s.space==='2d'&&s.viewports[s.cameraIndex]|
 export const viewOptions=s=>{
   const c=cameraSummary(s.viewports)
   if(!c.all)return {}
-  return {viewports:s.viewports.map(v=>v.curves?{...v,curves:v.curves.filter(c=>c.confidence>0)}:v),...(c.joints||c.surfaces?{cameraSettings:{joint2D:s.cameraWeight}}:{})}
+  return {viewports:s.viewports.map(v=>v.curves?{...v,curves:v.curves.filter(c=>!c.reviewOnly&&c.confidence>0)}:v),...(c.joints||c.surfaces?{cameraSettings:{joint2D:s.cameraWeight}}:{})}
 }
-export function cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignPreview,needsPoints}){
-  let undo=[]
+export function cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignPreview,needsPoints,listPoints}){
+  const fidelity=ctx.s.look?.faceFidelity===true
+  // A combined import restores 3D and camera data atomically. Keep the
+  // legacy stacks independent when the combined workflow is disabled.
+  const undo=[],pairs=fidelity?undo:[]
   const counts=()=>cameraSummary(s.viewports)
   function reset(){
     Object.assign(s,cameraDefaults())
-    undo=[]
+    undo.length=pairs.length=0
   }
   function rebase(from,to){
-    s.viewports=moveViews(s.viewports,from,to);undo=[]
+    s.viewports=moveViews(s.viewports,from,to);undo.length=pairs.length=0
   }
   const isFace=()=>s.target.variant!=='body'||!!s.target.head
   const points=()=>viewPoints(b,s.cameraPoint,s.target.variant,isFace())
   const active=()=>s.viewports[s.cameraIndex]
-  function mutate(fn,hasChange=true){
-    undo.push(structuredClone({viewports:s.viewports,cameraIndex:s.cameraIndex,cameraPoint:s.cameraPoint,cameraMark:s.cameraMark,cameraCurve:s.cameraCurve}))
-    if(undo.length>32)undo.shift()
+  function mutate(fn,hasChange=true,pointsOnly=false){
+    const history=pointsOnly?pairs:undo
+    // Pin coordinates are replaced, never mutated in place.
+    const restore=pointsOnly?{pins:new Map(s.pins)}:structuredClone({
+      viewports:s.viewports,cameraIndex:s.cameraIndex,cameraPoint:s.cameraPoint,cameraMark:s.cameraMark,cameraCurve:s.cameraCurve
+    })
+    history.push({restore,hasChange})
+    if(history.length>(pointsOnly?72:32))history.shift()
     fn()
     if(hasChange)changed()
     redraw()
+    return restore
+  }
+  function undoButton(label,pointsOnly=false){
+    const history=pointsOnly?pairs:undo
+    const back=button(fidelity?'Undo edit':label,()=>{
+      if(!history.length)return
+      const {restore,hasChange}=history.pop()
+      Object.assign(s,restore)
+      if(hasChange)changed()
+      redraw()
+    },'Undo2','link')
+    back.disabled=!history.length
+    return back
   }
   function set(type,index){
     s.cameraPoint=type;s.cameraMark=index;s.cameraCurve=null;redraw()
@@ -56,12 +79,32 @@ export function cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignP
   function curve(index,replacement){
     if(s.busy||!active()?.curves?.[index])return
     s.cameraCurve=index
-    if(replacement)mutate(()=>{active().curves[index]=replacement})
-    else redraw()
+    const current=active().curves[index]
+    if(!replacement||JSON.stringify(current)===JSON.stringify(replacement))return redraw()
+    const [[x,y]]=replacement.points
+    if(replacement.points.every(p=>p[0]===x&&p[1]===y)){
+      say('Keep at least two distinct points on a contour.',true)
+      return preview.invalidate()
+    }
+    mutate(()=>{active().curves[index]=replacement},!!(replacement.confidence||current.confidence))
+    if(!s.fit)say(!replacement.confidence?'Guide saved. Enable it when the contour matches the scan.':
+      replacement.reviewOnly?'Contour saved for review. It will not influence the fit.':'Contour saved for fitting.')
+  }
+  function addContour(v){
+    const paths=customFaceCurves.filter(p=>curveNames.includes(p.name)&&!v.curves?.some(c=>c.name===p.name))
+    if(!paths.length)return null
+    return line('Add contour',select('Add face contour',[['','Select feature…'],...paths.map(p=>[p.name,curveLabel(p.name)])],'',name=>{
+      if(!name)return
+      try{
+        const guide=preview.contour(v,paths.find(p=>p.name===name))
+        mutate(()=>{s.cameraCurve=(v.curves??=[]).push(guide)-1},false)
+        say('Guide added. Match it to the scan and set its influence above zero.')
+      }catch(e){say(e.message,true);redraw()}
+    },'slim'))
   }
   function contourPanel(v){
     const curves=v.curves,c=curves[s.cameraCurve]
-    const pick=select('Active contour',[['','Select contour…'],...curves.map((q,i)=>[i,(q.confidence?'':'Off · ')+curveLabel(q.name)])],s.cameraCurve??'',id=>{
+    const pick=select('Active contour',[['','Select contour…'],...curves.map((q,i)=>[i,(!q.confidence?'Off · ':q.reviewOnly?'Review · ':'')+curveLabel(q.name)])],s.cameraCurve??'',id=>{
       s.cameraCurve=id===''?null:+id;redraw()
     },'slim')
     return div('scan-stack',line('Contours · '+curves.length,pick),
@@ -70,6 +113,10 @@ export function cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignP
         line('Resampling factor',numeric('Resampling factor',v.curveResampling??5,val=>mutate(()=>{v.curveResampling=val}),{min:1,max:10,step:1,integer:true})),
         button('Remove contours',()=>mutate(()=>{delete v.curves;s.cameraCurve=null}),'Trash2','link')),
       c&&div('scan-card',line('Influence',numeric('Contour influence',c.confidence,v=>curve(s.cameraCurve,{...c,confidence:v}),{max:1})),
+        (fidelity||c.reviewOnly)&&toggle('Review only',!!c.reviewOnly,reviewOnly=>curve(s.cameraCurve,{...c,reviewOnly})),
+        c.reviewOnly&&info('When enabled, this contour measures the result in pixels. It never steers alignment or fitting.'),
+        fidelity&&div('scan-even',button(c.confidence?'Disable':'Enable',()=>curve(s.cameraCurve,{...c,confidence:c.confidence?0:1}),'Check','link'),
+          button('Remove contour',()=>mutate(()=>{curves.splice(s.cameraCurve,1);s.cameraCurve=null}),'Trash2','link')),
         info('Drag a contour point to reshape the line. Hold Shift to move one point. Set influence to zero to ignore this contour.')))
   }
   function keyFields(){
@@ -102,35 +149,46 @@ export function cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignP
     if(!file)return
     try{
       if(file.size>2e6)throw Error('Choose a camera views JSON file.')
-      const data=loadViews(await file.text(),s.target)
-      mutate(()=>{s.viewports=data;s.cameraIndex=0})
-      say(data.length+' calibrated views loaded.')
+      const payload=JSON.parse(await file.text())
+      const data=loadViews(payload,s.target)
+      const pins=fidelity?viewPins(payload,s.target,listPoints()):null
+      const weight=payload.cameraWeight??s.cameraWeight
+      if(pins&&!(Number.isFinite(weight)&&weight>=0&&weight<=1e4))throw Error('Invalid camera weight.')
+      const original={pins:s.pins,cameraWeight:s.cameraWeight}
+      const restore=mutate(()=>{
+        s.viewports=data;s.cameraIndex=0;s.cameraCurve=null
+        if(pins){s.pins=pins;s.cameraWeight=weight}
+      })
+      if(pins)Object.assign(restore,original)
+      say(data.length+' calibrated views loaded.'+(pins?' Restored '+pins.size+' paired points.':''))
     }catch(e){say(e.message,true)}
   }
   function controls(){
     const view=active(),stats=counts(),total=s.viewports.length
+    const targets=stats.all===1?'1 fit target':stats.all+' fit targets'
     if(!isFace()&&s.cameraPoint==='face')s.cameraPoint='surface'
     if(onlyHead())s.cameraPoint='face'
     if(!points().find(p=>p.index===s.cameraMark))s.cameraMark=points()[0].index
     const cameras=select('Captured view',[[-1,'Free orbit'],...s.viewports.map((v,i)=>[i,'View '+(i+1)+'  ·  '+viewCount(v)+' points'])],s.cameraIndex,v=>chooseView(+v),'slim')
     const record=button('Lock this view',capture,'Camera','secondary')
     record.disabled=total>=32
-    const back=button('Undo marker edit',()=>{if(undo.length){Object.assign(s,undo.pop());changed();redraw()}},'Undo2','link')
-    const save=button('Save views',()=>download(JSON.stringify(saveViews(s)),slug(ctx.s.name)+'-views.json','application/json'),'Download','link')
-    back.disabled=!undo.length;save.disabled=!total
+    const back=undoButton('Undo marker edit')
+    const save=button(fidelity?'Save views + pairs':'Save views',()=>download(JSON.stringify(saveViews(s,fidelity)),slug(ctx.s.name)+'-views.json','application/json'),'Download','link')
+    save.disabled=!total
     const align=button('Preview alignment',alignPreview,'ScanFace','secondary')
     align.disabled=needsPoints()
     return [
       div('scan-stack scan-view-data',
-        total>0&&div('scan-stepper',cameras,view&&tool('Trash2','Delete this view',()=>mutate(()=>{s.viewports.splice(s.cameraIndex,1);s.cameraIndex=-1},!!viewCount(view)))),
+        total>0&&div('scan-stepper',cameras,view&&tool('Trash2','Delete this view',()=>mutate(()=>{s.viewports.splice(s.cameraIndex,1);s.cameraIndex=-1},!!viewCount(view)||!!view.curves?.length))),
         view?div('scan-even',div('scan-lock-summary',icon('LockKeyhole'),view.width+' × '+view.height),button('Free orbit',()=>chooseView(-1),'Orbit','link')):record,
         !view&&info('Orbit, pan or zoom, then lock a view. Each view keeps its own points. For a face, frame it straight on with both eyes visible.'),
         !onlyHead()&&isFace()&&!view&&button('Frame face',()=>preview.focusIndex(2925,6),'Focus','link')),
+      view&&isFace()&&fidelity&&addContour(view),
       !!view?.curves?.length&&isFace()&&contourPanel(view),
       ...(view?keyFields():[]),
       onlyHead()&&!s.align.aligned&&align,
       onlyHead()&&needsPoints()&&info('Use at least three different features on the scan, such as both outer eye corners and a corner of the mouth.'),
-      div('scan-even',back,span('scan-meta',total+(total===1?' view · ':' views · ')+stats.all+' active')),
+      div('scan-even',back,span('scan-meta',total+(total===1?' view · ':' views · ')+(fidelity?targets:stats.all+' active'))),
       div('scan-even',button('Load views',load,'Upload','link'),save),
       view&&pointFields(s,preview.invalidate),viewFields(s,preview.invalidate)]
   }
@@ -152,7 +210,7 @@ export function cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignP
       !!body&&choose('Body target emphasis',[[0,'Off'],[1,'Light'],[100,'Medium'],[1000,'Strong']],s.cameraWeight,id=>{s.cameraWeight=id;changed();redraw()}),
       !!body&&info('Creator starts at zero. Placing a body point here enables a light weight. Stronger weights can pull the body away from the scan.'))
   }
-  return {pane,set,put,curve,reset,rebase,solver,capture,sample}
+  return {pane,set,put,curve,reset,rebase,solver,capture,sample,editPins:fn=>mutate(fn,true,true),undoButton}
 }
 export function cameraReport(d){
   const v=d.camera

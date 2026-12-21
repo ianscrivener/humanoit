@@ -82,7 +82,8 @@ export function referenceBoard(ctx,stage,viewport,mount){
     if(mode==='lips')return fitPhoto(ctx,true)
     const saved=ctx.s
     try{
-      const {solveAppearance}=await import('./appearance/solve.js')
+      const solveAppearance=mode==='facial-hair'?(await import('./auto-align/fit-facial-hair.js')).fitFacialHair:
+        (await import('./appearance/solve.js')).solveAppearance
       if(!active||!face||ctx.s!==saved)return
       const result=await solveAppearance(ctx,facePairs[0],mode)
       if(result){if(!split)setFade(0);refresh()}
@@ -96,6 +97,7 @@ export function referenceBoard(ctx,stage,viewport,mount){
   layer.append(new Option('All layers','all'),new Option('Cheeks only','cheeks'),new Option('Brows only','brows'),
     new Option('Skin + eyes','skin'),new Option('Skin only','complexion'),
     new Option('Light only','lighting'),new Option('Light and curvature','light'),new Option('Fit lips…','lips'))
+  const facialHair=new Option('Facial hair…','facial-hair')
   const scope=attr(h('select','ref-scope'),{'aria-label':'Auto Align controls',title:'Choose which controls to fit'})
   const kind=attr(h('select','ref-scope'),{'aria-label':'Reference type',title:'Fit from photo landmarks or drawn silhouettes'})
   kind.append(new Option('Photos','photos'),new Option('Drawings','drawings'))
@@ -152,6 +154,12 @@ export function referenceBoard(ctx,stage,viewport,mount){
     calibrate.title='Calibrate drawing views · '+(ctx.s.look.calibrateDrawings===false?'Off, keep current framing':'On, estimate framing and Side pose')
     appearance.hidden=!face||!!marks||align||matching||ctx.s.engine!=='epic'
     layer.hidden=appearance.hidden
+    if(ctx.s.look.faceFidelity===true){
+      if(!facialHair.parentNode)layer.add(facialHair,3)
+    }else if(facialHair.parentNode){
+      if(layer.value===facialHair.value)layer.value='brows'
+      facialHair.remove()
+    }
     for(const option of layer.options)option.disabled=!['skin','complexion'].includes(option.value)&&(locked||!ctx.s.head)
     if(layer.selectedOptions[0]?.disabled)layer.value='skin'
     layer.disabled=appearance.disabled=!facePairs[0].item()
@@ -714,6 +722,7 @@ export function referenceBoard(ctx,stage,viewport,mount){
   return {frameRegion,paintRig,runFit,runAppearance,attach,sync,shortcut,openOrClose,close,showFaces,
     navigation:[navigation],actions:[changeSet,guide],strip:controls,surface,zoom:zoomViews,fit:fitViews,
     get locked(){return !!marks},
+    get placing(){return align||matching||!!marks},
     get scale(){
       const views=visiblePairs(),zoom=views[0].view.zoom
       return views.every(p=>Math.abs(p.view.zoom-zoom)<.001)?zoom:null

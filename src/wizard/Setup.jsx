@@ -1,7 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {Box,ChevronRight,Copy,Images,Link2} from 'lucide-react'
+import {Box,ChevronDown,ChevronRight,Copy,Images,Link2} from 'lucide-react'
 import {getIntegrationStatus} from '../app/api-keys.js'
 import {ensureCompanion,mcpLauncher} from '../platform/companion.js'
+import {listImageModels,preferredImageModel,setPreferredImageModel} from './image-model.js'
 import './setup.css'
 
 function useKeys(){
@@ -22,13 +23,65 @@ function useKeys(){
   return keys
 }
 
+const modelStatus={ready:'Key saved',key:'Add API key',disabled:'Enable in settings',unsupported:'Not supported yet'}
+
+// Select the model for all image jobs in the wizard. The switch allows the
+// paid requests, whichever model is selected.
+function ImageModel({allowed,requesting,toggle,settings}){
+  const [models,setModels]=useState()
+  const [error,setError]=useState('')
+  const [choice,setChoice]=useState(preferredImageModel)
+  useEffect(()=>{
+    let version=0
+    async function refresh(){
+      const current=++version
+      try{
+        const list=await listImageModels()
+        if(current===version){setModels(list);setError('')}
+      }catch(e){
+        if(current===version){setModels(undefined);setError(e?.message||'Cannot read image models.')}
+      }
+    }
+    const controller=new AbortController()
+    for(const name of ['humanoit-keys-changed','humanoit-companion-changed','focus'])
+      window.addEventListener(name,refresh,{signal:controller.signal})
+    refresh()
+    return ()=>{version++;controller.abort()}
+  },[])
+  const model=models?.find(m=>m.id===choice)
+  const status=error?'Check Companion':!models?'Checking…':model?modelStatus[model.status]:'Choose a model'
+  const ready=model?.status==='ready'
+  const label='Allow the assistant to start paid image generation for this wizard, including after reload'
+  return <div className="hw-provider hw-model">
+    <Images size={16}/>
+    <div>
+      <button type="button" className="hw-provider-link" onClick={()=>settings(error?'companion':model?.settings??'gemini')}
+        title={error||'Open Settings → Integrations to manage the API key for this model'}>
+        <strong>Image model<em data-ready={ready}>{status}<ChevronRight size={12}/></em></strong>
+      </button>
+      <span className="hw-model-select">
+        <select aria-label="Image model" value={model?choice:''} disabled={!models}
+          onChange={e=>{setChoice(e.target.value);setPreferredImageModel(e.target.value)}}>
+          {!model&&<option value="" disabled>{models?'Choose a model':choice}</option>}
+          {models?.map(m=><option key={m.id} value={m.id} disabled={m.status==='unsupported'}>
+            {m.shortName}{m.status==='ready'?'':' ('+modelStatus[m.status].toLowerCase()+')'}
+          </option>)}
+        </select>
+        <ChevronDown size={12}/>
+      </span>
+    </div>
+    <button type="button" className="hw-allow" role="switch" aria-checked={allowed}
+      aria-label={label} title={label} disabled={!allowed&&(!ready||requesting)}
+      onClick={()=>toggle('images',!allowed)}><span/></button>
+  </div>
+}
+
 function Provider({id,name,icon:Icon,keys,allowed,requesting,toggle,settings,children}){
   const disabled=keys?.[id+'Enabled']===false||(id==='tripo'&&keys?.tripoMulti===false)
   const status=keys===undefined?'Checking…':!keys?'Check settings':!keys[id]?'Add API key':
     disabled?'Enable in settings':'Key saved'
   const ready=keys?.[id]&&!disabled
-  const label=id==='gemini'?'Allow the assistant to send references to Gemini for paid image generation for this wizard, including after reload':
-    'Allow paid Tripo scans for this wizard. Approving the ten views starts a detailed head scan with the paired assistant.'
+  const label='Allow paid Tripo scans for this wizard. Approving the ten views starts a detailed head scan with the paired assistant.'
   return <div className="hw-provider">
     <button type="button" className="hw-provider-link" onClick={()=>settings(id)}
       title={'Open Settings → Integrations → '+name+' to manage your API key'}>
@@ -86,7 +139,7 @@ export function Setup({state,act,assistant,handoff,onSettings,notify,allowGenera
         if(!available)return notify('Connect Humanoit Companion to allow generation.')
       }finally{setPending(false)}
     }
-    if(id==='gemini')setAllowGeneration(enabled)
+    if(id==='images')setAllowGeneration(enabled)
     else await act({type:'tripo',enabled}).catch(()=>{}) // act displays failures
   }
   function copied(){
@@ -124,10 +177,7 @@ export function Setup({state,act,assistant,handoff,onSettings,notify,allowGenera
     }finally{setCopying(false)}
   }
   return <section className="hw-setup" aria-label="Wizard integrations">
-    <Provider id="gemini" name="Nano Banana" icon={Images} keys={keys} settings={onSettings}
-      allowed={allowGeneration} toggle={toggle} requesting={pending}>
-      Paid previews · Saved for this wizard
-    </Provider>
+    <ImageModel allowed={allowGeneration} toggle={toggle} requesting={pending} settings={onSettings}/>
     <Provider id="tripo" name="Tripo" icon={Box} keys={keys} settings={onSettings}
       allowed={state.tripo} toggle={toggle} requesting={pending}>
       Detailed head scan on approval · Paid

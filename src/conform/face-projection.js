@@ -22,7 +22,9 @@ export function blendPatch(p,state,sources,mode,relative,meanRotation,reference=
   const sum=sources.reduce((a,t)=>a+t.weight,0)
   if(!(sum>0))return
   const norm=Math.max(1,sum),opacity=Math.min(1,sum)
-  if(mode!=='proportions'){
+  // In placement/volume mode size belongs to local shape. The original
+  // proportions/features split keeps size with the patch transform.
+  if(mode!=='proportions'&&mode!=='placement'){
     const details=[]
     function append(list,w){
       if(w)for(const {patch,amount} of list)details.push({patch,amount:amount*w})
@@ -37,14 +39,18 @@ export function blendPatch(p,state,sources,mode,relative,meanRotation,reference=
     }
   }
   if(mode==='features')return
+  if(mode!=='placement'){
+    let scale=out.scale*(1-opacity)
+    for(const {src,weight} of sources)scale+=src[p.index].scale*weight/norm
+    out.scale=scale
+  }
+  if(mode==='volume')return
   const q=meanRotation||new Quaternion(0,0,0,0)
-  let scale=out.scale*(1-opacity)
   const delta=[0,0,0]
   for(const {src,weight} of sources){
     const w=weight/norm,t=src[p.index]
     const rot=t.quaternion
     if(!meanRotation){q.x+=rot.x*w;q.y+=rot.y*w;q.z+=rot.z*w;q.w+=rot.w*w}
-    scale+=t.scale*w
     for(let k=0;k<3;k++){
       let d=t.translation[k]-out.translation[k]
       if(relative&&p.neighbours.length){
@@ -54,7 +60,6 @@ export function blendPatch(p,state,sources,mode,relative,meanRotation,reference=
     }
   }
   for(let k=0;k<3;k++)out.translation[k]+=delta[k]
-  out.scale=scale
   out.quaternion.slerp(meanRotation??q.normalize(),opacity)
 }
 

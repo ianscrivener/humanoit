@@ -1,3 +1,4 @@
+import {garmentInfo} from '../../src/studio/garment-meshes.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {BufferGeometry,DirectionalLight,Float32BufferAttribute,Group,Mesh,PerspectiveCamera,Scene,Vector3} from 'three'
@@ -124,4 +125,38 @@ test('foot focus includes soles and tall cuffs while retaining the requested sid
       assert.ok(Math.abs(p.x)<1&&Math.abs(p.y)<1)
     }
   }
+})
+
+test('flexible project soles displace the floor in standing and decoded views, independent of name',()=>{
+  const renderer={getRenderTarget(){},setRenderTarget(){},getClearColor(){},setClearColor(){},getClearAlpha(){},render(){}}
+  const floor=createFloor(renderer,new Scene()),bare=floor.floor.position.y
+  const body=geometry([0,0,0,0,1.7,0]),figure=new Group()
+  const layer=new Group(),group=new Group(),skirt=new Group()
+  const item={type:'projectGarment',id:'pair',name:'Custom',geometry:{parts:[
+    {positions:[100,-25,0,100,0,100]},{positions:[100,110,0,100,80,100]}]}}
+  layer.userData.ultrahumanGarment=garmentInfo(item)
+  const pair=geometry([.1,-.025,0,.1,.11,0])
+  layer.add(new Mesh(pair))
+  skirt.userData.ultrahumanGarment=garmentInfo({...item,id:'long',name:'Shoes',geometry:{
+    parts:[...item.geometry.parts,{positions:[100,900,0]}]}})
+  skirt.add(new Mesh(geometry([0,-.05,0,0,.9,0])))
+  figure.add(layer,skirt,group)
+  const check=(depth,preview)=>{
+    floor.refresh(body,figure,preview)
+    assert.ok(Math.abs(floor.floor.position.y-(bare-depth))<1e-6)
+  }
+  check(.025)
+  layer.visible=false
+  check(0)
+  const mesh=new Mesh(pair)
+  mesh.userData.previewGarmentId=item.id
+  group.add(mesh)
+  const preview={group,items:[item]}
+  check(.025,preview)
+  pair.attributes.position.setY(0,.015)
+  body.boundingBox.min.y=.04
+  check(.025,preview)
+  mesh.visible=false
+  check(0,preview)
+  floor.destroy()
 })

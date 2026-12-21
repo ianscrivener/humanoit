@@ -1,7 +1,7 @@
 import {ClampToEdgeWrapping} from 'three'
 import {topology} from '../math/mesh.js'
 import {creaseNormals} from './ease.js'
-import {min,max,sin,cos,abs,exp,atan2,sqrt,clamp,bell,smooth,mix,createGeometry,weights,finish,textile,texture,mode,draw,release,colors,tint} from './core.js'
+import {min,max,sin,cos,abs,atan2,clamp,bell,smooth,mix,createGeometry,weights,finish,textile,texture,mode,draw,release,colors,tint} from './core.js'
 
 const hems=[0,.0016,.003,.0045,.007,.011,.021,.026,.0276,.029,.031,.035,.044,.058,.076,.1,2]
 function fabricPoint(outer,x,y,z,length){
@@ -97,7 +97,7 @@ function cut(body,outer,length){
     active.push({i,relax,passes:chest>.01?22:5})
   }
   const bridge=outer?[]:kneePattern(vertices)
-  return {vertices,geometry,topo,active,bridge,work:new Float32Array(3*vertices.length),source:new Float32Array(3*vertices.length),normal:new Float32Array(3*vertices.length)}
+  return {vertices,geometry,topo,active,chest:active.filter(v=>v.passes>5),bridge,work:new Float32Array(3*vertices.length),source:new Float32Array(3*vertices.length),normal:new Float32Array(3*vertices.length)}
 }
 
 // Across a deep knee flex the calf and thigh can almost touch. The back of
@@ -223,16 +223,19 @@ function easeAt(v,outer,fit){
 // Smooth the cloth across concave anatomy while keeping a conservative
 // gap from the underlying body. The rib knit holds cuffs and waist fixed.
 function relaxShape(piece){
-  const {active,work,source,normal,topo}=piece
+  const {work,source,normal,topo}=piece
   const {offsets,neighbors}=topo
   const p=piece.geometry.attributes.position.array
+  // The short solve ends by copying pass five into both buffers. Later
+  // Jacobi passes read those fixed points but only write the chest panel.
   for(let pass=0;pass<22;pass++){
+    const active=pass>5?piece.chest:piece.active
+    if(!active.length)break
     const r=pass%2?work:p,w=pass%2?p:work
     if(pass===0)w.set(r)
     for(let k=0;k<active.length;k++){
       const {i,passes}=active[k]
       const relax=active[k].relax*(1-piece.bend*piece.vertices[i].bend)
-      if(pass>passes)continue
       const j=3*i
       if(pass===passes){w[j]=r[j];w[j+1]=r[j+1];w[j+2]=r[j+2];continue}
       let x=0,y=0,z=0
@@ -305,7 +308,13 @@ export function createTailored(body,outer){
     const {base,trim}=colors(look,outer?'outer':'bottom')
     const {position,color}=piece.geometry.attributes
     const p=m.positions,n=outward(m),S=m.stature/174
-    piece.bend=outer?0:max(bent(m.joints,legs[0]),bent(m.joints,legs[1]))
+    const bend=outer?0:max(bent(m.joints,legs[0]),bent(m.joints,legs[1]))
+    // The head can move next to a cuff or a knee. Compare the actual
+    // post-contact inputs, including normals and bend, before reusing a
+    // fit. A color change still repaints without touching geometry.
+    const previous=m.facePlayback?piece.previous:null
+    let same=!!previous&&piece.bend===bend
+    piece.bend=bend
     const clearance=smooth(103,117,m.values[7])
     for(let k=0;k<piece.vertices.length;k++){
       const v=piece.vertices[k],a=3*v.a,b=3*v.b,t=v.t
@@ -318,11 +327,23 @@ export function createTailored(body,outer){
       const allowance=mix(amount,min(amount,minimum),pressure)*S
       const d=safety?safety(v,x,y,z,nx,ny,nz,allowance):allowance
       const j=3*k,gap=min(.004,d*.84)
+      piece.work[j]=x+nx*d;piece.work[j+1]=y+ny*d;piece.work[j+2]=z+nz*d
+      if(same&&(piece.work[j]!==previous[j]||piece.work[j+1]!==previous[j+1]||piece.work[j+2]!==previous[j+2]||
+        Math.fround(x+nx*gap)!==piece.source[j]||Math.fround(y+ny*gap)!==piece.source[j+1]||Math.fround(z+nz*gap)!==piece.source[j+2]||
+        Math.fround(nx)!==piece.normal[j]||Math.fround(ny)!==piece.normal[j+1]||Math.fround(nz)!==piece.normal[j+2]))same=false
       piece.source[j]=x+nx*gap;piece.source[j+1]=y+ny*gap;piece.source[j+2]=z+nz*gap
       piece.normal[j]=nx;piece.normal[j+1]=ny;piece.normal[j+2]=nz
-      position.setXYZ(k,x+nx*d,y+ny*d,z+nz*d)
       tint(color,k,base,trim,ratio,value)
     }
+    if(same){
+      color.needsUpdate=true
+      return mesh
+    }
+    if(m.facePlayback){
+      if(previous)previous.set(piece.work)
+      else piece.previous=piece.work.slice()
+    }else piece.previous=null
+    position.array.set(piece.work)
     relaxShape(piece)
     finish(piece.geometry)
     return mesh

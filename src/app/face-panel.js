@@ -6,19 +6,23 @@ import {atlasKey} from '../../services/package-catalog.mjs'
 import {faceMeasurement} from './selection-properties.js'
 import {faceLibrary} from "./face-library.js"
 import {pairedButton} from './dual-blend.js'
-import {alignNeck,blendSources,latestSources,commitBlend,setBlendMode,setFaceBlend,hasLocal,removeBlendStep} from '../head/operations.js'
+import {active as activeBlend,alignNeck,blendSources,latestSources,commitBlend,setBlendMode,setFaceBlend,hasLocal,removeBlendStep} from '../head/operations.js'
+import {pickFaceDonor} from './face-donor-picker.js'
+import {porePatterns} from '../skin/identity.js'
 import {restoreKeys} from './reset.js'
 import {featurePanel,lashPanel} from './dental-panel.js'
 import {faceBalance} from '../precision/balance/panel.js'
 import {anatomy} from '../head/anatomy.js'
 import {readStroke,resetStroke} from '../head/strokes.js'
-import {gazePad,setGaze} from './gaze.js'
+import {gazePad,setGaze,expressionControl} from './gaze.js'
 import {pickBrowMotion} from './auto-align/fit-brow-motion.js'
 import {ocularControls} from '../head/ocular.js'
 import {blendPad} from './blend.js'
 import {anatomyRows,precisionPanel,startPrecision,selectPrecision,regionPresets} from './precision-panel.js'
-import {h,div,span,button,tool,choose,toggle,select,row,titleRow,info,slider,section,component,groupBy,fmt,clamp,pressed,attr} from './ui.js'
+import {h,div,span,button,tool,choose,toggle,select,row,titleRow,info,slider,section,component,groupBy,fmt,pressed} from './ui.js'
 import {allPresets} from '../head/catalog.js'
+import {fidelitySwitch} from './fidelity-panel.js'
+import {performanceControls} from '../head/performance.js'
 import {faceSelect} from './face-select.js'
 import {setFaceIdentity} from './face-recipe.js'
 import {bodyPreset} from './studio-presets.js'
@@ -33,17 +37,19 @@ const shape=s=>s.head
 
 export function headPanel(ctx){
   const head=ctx.body.head
+  const fidelity=ctx.s.look.faceFidelity===true
   if(!head)return info('Load a Creator body to use the face tools.')
   const set=(key,value,refresh=true)=>ctx.edit(s=>s.head[key]=value,'commit',{panel:refresh})
   const creatorHead=(open=false)=>section(ctx,'Head parameters',[
-    component(ctx,faceDelta,shape,{ends:true}),
+    component(ctx,fidelity?{...faceDelta,label:'Fit correction'}:faceDelta,shape,{ends:true}),
+    fidelity&&info('Reduce retained surface offsets to reveal the editable shape. This only affects faces with a fit correction.'),
     component(ctx,scaleControl,shape,{ends:true,inspect:true}),
     button('Reset head parameters',()=>ctx.edit(s=>{
       // Reset replaces the identity and clears from-body residuals.
       // The evaluator, landmark layout and current expression stay in place.
       const old=s.head
       setFaceIdentity(s,'neutral')
-      for(const k of ['detailScale','hfVariant','hfStrength','hfRegions','hfIterations','symmetry','added','removed','pins',
+      for(const k of ['detailScale','hfVariant','hfStrength','hfFine','hfRegions','hfIterations','symmetry','added','removed','pins',
         'pairedLayout','markerSize','markerSpeed','bounds','hideDuringDrag','regularization','threshold','stabilize'])
         if(Object.hasOwn(old,k))s.head[k]=old[k]
     },'commit',{panel:true}),'RotateCcw','secondary fill','Use the default face while keeping the body and head scale'),
@@ -57,7 +63,12 @@ export function headPanel(ctx){
     component(ctx,{id:'markerSpeed',label:'Speed',min:.01,max:1,step:.01,default:.2},shape),
     toggle('Hide others during drag',ctx.s.head.hideDuringDrag!==false,v=>set('hideDuringDrag',v))
   ])
-  const sym=()=>toggle('Symmetry',ctx.s.head.symmetry,v=>set('symmetry',v))
+  const sym=()=>toggle('Symmetry',ctx.s.head.symmetry,v=>ctx.edit(s=>{
+    const h=s.head
+    h.symmetry=v
+    if(fidelity&&ctx.sub==='Blend'&&ctx.marker!=='global'&&!hasLocal(h)&&activeBlend(h.blend?.[ctx.marker]))
+      (h.blendSides??={})[ctx.marker]=v
+  },'commit',{panel:true}))
   const all={...head.presets,...head.nativePresets}
   if(ctx.s.head.preset?.startsWith('dna:'))all[ctx.s.head.preset]={label:ctx.s.attachments.face?.name||'Imported identity'}
   const grouped=(list,fn,limit=2)=>Object.entries(groupBy(list)).map(([group,controls],i)=>
@@ -124,6 +135,7 @@ export function headPanel(ctx){
       button(region==='Brows'?'Brow shape':region,()=>selectPrecision(ctx,region),'','secondary')))
     const panel=div('param-body',
       faceLibrary(ctx),
+      fidelitySwitch(ctx),
       div('pad stack',balance.root,frameTools,shortcuts,
         button('Surface smoothing',()=>{startPrecision(ctx,'Smooth');ctx.switchSub('Precision')},'Brush','secondary fill','Smooth or restore a spot directly on the face')),
       section(ctx,'Neck fit',neckRows,true),
@@ -143,14 +155,32 @@ export function headPanel(ctx){
     for(const key of ['Upper jaw','Lower jaw']){
       panel.append(section(ctx,key,[button('Edit each side',()=>selectPrecision(ctx,key),'SlidersHorizontal','secondary fill'),...pairedRows(anatomy[key])],false))
     }
-    const region=ctx.reliefRegion||head.gizmos[0].id
+    const region=ctx.reliefRegion||head.gizmos[0]?.id||'nose'
+    const relief=[]
+    if(fidelity&&head.reliefCount){
+      // A texture index identifies a legacy measured surface. The procedural
+      // presets below are artistic pairings and never track skin tone edits.
+      const look=ctx.s.look
+      const index=look.skinSource==='creator'?look.creatorSkin?.Skin?.FaceTextureIndex:null
+      const match=(name,variant,strength)=>button(name,()=>ctx.edit(s=>{
+        Object.assign(s.head,{hfVariant:variant,hfFine:true,hfStrength:strength})
+      },'commit',{panel:true}),'Layers','secondary fill')
+      if(Number.isInteger(index)&&index>=0&&index<head.reliefCount)relief.push(match('Use Creator texture relief',index+1,1))
+      const pattern=porePatterns[look.skinPorePattern]??porePatterns[1]
+      relief.push(match('Pair with '+pattern.name.toLowerCase()+' pores',1+porePatterns.indexOf(pattern)%head.reliefCount,
+        Math.round(75*pattern.depth)/100))
+      relief.push(toggle('Shallow relief',ctx.s.head.hfFine===true,v=>set('hfFine',v)),
+        info('Shallow relief filters out broad changes and limits offsets to 0.35 mm. The pore pairing is a starting preset.'))
+    }
     if(head.reliefCount)panel.append(section(ctx,'Surface relief',[
+      ...relief,
       component(ctx,{id:'hfVariant',label:'Relief variant',min:0,max:head.reliefCount,step:1,default:0},shape,{ends:true}),
-      component(ctx,{id:'hfStrength',label:'Texture position offset',min:0,max:1,step:.01,default:1},shape),
+      component(ctx,{id:'hfStrength',label:fidelity?'Fine relief strength':'Texture position offset',min:0,max:1,step:.01,default:1},shape),
       select('Relief region',head.gizmos,region,id=>{ctx.reliefRegion=id;ctx.panel(true)}),
       component(ctx,{id:region,label:'Regional strength',min:0,max:1,step:.01,default:1},s=>s.head.hfRegions),
       info('Variant 0 turns relief off. Choose a numbered variant to layer fine surface detail onto the face.')
-    ],false))
+    ],fidelity))
+    else if(fidelity)panel.append(section(ctx,'Surface relief',[info('This head has no relief data. Shape and fit correction remain editable.')]))
     panel.append(...grouped(head.controls.filter(c=>c.group!=='Eyes'),shapeRow))
     return panel
   }
@@ -188,6 +218,11 @@ export function headPanel(ctx){
       finally{install.disabled=false}
     },'Download','secondary fill')
     const panel=div('param-body',div('pad stack',titleRow('Preview expression'),presets,target.root,ctx.eyes.control),
+      fidelitySwitch(ctx),
+      fidelity&&section(ctx,'Facial performance',[
+        info('Side controls add to the broader expression. Lip seal brings the lips together until the opening exceeds their reach.'),
+        ...performanceControls.map(c=>component(ctx,c,s=>s.head.expression,{aria:c.group+' '+c.label}))
+      ],true),
       section(ctx,'Brow motion',!directLibrary&&!tables[atlasKey]?[anatomySetup,install]:[
         toggle('Simulate upper-face tissue',ctx.s.head.tissue===true,v=>v?withAtlas(()=>set('tissue',true)):set('tissue',false)),
         info(ctx.s.head.tissue===true?'Furrow, Question and the Brow muscles sliders contract tissue beneath the skin. Direct rig controls still move joints.':'Brow muscles drive the joint rig. Enable tissue simulation for muscle contraction and sliding.'),
@@ -198,7 +233,7 @@ export function headPanel(ctx){
         button('Fit brow motion from photo',()=>pickBrowMotion(ctx),'Image','secondary fill'),
         info('Use a neutral Front reference, then choose a second photo of the same face making an expression from the same angle. Fitting enables tissue simulation.')
       ],true),
-      grouped(head.expressions,c=>component(ctx,c,s=>s.head.expression,{aria:c.group+' '+c.label})))
+      grouped(head.expressions,c=>expressionControl(ctx,c,{aria:c.group+' '+c.label})))
     const raw=head.rawControls
     const key=raw.includes(ctx.rawKey)?ctx.rawKey:raw[0];ctx.rawKey=key
     const index=raw.indexOf(key)
@@ -234,6 +269,7 @@ export function headPanel(ctx){
   ctx.marker=selected?.id
   const panel=div('param-body')
   const upper=div('pad stack',div('split',sym(),toggle('Markers',ctx.markers,v=>{ctx.markers=v;ctx.repaint()})))
+  if(blending)upper.prepend(fidelitySwitch(ctx))
   if(sculpt){
     const add=pressed(button(ctx.adding?'Select on mesh':'Add marker',()=>{ctx.adding=!ctx.adding;ctx.panel(true)},'Plus','secondary small'),ctx.adding)
     const restore=button('Restore',()=>ctx.edit(s=>{s.head.added=[];s.head.removed=[];s.head.pins=[];s.head.edits={};s.head.strokes={};for(const step of s.head.appliedBlends||[])if(step.strokes)step.strokes={};s.head.pairedLayout=true},'commit',{panel:true}),'RotateCcw','secondary small')
@@ -253,8 +289,19 @@ export function headPanel(ctx){
     const id=ctx.marker
     const current=(s=ctx.s)=>blendSources(s.head,id)
     const h=ctx.s.head
-    const blend=div('pad stack',titleRow('Blend mode'),choose('Head blend mode',[['both','Both'],['proportions','Proportions'],['features','Features']],h.blendMode,
-      v=>ctx.edit(s=>setBlendMode(s.head,id,v),'commit',{panel:true})))
+    const mode=h.blendMode||'both',separate=mode==='separate'
+    const changeMode=v=>ctx.edit(s=>setBlendMode(s.head,id,v),'commit',{panel:true})
+    const modes=[['both','Both'],['proportions','Proportions'],['features','Features']]
+    const blend=div('pad stack',titleRow('Blend mode'))
+    if(fidelity||['placement','volume','separate'].includes(mode)){
+      const choices=[['both','Placement and volume'],['placement','Placement only'],['volume','Volume only'],['separate','Independent weights']]
+      if(!choices.some(([id])=>id===mode))choices.push(...modes.slice(1))
+      blend.append(select('Head blend mode',choices,mode,changeMode),
+        info(separate?'Set placement and volume separately for each source. The wheel adjusts both together.':
+          mode==='placement'?'Move and rotate features while keeping their size and shape.':
+          mode==='volume'?'Blend size and local shape while keeping the current placement.':
+          id==='global'?'The neck stays attached to the current body.':'Placement follows the surrounding features.'))
+    }else blend.append(choose('Head blend mode',modes,mode,changeMode))
     const apply=(items,phase='commit',redraw=true,restart=false)=>ctx.edit(s=>{
       setFaceBlend(s.head,ctx.pending.s.head,id,items,{restart})
     },phase,{panel:redraw})
@@ -264,23 +311,31 @@ export function headPanel(ctx){
     const defaultKeys=available.slice(0,3)
     const donors=current().length?current():previous.length?previous:defaultKeys.map(preset=>({preset,weight:0}))
     if(donors.length){
-      const labels=donors.map(v=>all[v.preset]?.label||allPresets[v.preset]?.label||v.preset.replace(/^ue:/,''))
+      const labels=donors.map(v=>v.label||all[v.preset]?.label||allPresets[v.preset]?.label||v.preset.replace(/^ue:/,''))
       const read=()=>current().map(v=>v.weight)
-      const move=(w,p)=>apply(current().map((x,i)=>({...x,weight:w[i]||0})),p,false)
+      const mix=(items,w)=>items.map((x,i)=>({...x,weight:w[i]||0,...(separate?{volumeWeight:w[i]||0}:{})}))
+      const move=(w,p)=>apply(mix(current(),w),p,false)
       // Viewport gestures are relative to the complete face on press. The
       // inspector pad edits the current preview weights until Apply blend.
       ctx.blendDrag={labels,keys:donors.map(d=>d.preset),read,
         cancel:()=>{if(ctx.pending)ctx.edit(s=>{s.head=structuredClone(ctx.pending.s.head)},'end',{panel:true})},apply:(w,p)=>p==='end'?ctx.edit(()=>{},'end',{panel:true}):
-        apply(donors.map((x,i)=>({...x,weight:w[i]||0})),p,false,true)}
+        apply(mix(donors,w),p,false,true)}
       if(current().length)blend.append(blendPad(ctx,labels,read,move))
       else if(previous.length)blend.append(button('Use previous sources',()=>apply(donors),'Blend','secondary fill'))
     }
     current().forEach((op,i)=>{
       const change=(diff,phase,redraw)=>apply(current().map((x,j)=>j===i?{...x,...diff}:x),phase,redraw)
-      const source=faceSelect('Source face '+(i+1),all,op.preset,v=>change({preset:v}))
-      blend.append(div('split',source,tool('X','Remove source '+(i+1),()=>apply(current().filter((_,j)=>j!==i)))),
-        slider(ctx,{label:'Influence',min:0,max:1,step:.01},()=>current()[i]?.weight??0,(v,p)=>change({weight:v},p,false),{saved:s=>current(s)[i]?.weight??0}))
+      const source=op.recipe?button(op.label,()=>pickFaceDonor(ctx,row=>change({...row,weight:op.weight})),'ScanFace','secondary','Change source face'):
+        faceSelect('Source face '+(i+1),all,op.preset,v=>change({preset:v}))
+      blend.append(div('split',source,tool('X','Remove source '+(i+1),()=>apply(current().filter((_,j)=>j!==i)))))
+      const influence=(key,label)=>{
+        const read=s=>current(s)[i]?.[key]??current(s)[i]?.weight??0
+        return slider(ctx,{label,min:0,max:1,step:.01},()=>read(ctx.s),(v,p)=>change({[key]:v},p,false),{saved:read,aria:label+' · source '+(i+1)})
+      }
+      blend.append(influence('weight',separate?'Placement':'Influence'))
+      if(separate)blend.append(influence('volumeWeight','Volume'))
     })
+    if(fidelity&&current().length<3)blend.append(button('Add saved face',()=>pickFaceDonor(ctx,row=>apply([...current(),row])),'Library','secondary fill'))
     const next=available.find(k=>!current().some(r=>r.preset===k))
     if(current().length<3&&next){
       blend.append(button('Add source',()=>apply([...current(),{preset:next,weight:.4}]),'Plus','secondary fill'))
@@ -290,18 +345,24 @@ export function headPanel(ctx){
     },'Blend','secondary fill'))
     if(current().length){
       const keep=button('Apply blend',()=>ctx.edit(s=>commitBlend(s.head,ctx.pending.s.head),'commit',{panel:true}),'Check','primary fill')
-      ctx.watch(()=>keep.disabled=!current().some(x=>x.weight>0))
+      ctx.watch(()=>keep.disabled=!activeBlend(current()))
       blend.append(keep)
+      if(fidelity){
+        const cancel=button('Cancel preview',()=>apply([]),'RotateCcw','secondary fill')
+        ctx.watch(()=>cancel.disabled=!activeBlend(current()))
+        blend.append(cancel)
+      }
       if(id==='global'){
         const both=pairedButton(ctx,current().map(d=>d.preset),'face',()=>current().map(d=>d.weight))
         if(both)blend.append(both)
       }
     }
-    blend.append(info(donors.length?'Drag a region to blend from its current shape. Shift blends the whole head.':'Blending requires another face preset.'))
+    blend.append(info(donors.length?'Drag a region to blend from its current shape. Shift blends the whole head.':
+      fidelity?'Choose up to three saved faces. Save your own in Face → Shape.':'Blending requires another face preset.'))
     panel.append(blend)
     if(h.appliedBlends?.length){
       const rows=h.appliedBlends.map((step,i)=>{
-        const regions=Object.keys(step.blend||{}).filter(k=>step.blend[k]?.some?.(x=>x.weight>0))
+        const regions=Object.keys(step.blend||{}).filter(k=>activeBlend(step.blend[k]))
         const names=regions.map(k=>k==='global'?'Whole head':list.find(m=>m.id===k)?.label||labelFor(k))
         if(step.resetNeck)names.push('Align neck to body')
         if(step.pair&&ctx.s.layers.some(op=>op.pair===step.pair))names.splice(0,names.length,'Head and body')

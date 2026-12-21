@@ -36,7 +36,7 @@ export async function simplifyGeometry(geometry,{ratio=0.5,error=0.01,lockBorder
   const index=geometry.getIndex(),position=geometry.getAttribute('position')
   const targets=Object.values(geometry.morphAttributes).flat()
   const group=geometry.groups[0]
-  if(!index||!position||index.count<9||geometry.groups.length>1||
+  if(ratio===1||!index||!position||index.count<9||geometry.groups.length>1||
     (group&&(group.start!==0||group.count!==index.count))||
     (targets.length&&!geometry.morphTargetsRelative)||
     [...Object.values(geometry.attributes),...targets].some(attr=>attr.isInterleavedBufferAttribute)){
@@ -76,14 +76,17 @@ export async function simplifyGeometry(geometry,{ratio=0.5,error=0.01,lockBorder
 export async function optimizeGameScene(out,options={}){
   const seen=new Set()
   const stats={meshes:0,trianglesBefore:0,trianglesAfter:0,verticesBefore:0,verticesAfter:0}
-  const geometries=[]
+  const geometries=[],ribbons=new Set()
   out.traverse(obj=>{
     if(!obj.isMesh||!obj.geometry||seen.has(obj.geometry))return
     seen.add(obj.geometry)
+    // Fiber expression targets are emitted from ordered pairs at write
+    // time. Arbitrary triangle collapse would invalidate that attachment.
+    if(obj.userData.faceHair)ribbons.add(obj.geometry)
     geometries.push(obj.geometry)
   })
   for(const geometry of geometries){
-    const result=await simplifyGeometry(geometry,options)
+    const result=await simplifyGeometry(geometry,ribbons.has(geometry)?{...options,ratio:1}:options)
     if(result.simplified)stats.meshes++
     stats.trianglesBefore+=result.trianglesBefore
     stats.trianglesAfter+=result.trianglesAfter

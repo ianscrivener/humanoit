@@ -293,3 +293,28 @@ test('visible legacy clothing cannot be submitted as an empty outfit but an arti
   assert.equal(outfit.node().apparel.verdict,'UNVERIFIED')
   assert.match(outfit.node().apparel.exceptions[0],/Legacy clothing/)
 })
+
+test('accepting a queued draft ends the wait before the artist reopens the garment',()=>{
+  const {brief,preview,send,decide,node}=atelier()
+  brief()
+  preview()
+  send('progress',{agents:[],wait:{for:'body',action:'Fit after body approval.'}})
+  decide('acceptDraft')
+  assert.equal(node().wait,undefined)
+  assert.equal(node().waiting,undefined)
+  decide('reject',{text:'Raise the cuff.'})
+  send('progress',{agents:[{id:'designer'}]})
+  assert.equal(node().agents[0].id,'designer')
+})
+
+test('new previews and apparel evidence cannot renew a paused specialist',()=>{
+  const {brief,preview,send,proof,node}=atelier()
+  brief()
+  send('progress',{agents:[{id:'tailor'}]})
+  send('pause')
+  send('resume')
+  preview()
+  assert.equal(node().reportedAt,undefined)
+  proof('detail','hem')
+  assert.equal(node().reportedAt,undefined)
+})

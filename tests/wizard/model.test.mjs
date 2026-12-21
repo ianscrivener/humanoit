@@ -1,5 +1,5 @@
 import test from 'node:test'
-import {nodePhase,reportLifetime,workflowLabel} from '../../src/wizard/status.js'
+import {nodePhase,nodeSchedule,scheduleText,reportLifetime,workflowLabel} from '../../src/wizard/status.js'
 import assert from 'node:assert/strict'
 import {isApparel,openDefects} from '../../src/wizard/apparel.js'
 import {createWizard,isFittingBranch,previewsComplete,previewSlots,reduceWizard,restoreBranchDecisions} from '../../src/wizard/model.js'
@@ -471,4 +471,121 @@ test('legacy garments need review only when their outfit still lacks a decision'
   send('resume','clothing')
   assert.equal(n('clothing').status,'ready')
   assert.throws(()=>progress('clothing','review'),/approval of each garment/)
+})
+
+test('design stays available while body binding waits for approval, even after a pause',()=>{
+  const {fit,send,progress,n,state,add}=session()
+  fit()
+  const id=add('Apron')
+  const schedule=()=>nodeSchedule(state(),n(id))
+  assert.equal(schedule().group,'ready')
+  assert.equal(schedule().bindingReady,false)
+  assert.match(schedule().action,/draft/)
+  const wait={for:'body',action:'Bind the apron.'}
+  assert.throws(()=>send('progress',id,{agents:[{id:'maker'}],wait}),/agents/)
+  send('progress',id,{agents:[],wait})
+  assert.throws(()=>send('progress',id,{agents:[{id:'maker'}]}),/dependency/)
+  send('message',id,{text:'Raise the hem.'})
+  progress('body','review')
+  assert.match(scheduleText(state(),n(id)),/Body \(Needs review\).*Bind the apron/)
+  assert.deepEqual(schedule().blockers,['body'])
+  send('pause',id)
+  send('approve','body',{reviewImage:n('body').outputs['review-sheet']})
+  assert.equal(schedule().group,'paused')
+  send('resume',id)
+  assert.equal(schedule().group,'ready')
+  assert.equal(schedule().bindingReady,true)
+  assert.equal(schedule().action,wait.action)
+  assert.deepEqual(n(id).agents,[])
+  assert.equal(n(id).messages.at(-1).text,'Raise the hem.')
+  assert.deepEqual(nodeSchedule(state(),n('assembly')).blockers,['head','hair','clothing'])
+})
+
+test('only matching user feedback releases the queue, without reviving a paused worker',()=>{
+  const {fit,send,n,state}=session()
+  fit()
+  send('progress','hair',{agents:[],wait:{for:'user',action:'Confirm length.'}})
+  send('reply','hair',{text:'Which length?'})
+  send('message','body',{text:'Fine.'})
+  assert.equal(nodePhase(state(),n('hair')),'queued')
+  send('pause')
+  send('message','hair',{text:'Short.'})
+  assert.equal(nodePhase(state(),n('hair')),'paused')
+  send('resume')
+  assert.equal(nodePhase(state(),n('hair')),'ready')
+  send('progress','hair',{time:Date.now(),agents:[{id:'stylist'}]})
+  send('pause')
+  send('resume')
+  assert.equal(nodePhase(state(),n('hair')),'inactive')
+})
+
+test('outputs cannot confirm a roster after a global pause or extend its heartbeat',()=>{
+  const {fit,send,n,output,state}=session()
+  fit()
+  send('progress','hair',{agents:[{id:'stylist'}],time:100})
+  output('hair','side')
+  assert.equal(nodePhase(state(),n('hair'),100+reportLifetime),'inactive')
+  send('pause')
+  send('resume')
+  output('hair','left')
+  assert.equal(nodePhase(state(),n('hair'),1700000000000),'inactive')
+  send('progress','hair',{agents:[{id:'new'}]})
+  assert.equal(nodePhase(state(),n('hair'),1700000000000),'working')
+})
+
+test('invalidating final fitting retires its queue through body reapproval',()=>{
+  const {fit,send,n,progress}=session()
+  fit()
+  function approve(id){
+    progress(id,'review')
+    send('approve',id,{reviewImage:n(id).outputs['review-sheet']})
+  }
+  for(const id of ['body','head','hair','clothing'])approve(id)
+  send('progress','assembly',{agents:[],wait:{for:'user',action:'Choose the lighting.'}})
+  send('reject','body',{reviewImage:n('body').outputs['review-sheet'],text:'Revise shoulders.'})
+  assert.equal(n('assembly').status,'locked')
+  assert.equal(n('assembly').wait,undefined)
+  assert.equal(n('assembly').waiting,undefined)
+  approve('body')
+  assert.equal(n('assembly').status,'ready')
+  send('progress','assembly',{agents:[{id:'assembler'}]})
+  assert.equal(n('assembly').agents[0].id,'assembler')
+})
+
+test('an automatic preview review retires the last queue',()=>{
+  const {approveMaster,send,n,output}=session()
+  approveMaster()
+  send('progress','previews',{agents:[],wait:{for:'user',action:'Confirm hair length.'}})
+  for(const slot of previewSlots)output('previews',slot,slot)
+  assert.equal(n('previews').status,'review')
+  assert.equal(n('previews').wait,undefined)
+  assert.equal(n('previews').waiting,undefined)
+  send('reject','previews',{text:'Shorter hair.'})
+  send('progress','previews',{agents:[{id:'artist'}]})
+})
+
+test('capturing a Hair draft cannot revive an expired stylist',()=>{
+  const {fit,send,n,state}=session()
+  fit()
+  send('progress','hair',{agents:[{id:'stylist'}],time:100})
+  send('fitPreview','hair',{images:['candidate'],time:100+reportLifetime})
+  assert.equal(nodePhase(state(),n('hair'),100+reportLifetime),'inactive')
+})
+
+test('manual Body previews and review remain available without creating a photo solve record',()=>{
+  const {fit,send,n,progress,state}=session()
+  fit()
+  send('fitPreview','body',{images:['candidate']})
+  assert.equal(n('body').bodyPreviewRevision,state().revision)
+  assert.equal(n('body').bodySolve,undefined)
+  progress('body','review')
+  assert.equal(n('body').bodyPreviewRevision,undefined)
+  send('reject','body',{reviewImage:n('body').outputs['review-sheet'],text:'Check arm height.'})
+  send('fitPreview','body',{images:['other']})
+  assert.equal(n('body').decision,'rejected')
+  assert.equal(n('body').bodySolve,undefined)
+  n('body').bodySolve={views:['body-front','body-side','body-back'],summary:'Applied',revision:state().revision,applied:true}
+  send('restart','body')
+  assert.equal(n('body').bodySolve,undefined)
+  assert.equal(n('body').bodyPreviewRevision,undefined)
 })

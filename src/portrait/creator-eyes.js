@@ -26,22 +26,34 @@ function checkedEntry(group,key,value,original){
   return value
 }
 function checkedEye(eye){
-  return Object.fromEntries(eyeGroups.map(group=>[group,Object.fromEntries(Object.entries(eyeReset[group]).map(
-    ([key,original])=>[key,checkedEntry(group,key,eye?.[group]?.[key],original)]))]))
+  const result={}
+  for(const group of eyeGroups){
+    const source=eye?.[group]??{}
+    result[group]={}
+    for(const [key,original] of Object.entries(eyeReset[group])){
+      // Legacy pairs have the unscaled relief field. Preserve its strength.
+      const value=key==='Relief'&&!Object.hasOwn(source,key)?original:source[key]
+      result[group][key]=checkedEntry(group,key,value,original)
+    }
+  }
+  return result
 }
 export function checkedPair(value){
   return {EyeLeft:checkedEye(value?.EyeLeft),EyeRight:checkedEye(value?.EyeRight)}
 }
-// A two-eye edit begins with the whole left record.
+// A legacy two-eye edit begins with the whole left record.
 // Merely selecting Both never mutates an asymmetric pair.
-export function editedPair(pair,side,group,values){
-  const read=pair[eyeSide(side)]
-  const updated=checkedEye({...read,[group]:{...read[group],...values}})
-  return {EyeLeft:side==='right'?pair.EyeLeft:updated,EyeRight:side==='left'?pair.EyeRight:structuredClone(updated)}
+export function editedPair(pair,side,group,values,preserveAsymmetry=false){
+  const update=eye=>checkedEye({...eye,[group]:{...eye[group],...values}})
+  if(side==='left')return {EyeLeft:update(pair.EyeLeft),EyeRight:pair.EyeRight}
+  if(side==='right')return {EyeLeft:pair.EyeLeft,EyeRight:update(pair.EyeRight)}
+  const EyeLeft=update(pair.EyeLeft)
+  return {EyeLeft,EyeRight:preserveAsymmetry?update(pair.EyeRight):structuredClone(EyeLeft)}
 }
 export function eyeMatches(a,b){
   return ['EyeLeft','EyeRight'].every(side=>eyeGroups.every(g=>Object.keys(eyeReset[g]).every(k=>{
     const x=a[side][g][k],y=b[side][g][k]
+    if(k==='Relief')return (x??1)===(y??1)
     if(k==='Tint'&&!a[side][g].bUseCustomTint)return true
     return Array.isArray(x)?x.every((v,i)=>v===y[i]):x===y
   })))

@@ -70,10 +70,10 @@ test('a renderer that cannot distinguish candidates cannot authorize an edit',as
   assert.equal(result.state,state)
   assert.deepEqual(state,snapshot)
 })
-test('one-sided recovery leaves the covered side and shared density, length and softness intact',async()=>{
+test('one-sided recovery leaves the covered side and shared fill, density, length and softness intact',async()=>{
   const target=targetOf(photo({leftCovered:true,extent:166}))
   const state={head:{expression:{blink:.1},anatomy:{left:{hairEnd:-80},right:{hairStart:17}}},
-    look:{browColor:'#312118',browDensity:65,browLength:32,browSoftness:16}}
+    look:{browColor:'#312118',browDensity:65,browLength:32,browSoftness:16,browFill:84}}
   const snapshot=structuredClone(state)
   const skin=crop(photo({missing:true}),target.rect)
   const good=crop(photo(),target.rect),bad=crop(photo({extent:100}),target.rect)
@@ -83,6 +83,33 @@ test('one-sided recovery leaves the covered side and shared density, length and 
   assert.equal(result.info.obscured,'right')
   assert.deepEqual(result.state.head.anatomy.right,snapshot.head.anatomy.right)
   assert.deepEqual(result.state.head.expression,snapshot.head.expression)
-  for(const key of ['browDensity','browLength','browSoftness'])assert.equal(result.state.look[key],state.look[key])
+  for(const key of ['browDensity','browLength','browSoftness','browFill'])assert.equal(result.state.look[key],state.look[key])
   assert.deepEqual(state,snapshot)
+})
+
+test('a dark inherited brow mask can be corrected without reshaping or recoloring either brow',async()=>{
+  const target=targetOf(photo())
+  const state={head:{anatomy:{left:{hairBend:15},right:{hairBrush:25}}},
+    look:{browColor:'#231910',browDensity:100,browLength:22,browSoftness:5,browFill:90}}
+  const snapshot=structuredClone(state)
+  const skin=crop(photo({missing:true}),target.rect)
+  const good=crop(photo(),target.rect),dark=crop(photo({color:[8,5,4]}),target.rect)
+  const render=async(s,opts)=>opts.hideBrows?skin:s.look.browFill===0?good:dark
+  const result=await searchBrows(state,{render},target,async()=>{})
+  assert.deepEqual(result.info.changes,[{key:'browFill',before:90,after:0}])
+  assert.deepEqual(result.state,{...state,look:{...state.look,browFill:0}})
+  assert.deepEqual(state,snapshot)
+})
+
+test('brow search can adjust arch sharpness on the visible side independently',async()=>{
+  const target=targetOf(photo({leftCovered:true}))
+  const state={head:{anatomy:{left:{},right:{hairBend:-20}}},
+    look:{browColor:'#231910',browDensity:65,browLength:32,browSoftness:16}}
+  const skin=crop(photo({missing:true}),target.rect)
+  const good=crop(photo(),target.rect),bad=crop(photo({width:3}),target.rect)
+  const render=async(s,opts)=>opts.hideBrows?skin:s.head.anatomy.left.hairBend>30?good:bad
+  const result=await searchBrows(state,{render},target,async()=>{})
+  assert.equal(result.info.obscured,'right')
+  assert.ok(result.state.head.anatomy.left.hairBend>30)
+  assert.equal(result.state.head.anatomy.right.hairBend,-20)
 })

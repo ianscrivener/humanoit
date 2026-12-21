@@ -6,6 +6,7 @@ import {measureExtremity} from '../extremities/measure.js'
 import {measurementReport} from '../app/measurement-report.js'
 import {controlCatalog,listControls,setControls} from './controls-catalog.js'
 import {readPreview,setPreview} from './preview.js'
+import {rememberBrushView} from './face-groom.js'
 import {CommandError} from './errors.js'
 
 // A brush point uses the very same projection and framing as its PNG.
@@ -50,8 +51,8 @@ export async function checkGarmentMotion(ctx,{version,angle},guard,progress){
   const {versionOf}=await import('./outfit.js')
   guard()
   const {s,origin,model,motion}=ctx
-  const items=s.wardrobe?.items.filter(item=>item.visible&&item.pattern)??[]
-  if(s.engine!=='epic'||s.look.clothing===false||!items.length)throw new CommandError('Show a sewn garment before testing motion.')
+  const items=s.wardrobe?.items.filter(item=>item.visible&&(item.pattern||item.type==='projectGarment'))??[]
+  if(s.engine!=='epic'||s.look.clothing===false||!items.length)throw new CommandError('Show a sewn garment or projectGarment before testing motion.')
   if(ctx.clothing.pattern||ctx.footLift?.active||ctx.dom.references.active||motion.active||motion.dynamic||
     motion.loading||motion.baking||!['Body','Clothing'].includes(ctx.tab))
     throw new CommandError('Stop playback, leave Pattern and References, then open Body or Clothing.')
@@ -65,6 +66,7 @@ export async function checkGarmentMotion(ctx,{version,angle},guard,progress){
   }
   check()
   const layers=items.map(({id,pattern})=>{
+    if(!pattern)return {id,binding:'surface',edges:0,pinnedEdges:0,pointPins:0}
     const edges=pattern.panels.flatMap(panel=>panel.points)
     return {id,edges:edges.length,pinnedEdges:edges.filter(p=>p.pin).length,pointPins:pattern.pins.length}
   })
@@ -74,13 +76,17 @@ export async function checkGarmentMotion(ctx,{version,angle},guard,progress){
   canvas.height=height
   const g=canvas.getContext('2d')
   progress('Checking the assembled outfit in Dynamic…')
+  const captured=new Set()
   const result=await motion.reviewGarments(times,valid,i=>{
     check()
     captureViews(ctx,{width,height,angle,focus:'full',side:'both'},()=>g.drawImage(photo(ctx),i*width,0,width,height))
+    captured.add(i)
   })
-  if(!result?.backend)throw new CommandError('Dynamic review interrupted or unavailable. Check the editor and local garment solver.')
+  // A completed surface-only routine has no sewn solver statistics.
+  const backend=items.some(item=>item.pattern)?result?.backend:'surface'
+  if(!result||!backend||times.some((_,i)=>!captured.has(i)))throw new CommandError('Dynamic review interrupted or unavailable. Check the editor and local garment solver.')
   check()
-  return {...result,version,times,angle,layers,image:{mimeType:'image/png',data:canvas.toDataURL('image/png').split(',')[1]}}
+  return {...result,backend,version,times,angle,layers,image:{mimeType:'image/png',data:canvas.toDataURL('image/png').split(',')[1]}}
 }
 
 export function projectionKey(camera,width,height){
@@ -90,10 +96,13 @@ export function projectionKey(camera,width,height){
 
 export function capture(ctx,args,verify){
   const {width,height}=args
-  let canvas,cameraKey
+  let canvas,cameraKey,brushCamera
   captureViews(ctx,args,(i,n)=>{
     const frame=photo(ctx)
     verify?.(frame)
+    if(!verify&&n===1&&ctx.s.engine==='epic'&&ctx.s.look.faceFidelity&&ctx.model?.head&&
+      (args.angle==='current'||['head','eyes','mouth'].includes(args.focus)))
+      brushCamera=ctx.stage.camera.clone()
     if(args.angle==='current'){
       // The stage updates orthographic extents during rendering.
       cameraKey=projectionKey(ctx.stage.camera,width,height)
@@ -112,7 +121,8 @@ export function capture(ctx,args,verify){
   })
   const data=canvas.toDataURL('image/png').split(',')[1]
   if(!data)throw new CommandError('PNG capture failed. Try a smaller size.')
-  return {...args,...(cameraKey&&{cameraKey}),image:{mimeType:'image/png',data}}
+  const faceBrush=brushCamera&&rememberBrushView(ctx,brushCamera,args)
+  return {...args,...(faceBrush&&{faceBrush}),...(cameraKey&&{cameraKey}),image:{mimeType:'image/png',data}}
 }
 
 // Share the Measure panel's neutral sections without exposing attachments,

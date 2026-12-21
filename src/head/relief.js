@@ -2,6 +2,32 @@ import {HEAD,JOINTS} from './archive.js'
 
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n))
 
+// Remove displacement shared with the neighbourhood. Only sample other
+// active vertices, so the edge of a sparse mask cannot create a ridge.
+// The native frame is in centimetres. Soft clipping keeps relief shallow
+// even where smoothing crosses a sharp crease or a lip margin.
+function shallowField(db,offsets){
+  const {reliefIds:ids,reliefRow:row,reliefIndex:col}=db
+  const index=new Int32Array(HEAD).fill(-1)
+  for(let i=0;i<ids.length;i++)index[ids[i]]=3*i
+  const out=new Float32Array(offsets.length)
+  for(let i=0;i<ids.length;i++){
+    const v=ids[i],k=3*i
+    let x=0,y=0,z=0,n=0
+    for(let j=row[v];j<row[v+1];j++){
+      const p=index[col[j]]
+      if(p<0)continue
+      x+=offsets[p];y+=offsets[p+1];z+=offsets[p+2];n++
+    }
+    if(!n)continue
+    x=offsets[k]-x/n;y=offsets[k+1]-y/n;z=offsets[k+2]-z/n
+    const ratio=Math.hypot(x,y,z)/.035
+    const w=ratio?Math.tanh(ratio)/ratio:0
+    out[k]=x*w;out[k+1]=y*w;out[k+2]=z*w
+  }
+  return out
+}
+
 // The mesh smoother retains boundary rows, considers only original
 // quad edges and interpolates with delta_mush after the final iteration.
 export function createRelief(db){
@@ -18,11 +44,14 @@ export function createRelief(db){
       y[k]=px*weight;y[k+1]=py*weight;y[k+2]=pz*weight
     }
   }
-  let previous,passes,result,choice,field
+  let previous,passes,result,choice,field,fine,fineVariant
   return function apply(delta,settings){
     const variant=Math.round(+settings.hfVariant||0)-1
     const strength=clamp(+(settings.hfStrength??1),0,2)
-    if((!db.reliefModel&&!modes)||!strength||variant<0||variant>=db.reliefCount)return delta
+    if(!ids?.length||mask?.length!==ids.length||row?.length!==HEAD+1||!col||
+      !strength||variant<0||!(variant<db.reliefCount))return delta
+    const size=ids.length*3
+    if(!db.reliefModel&&(!modes||modes.length<size*(variant+1)||base?.length!==size||unit?.length!==size))return delta
     const src=JOINTS*3
     const iterations=clamp(Math.round(+(settings.hfIterations??10)),0,30)
     if(previous!==delta||passes!==iterations){
@@ -33,6 +62,7 @@ export function createRelief(db){
         const old=x;x=y;y=old
       }
       result=x
+      fine=null
       previous=delta
       passes=iterations
     }
@@ -50,17 +80,33 @@ export function createRelief(db){
       }
     }
     if(db.reliefModel&&choice!==variant){
-      field=db.reliefModel.evaluate(variant)
+      const sample=db.reliefModel.evaluate(variant)
+      if(sample?.length!==size||!sample.every(Number.isFinite))return delta
+      field=sample
       choice=variant
     }
-    const off=variant*ids.length*3
+    const off=variant*size
+    const shallow=settings.hfFine===true
+    function displacement(k,t,j){
+      const i=src+k
+      const detail=field?field[t]:base[t]+unit[t]*(modes[off+t]-128)
+      return (x[k]-db.mean[i]-delta[i])*mask[j]+detail
+    }
+    if(shallow&&(!fine||fineVariant!==variant)){
+      const offsets=new Float32Array(size)
+      for(let j=0;j<ids.length;j++)for(let axis=0;axis<3;axis++){
+        const t=3*j+axis
+        offsets[t]=displacement(3*ids[j]+axis,t,j)
+      }
+      fine=shallowField(db,offsets)
+      fineVariant=variant
+    }
     const out=delta.slice()
     for(let j=0;j<ids.length;j++){
       const v=ids[j],w=strength*(factors?factors[v]:1)
       for(let axis=0;axis<3;axis++){
         const k=3*v+axis,t=3*j+axis,i=src+k
-        const detail=field?field[t]:base[t]+unit[t]*(modes[off+t]-128)
-        out[i]+=w*((x[k]-db.mean[i]-delta[i])*mask[j]+detail)
+        out[i]+=shallow?Math.min(1,w)*fine[t]:w*displacement(k,t,j)
       }
     }
     return out

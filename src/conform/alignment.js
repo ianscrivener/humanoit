@@ -105,7 +105,7 @@ export function solveAlignment(source,target,{translation=true,rotation=true,sca
   return {matrix:matrix.toArray(),scale:ratio}
 }
 
-export async function alignParts(input,base,{translation=true,rotation=true,scale=true}={}){
+export async function alignParts(input,base,{translation=true,rotation=true,scale=true,alignLoose=false}={}){
   const names=Object.keys(input)
   if(!names.length)throw Error('Select a head, eyes or teeth.')
   for(const name of names){
@@ -120,7 +120,7 @@ export async function alignParts(input,base,{translation=true,rotation=true,scal
   // One head fit carries all attached surfaces. Loose eyes and teeth each
   // receive their own registration against the current neutral pose.
   for(const part of input.head?['head']:names){
-    const fit=solveAlignment(input[part],base[part],input.head?options:{})
+    const fit=solveAlignment(input[part],base[part],input.head||alignLoose?options:{})
     transforms[part]=fit
     const matrix=new Matrix4().fromArray(fit.matrix).scale(new Vector3().setScalar(fit.scale))
     for(const name of input.head?names:[part]){

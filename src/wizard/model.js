@@ -78,6 +78,14 @@ function dependencies(id){
   return ['previews']
 }
 
+export function pendingDependencies(nodes,node){
+  const reason=node.wait?.for
+  const ids=node.status==='locked'?dependencies(node.id):
+    reason==='pieces'?Object.keys(nodes).filter(piece):
+    reason==='body'||reason==='head'?[reason]:[]
+  return ids.filter(id=>!finished(nodes[id]))
+}
+
 function unlock(nodes){
   for(const node of Object.values(nodes)){
     if(node.status==='locked'&&dependencies(node.id).every(id=>finished(nodes[id]))){
@@ -95,6 +103,8 @@ function holdFinal(nodes,changed){
   for(const node of [nodes.assembly,nodes.result]){
     if(changed){
       delete node.heldStatus
+      delete node.reportedAt
+      node.agents=[]
       if(node.resumeStatus)node.resumeStatus='ready'
       if(Object.keys(node.outputs).length)node.rejectedOutputs=node.outputs
       node.summary='Waiting for the revised fit.'
@@ -187,7 +197,34 @@ function requireEvidence(nodes,node,tripo,stamp){
   }
 }
 
+// Release a queue on the same revision as the triggering decision. A
+// released step has no live worker until its coordinator actually reports.
 export function reduceWizard(state,event){
+  const next=transition(state,event)
+  for(const node of Object.values(next.nodes)){
+    // Artist decisions (including accepting an interim draft) end a wait
+    // even when no final progress event came from the coordinator.
+    if(node.status!=='working'&&node.resumeStatus!=='working'&&node.heldStatus!=='working'){
+      delete node.wait
+      delete node.waiting
+      continue
+    }
+    if(!node.wait)continue
+    const reason=node.wait.for
+    if(reason==='coordinator')continue
+    if(reason==='user'?event.type!=='message'||event.nodeId!==node.id:pendingDependencies(next.nodes,node).length)continue
+    if(node.status==='paused')node.resumeStatus='ready'
+    else if(node.status==='working')node.status='ready'
+    else continue
+    node.summary=node.wait.action
+    delete node.wait
+    delete node.waiting
+    delete node.reportedAt
+  }
+  return next
+}
+
+function transition(state,event){
   const {type,nodeId,images=[]}=event
   check(Array.isArray(images)&&images.every(id=>typeof id==='string'&&Object.hasOwn(state.images,id)),
     'One or more images are missing.')
@@ -226,6 +263,7 @@ export function reduceWizard(state,event){
   if((type==='pause'||type==='resume')&&nodeId===undefined){
     check(state.paused===(type==='resume'),'The wizard is already in this state.')
     next.paused=type==='pause'
+    if(next.paused)for(const step of Object.values(nodes))if(step.status==='working'&&!step.job)delete step.reportedAt
     return next
   }
   check(!state.paused||type==='message','Resume the wizard first.')
@@ -240,6 +278,7 @@ export function reduceWizard(state,event){
   }
   if(type==='pause'){
     check(active.includes(node.status)||node.status==='review','This node cannot be paused.')
+    if(node.status==='working'&&!node.job)delete node.reportedAt
     node.resumeStatus=node.status
     node.status='paused'
     return next
@@ -275,7 +314,9 @@ export function reduceWizard(state,event){
       delete node.headReviews
     }
     node.outputs={...node.outputs,'fit-preview':images[0]}
-    node.reportedAt=event.time??Date.now()
+    if(node.id==='body')node.bodyPreviewRevision=revision
+    // Evidence is not confirmation that a named worker is still present.
+    if(!node.agents.length)node.reportedAt=event.time??Date.now()
     return next
   }
   if(type==='compare'){
@@ -370,6 +411,7 @@ export function reduceWizard(state,event){
     node.outputs={...node.outputs,'review-sheet':images[0]}
     if(node.apparel)node.apparel={...node.apparel,preview:images[0]}
     delete node.outputs['fit-preview']
+    if(node.id==='body')delete node.bodyPreviewRevision
     if(node.decision==='rejected'&&!event.summary)node.summary='Revised fit ready for review.'
     delete node.decision
     delete node.legacyReview
@@ -382,6 +424,18 @@ export function reduceWizard(state,event){
       const status=isBranchReview(event)?'review':event.status??'working'
       check(['working','review','done','error'].includes(status),'Invalid progress status.')
       if(!isBranchReview(event)&&(status==='review'||status==='done'))requireEvidence(nodes,node,state.tripo)
+      if(event.wait!==undefined){
+        check(!node.job,'Wait for the current job to finish.')
+        const reason=event.wait?.for,action=field(event.wait?.action)
+        check(status==='working'&&event.agents?.length===0&&action,'A wait needs working status, agents:[] and a next action.')
+        check(['user','coordinator'].includes(reason)||reason==='pieces'&&node.id==='clothing'||
+          ['body','head'].includes(reason)&&(isApparel(node.id)||node.id==='hair'),'Invalid waiting dependency.')
+        node.wait={for:reason,action}
+        if(event.summary===undefined)node.summary=''
+      }else {
+        check(node.status!=='working'||status!=='working'||!node.wait||node.wait.for==='coordinator','Wait for the dependency before assigning work.')
+        delete node.wait
+      }
       node.agents=roster(event.agents??[])
       if(event.summary!==undefined)node.summary=field(event.summary)
       // An explicit empty roster hands this step back while it waits.
@@ -407,7 +461,7 @@ export function reduceWizard(state,event){
       check(images.length===1,'Choose one output image.')
       node.outputs={...node.outputs,[slot]:images[0]}
       node.status='working'
-      node.reportedAt=event.time??Date.now()
+      if(!node.agents.length)node.reportedAt=event.time??Date.now()
       if(node.rejectedOutputs&&!Object.values(node.rejectedOutputs).includes(images[0]))delete node.rejectedOutputs
       if(node.id==='previews'){
         // A paired provider job may still be replacing its second view.

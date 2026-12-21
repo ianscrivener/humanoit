@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {BoxGeometry,Group,Mesh} from 'three'
 import {createGarment,normalizeWardrobe,packWardrobe} from '../../src/clothing/wardrobe.js'
-import {apparelBindings,apparelHints,bindApparel,ensureApprovedOutfit} from '../../src/wizard/apparel-binding.js'
+import {apparelBindings,apparelHints,bindApparel,ensureApprovedOutfit,retainVerifiedFits} from '../../src/wizard/apparel-binding.js'
+import {apparelDecision} from '../../src/wizard/apparel.js'
 
 function setup(){
   const skirt=createGarment('skirt',{id:'skirt'})
@@ -64,6 +66,134 @@ test('a new outer layer invalidates pending images, while an approved inner laye
   await assert.rejects(bindApparel(ctx,nodes,{nodeId:'clothing',type:'acceptDraft'}),/changed after approval/)
 })
 
+function accessories(){
+  const state=setup(),{ctx,s,piece,parent,nodes,read}=state
+  const group=new Group()
+  ctx.stage={figure:{group}}
+  const items=s.wardrobe.items=[]
+  function wear(id,y,anchor){
+    const type=anchor?'projectProp':'projectGarment'
+    const geometry={version:1,anchor,parts:[{region:'metal',positions:[0,0,0,10,0,0,0,10,0],indices:[0,1,2]}]}
+    const item=createGarment(type,{geometry,id})
+    items.push(item)
+    const g=new Group()
+    g.userData.ultrahumanGarment={id,type}
+    g.add(new Mesh(new BoxGeometry(.08,.08,.08)))
+    g.position.y=y
+    group.add(g)
+    return {item,g}
+  }
+  piece.title='Belt'
+  const belt=wear('belt',1),near=wear('lining',1.03),shoes=wear('shoes',.1),prop=wear('prop',1.7,'head')
+  const binding=()=>read(piece,['belt'])
+  const confirm=()=>bindApparel(ctx,nodes,{nodeId:parent.id,type:'approve'})
+  return {...state,belt,near,shoes,prop,binding,confirm}
+}
+
+test('a remote attachment can change after approval, never during review or after outfit signoff',async()=>{
+  const {ctx,nodes,piece,parent,binding,confirm,prop,shoes,near,belt}=accessories()
+  const before=await binding()
+  piece.apparel={...before,verdict:'PASS',proofs:[],decisions:[]}
+  delete piece.apparel.fitStamp
+  const edit=layer=>layer.item.regions.whole.material.color='#ff1234'
+  piece.status='review'
+  edit(prop)
+  const hints={...nodes}
+  await apparelHints(ctx,hints)
+  assert.equal(hints[piece.id].apparel.verdict,'UNVERIFIED')
+  const submitted=await binding()
+  piece.apparel.stamp=submitted.stamp
+  piece.apparel.dependencyStamp=submitted.dependencyStamp
+  apparelDecision(nodes,piece,{type:'approve',...submitted},3)
+  assert.ok(piece.apparel.fitStamp)
+  piece.status='approved'
+  parent.status='approved'
+  parent.apparel=await apparelBindings(ctx,nodes)(parent)
+  edit(shoes)
+  await confirm()
+  await assert.rejects(ensureApprovedOutfit(ctx,nodes),/Outfit changed/)
+  prop.g.position.y=1.18
+  await assert.rejects(confirm(),/Belt changed/)
+  prop.g.position.y=1.7
+  prop.g.visible=false
+  await assert.rejects(confirm(),/Belt changed/)
+  prop.g.visible=true
+  shoes.item.baseCoverage='bottom'
+  await assert.rejects(confirm(),/Belt changed/)
+  delete shoes.item.baseCoverage
+  await confirm()
+  for(const layer of [belt,near]){
+    const old=layer.item.regions.whole.material.color
+    edit(layer)
+    await assert.rejects(confirm(),/Belt changed/)
+    layer.item.regions.whole.material.color=old
+  }
+  piece.apparel.draft=true
+  await assert.rejects(confirm(),/Belt changed/)
+})
+
+test('replacing a remote shirt above the shoes preserves coverage but moving it into contact does not',async()=>{
+  const {ctx,nodes,piece,s,near,shoes,read,confirm}=accessories()
+  piece.title='Shoes'
+  near.item.baseCoverage='top'
+  s.wardrobe.items=[shoes.item,near.item]
+  piece.apparel=await read(piece,['shoes'])
+  piece.status='approved'
+  const prior=piece.apparel
+  near.item.regions.whole.material.color='#eeffee'
+  await confirm()
+  near.g.position.y=.25
+  await assert.rejects(confirm(),/Shoes changed/)
+  near.g.position.y=1.03
+  delete near.item.baseCoverage
+  await assert.rejects(confirm(),/Shoes changed/)
+  near.item.baseCoverage='top'
+  s.wardrobe.items.reverse()
+  await confirm()
+  delete near.item.baseCoverage
+  await assert.rejects(confirm(),/Shoes changed/)
+  near.item.baseCoverage='top'
+  // A stale first-generation approval cannot be upgraded by a fresh report.
+  piece.apparel={...prior,fitStamp:'stale'}
+  await retainVerifiedFits(ctx,nodes)
+  assert.equal(piece.apparel.fitStamp,'stale')
+  await assert.rejects(confirm(),/Shoes changed/)
+})
+
+test('a valid older fit is checked before upgrading on a normal update',async()=>{
+  const {ctx,nodes,piece,binding,prop,confirm}=accessories()
+  piece.apparel={...await binding(),fitStamp:'old'}
+  piece.status='approved'
+  const {previousFitStamp}=await binding()
+  assert.match(previousFitStamp,/^[a-f0-9]{64}$/)
+  piece.apparel.fitStamp=previousFitStamp
+  prop.item.regions.whole.fit.turn=10
+  await confirm()
+  await retainVerifiedFits(ctx,nodes)
+  assert.match(piece.apparel.fitStamp,/^v2:/)
+  await confirm()
+})
+
+test('saved approvals gain a local fit key only while the original dependencies match',async()=>{
+  const {ctx,nodes,piece,binding,prop,confirm}=accessories()
+  const {fitStamp,...legacy}=await binding()
+  assert.ok(fitStamp)
+  piece.apparel=legacy
+  piece.status='approved'
+  prop.item.regions.whole.fit.turn=15
+  await retainVerifiedFits(ctx,nodes)
+  assert.equal(piece.apparel.fitStamp,undefined)
+  await assert.rejects(confirm(),/Belt changed/)
+  prop.item.regions.whole.fit.turn=0
+  await retainVerifiedFits(ctx,nodes)
+  assert.equal(legacy.fitStamp,undefined)
+  assert.equal(piece.apparel.fitStamp,fitStamp)
+  prop.item.regions.whole.fit.turn=15
+  await confirm()
+  ctx.s.look.lightAngle=25
+  await assert.rejects(confirm(),/Belt changed/)
+})
+
 test('reject missing or hidden layers, flag legacy appearances and keep previews available before baking',async()=>{
   const {ctx,s,nodes,piece,skirt,read,parent}=setup()
   await assert.rejects(read(piece,['missing']),/Show/)
@@ -104,4 +234,43 @@ test('the final approval check protects both signed reviews and explicitly accep
     await assert.rejects(ensureApprovedOutfit(ctx,nodes),/Show/)
     shirt.visible=true
   }
+})
+
+test('surface-bound garments require piece and outfit motion evidence without a sewn bake',async t=>{
+  const {ctx,s,read,nodes,piece,parent}=setup()
+  const geometry={version:1,parts:[{region:'fabric',positions:[0,900,0,30,900,0,0,930,10],indices:[0,1,2]}]}
+  const item=createGarment('projectGarment',{geometry,id:'suit'})
+  s.wardrobe.items=[item]
+  const binding=await read(piece,['suit'])
+  assert.equal(binding.motion,true)
+  assert.equal((await read(parent,['suit'])).motion,true)
+  piece.apparel=binding
+  await bindApparel(ctx,nodes,{type:'approve',nodeId:piece.id})
+  const {checkGarmentMotion}=await import('../../src/automation/controls.js')
+  const {commands}=await import('../../src/automation/controls-protocol.js')
+  const {versionOf}=await import('../../src/automation/outfit.js')
+  const empty=()=>{}
+  const previous=globalThis.document
+  globalThis.document={createElement:()=>({getContext:()=>({drawImage:empty,fillRect:empty}),toDataURL:()=> 'data:image/png;base64,YQ=='})}
+  t.after(()=>{globalThis.document=previous})
+  s.look.backdrop='#abcdef'
+  let frames=0
+  Object.assign(ctx,{dom:{references:{}},clothing:{},tab:'Body',view:{save:empty,restore:empty,focus:empty},
+    stage:{render:()=>frames++,camera:{updateProjectionMatrix:empty,updateMatrixWorld:empty},
+      renderer:{getSize:v=>v,getPixelRatio:()=>1,setDrawingBufferSize:empty,domElement:{width:512,height:832}}},
+    motion:{reviewGarments(times,guard,visit){
+      times.forEach((_,i)=>visit(i))
+      return {routine:'test',cached:false}
+    }}})
+  const result=await checkGarmentMotion(ctx,{version:versionOf(ctx),angle:'front'},empty,empty)
+  commands.humanoit_check_garment_motion.outputSchema.parse(result)
+  assert.equal(frames,3)
+  assert.equal(result.backend,'surface')
+  assert.equal(result.layers[0].binding,'surface')
+  const review=ctx.motion.reviewGarments
+  ctx.motion.reviewGarments=()=>({routine:'test',cached:true})
+  await assert.rejects(checkGarmentMotion(ctx,{version:versionOf(ctx),angle:'front'},empty,empty),/interrupted/)
+  ctx.motion.reviewGarments=review
+  s.wardrobe.items.push(createGarment('shirt'))
+  await assert.rejects(checkGarmentMotion(ctx,{version:versionOf(ctx),angle:'front'},empty,empty),/interrupted/)
 })

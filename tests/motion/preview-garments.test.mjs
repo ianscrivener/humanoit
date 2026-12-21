@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import {applyKnifePleats} from '../../src/clothing/pleated-skirt.js'
 import {createGarment} from '../../src/clothing/wardrobe.js'
 import {solveKey} from '../../src/clothing/solve-cache.js'
-import {solveDrape} from '../../src/clothing/drape.js'
+import {solveDrape,fitKey} from '../../src/clothing/drape.js'
 import {encode,decodeMotion,solveGarments} from '../../src/clothing/nedo.js'
 import {previewBodyKey,patternBaseKey} from '../../src/motion/preview-store.js'
 import {previewOutfit} from '../../src/motion/preview-input.js'
-import {motionOutfit} from '../../src/motion/preview-outfit.js'
+import {HEAD} from '../../src/head/archive.js'
+import {motionOutfit,usesPortrait} from '../../src/motion/preview-outfit.js'
 
 function example(){
   const skirt=applyKnifePleats(createGarment('skirt'))
@@ -141,4 +142,27 @@ test('standing pattern initialization checks the saved cut, pose and size and se
     assert.equal(item.drape,record)
   }
   assert.equal(calls,4)
+})
+
+test('portrait edits invalidate imported mask fits and Dynamic motion while preserving torso-only reuse',async()=>{
+  const input=example(),{body,model}=input
+  body.anchor=new Float32Array(3*(HEAD+1))
+  body.anchor[1]=1.6
+  model.restPositions=body.anchor.slice()
+  const mask=createGarment('projectGarment',{geometry:{version:1,parts:[
+    {region:'mask',positions:[0,1600,50,10,1600,50,0,1610,50],indices:[0,1,2]}
+  ]}})
+  const keys=async item=>{
+    const items=[item]
+    return [
+      fitKey(model.restPositions,body,item),
+      fitKey(model.restPositions,body,{type:usesPortrait(items)?'custom':'body'}),
+      await previewBodyKey({...input,items},[])
+    ]
+  }
+  const shirt=input.items[1],before=await keys(mask),other=await keys(shirt)
+  model.restPositions[2]+=.02
+  const after=await keys(mask)
+  for(const [i,key] of before.entries())assert.notEqual(after[i],key)
+  assert.deepEqual(await keys(shirt),other)
 })

@@ -158,6 +158,14 @@ export function garmentFields(ctx,item,key,active){
     return [group('Placement',fields('fit',fit))]
   }
   const contents=[]
+  function studioBase(){
+    if(key==='whole')contents.push(group('Studio base',[
+      row('Replaces',select('Replace Studio base',[
+        ['none','Neither'],['top','Top'],['bottom','Bottom'],['both','Both']
+      ],item.baseCoverage??'none',v=>edit(target=>setBaseCoverage(target,v),'commit',true)),'read-row'),
+      info('While visible, this garment hides the selected part of the Studio one-piece. Check openings from all sides.')
+    ]))
+  }
   if(active==='Material'){
     const shader=region.material.shader
     contents.push(div('garment-shader',row('Shader',select('Garment shader',shaderOptions,shader,
@@ -207,6 +215,9 @@ export function garmentFields(ctx,item,key,active){
       const controls=item.type==='sunveil'?physical:physical.filter(d=>!['friction','selfCollision'].includes(d.key))
       contents.push(group('Drape',fields('physical',controls)))
     }
+  }else if(item.type==='projectGarment'){
+    contents.push(info('This garment follows the fitted body surface. Edit its cut in the original mesh.'))
+    studioBase()
   }else if(templates[item.type]?.slot){
     const dimensions={
       ease:item.type==='cargo'?['Ease',-8,36]:['Ease',-5,16],height:[item.type==='knitCrew'?'Front tuck':'Height',0,100],
@@ -280,12 +291,7 @@ export function garmentFields(ctx,item,key,active){
       field('ease','Ease',-50,100),field('length','Length',25,250,1,'%',100),
       field('offset','Clearance',0,50,.1,'mm',3)
     ])))
-    if(key==='whole')contents.push(group('Studio base',[
-      row('Replaces',select('Replace Studio base',[
-        ['none','Neither'],['top','Top'],['bottom','Bottom'],['both','Both']
-      ],item.baseCoverage??'none',v=>edit(target=>setBaseCoverage(target,v),'commit',true)),'read-row'),
-      info('While visible, this garment hides the selected part of the Studio one-piece. Check openings from all sides.')
-    ]))
+    studioBase()
     if(item.type==='skirt'&&key==='whole'){
       const folds=target=>target?.pattern?.pleats
       const eligible=item.pattern.panels.every(p=>p.points.length===6)

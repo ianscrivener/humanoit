@@ -11,7 +11,8 @@ import {isApparel,proofSlot} from './apparel.js'
 import {headStep} from './head.js'
 import {isFittingBranch} from './model.js'
 import {overviewContent} from './overview.js'
-import {nodePhase,phases} from './status.js'
+import {drawPiece,piecePreview} from './piece-preview.js'
+import {nodePhase,phases,phaseLabel,scheduleText} from './status.js'
 import './cards.css'
 
 const stages={
@@ -143,7 +144,7 @@ function Activity({node,phase}){
       {node.summary&&<span title={node.summary}>{node.summary}</span>}
     </summary>
     {node.summary&&<p>{node.summary}</p>}
-    {node.agents.map(agent=><div key={agent.id} className="hw-agent">
+    {count>0&&node.agents.map(agent=><div key={agent.id} className="hw-agent">
       <strong>{agent.name}</strong>
       <span>{agent.tokens==null?'Tokens unavailable':tokenCount.format(agent.tokens)+' tokens'}</span>
       {agent.summary&&<div>{agent.summary}</div>}
@@ -208,8 +209,55 @@ function ReviewSheet({outputs,thumbnail}){
   </div>
 }
 
-function Comparison({url,reviewing,portrait,previous,preview,draft,accepted,open}){
+function PieceImage({plan,url}){
+  const ref=useRef(null)
+  const {kind,angle,top,bottom,offset}=plan
+  useEffect(()=>{
+    const canvas=ref.current
+    if(!canvas||!url)return
+    // Graph cards stay mounted while navigating. Decode only visible crops
+    // and release the large source image once the thumbnail is painted.
+    let image
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.isIntersecting))return
+      observer.disconnect()
+      image=new Image()
+      image.onload=()=>{
+        drawPiece(canvas,image,{kind,angle,top,bottom,offset})
+        image=null
+      }
+      image.src=url
+    })
+    observer.observe(canvas)
+    return ()=>{
+      observer.disconnect()
+      if(image)image.onload=null
+    }
+  },[kind,url,angle,top,bottom,offset])
+  if(kind==='detail')return <img className="hw-piece-image" loading="lazy" src={url} alt="" draggable={false}/>
+  return <canvas className="hw-piece-image" key={[url,angle,top,bottom,offset].join(':')} ref={ref}/>
+}
+
+function PieceFocus({plan,imageUrl,overview=false}){
+  const url=imageUrl(plan.id)
+  const single=plan.kind==='reference'
+  const secondary=overview&&plan.kind==='crop'&&!(plan.angle==='front'&&plan.offset)
+  return <div className="hw-piece-focus" data-single={single} data-second={!!secondary}>
+    <div className="hw-graph-legend"><b>Reference</b>{!single&&<b>Result</b>}</div>
+    {url&&<PieceImage plan={plan} url={url}/>}
+    {secondary&&url&&<PieceImage plan={{...plan,offset:0,angle:plan.angle==='side'?'front':'side'}} url={url}/>}
+  </div>
+}
+
+function Comparison({url,piece,imageUrl,reviewing,portrait,previous,preview,draft,accepted,open}){
   const [side,showSide]=useState(false)
+  if(piece)return <button type="button" className="hw-piece-button"
+    aria-label={draft?'Preview draft':'Inspect reference vs result'} disabled={!url} onClick={open}>
+    <PieceFocus plan={piece} imageUrl={imageUrl}/>
+    <span>{piece.angle==='side'?'Left':'Front'} {piece.kind==='detail'?'detail':'crop'}
+      <b><ZoomIn size={14}/>{draft?'Preview draft':accepted?'Accepted draft':previous?'Previous comparison':'View full sheet'}</b>
+    </span>
+  </button>
   if(reviewing)return <div className="hw-review-comparison">
     <button type="button" className="hw-compare-frame" aria-label="Inspect reference vs result" disabled={!url} onClick={open}>
       {url&&<img src={url} draggable={false} alt="" style={{objectPosition:portrait&&side?'bottom':'top'}}/>}
@@ -273,10 +321,11 @@ function OverviewComparison({id,url}){
 // Keep the underlying card mounted so a trip to Fit all preserves drafts.
 export function NodeOverview({state,pieces,node,imageUrl,phase=node.status}){
   const Icon=stages[node.id]?.[0]||Shirt
-  const {kind,images,rows,caption}=overviewContent(state.nodes,node,pieces)
+  const {kind,images,rows,caption,piece}=overviewContent(state.nodes,node,pieces)
   const matched=kind==='matched'&&imageUrl(images[0].id)
   return <div className="hw-graph-label" data-kind={kind} aria-hidden="true">
-    {matched?<OverviewComparison id={node.id} url={matched}/>:
+    {piece?<PieceFocus plan={piece} imageUrl={imageUrl} overview/>:
+      matched?<OverviewComparison id={node.id} url={matched}/>:
       rows?<OverviewList state={state} rows={rows} imageUrl={imageUrl}/>:
       images?.length?<div className="hw-graph-images" data-count={images.length}>
         {images.map(({slot,id})=>{
@@ -287,7 +336,7 @@ export function NodeOverview({state,pieces,node,imageUrl,phase=node.status}){
         })}
       </div>:<Icon size="1.65em" strokeWidth={1.6}/>}
     <strong>{node.title}</strong>
-    <div className="hw-graph-phase">{caption&&<small>{caption}</small>}<span>{phases[phase].label}</span></div>
+    <div className="hw-graph-phase">{caption&&<small>{caption}</small>}<span>{phaseLabel(node,phase)}</span></div>
   </div>
 }
 
@@ -311,7 +360,8 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
   const reviewPreviews=review&&id==='previews'
   const step=id==='head'&&headStep(state)
   const slots=Object.entries(outputs).filter(([slot,image])=>slot!=='template'&&image!==sheet&&!proofSlot(slot))
-  const hasActivity=node.agents.length>0||!!node.summary
+  const note=scheduleText(state,node,phase)
+  const hasActivity=phase==='working'&&node.agents.length>0||!!node.summary&&!note.includes(node.summary)
   useEffect(()=>{setReject(false);setRestart(false)},[status,state.paused])
   function action(type){
     const event={type,nodeId:id}
@@ -339,9 +389,10 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
     <span><strong>Fitting template</strong>Sent with the approved portrait for all six preview requests.</span>
   </div>
   const views=id==='previews'&&<PreviewSet outputs={outputs} thumbnail={thumbnail} started={state.started}/>
-  const comparison=sheet&&<Comparison url={imageUrl(sheet)} reviewing={reviewingFit} portrait={id==='head'||id==='hair'}
+  const piece=piecePreview(state.nodes,node)
+  const comparison=sheet?<Comparison piece={piece} imageUrl={imageUrl} url={imageUrl(sheet)} reviewing={reviewingFit} portrait={id==='head'||id==='hair'}
     draft={draft} accepted={accepted} previous={!reviewingFit&&node.decision==='rejected'} preview={preview}
-    open={()=>setViewer({items:[{id:sheet,label:title+(draft?' · Draft':accepted?' · Accepted draft':' · Approved views vs fitted result')}],initial:0})}/>
+    open={()=>setViewer({items:[{id:sheet,label:title+(draft?' · Draft':accepted?' · Accepted draft':' · Approved views vs fitted result')}],initial:0})}/>:piece&&<PieceFocus plan={piece} imageUrl={imageUrl}/>
   const details=<>
     {step&&<div className="hw-head-step" title={step.action}>
       <ScanFace size={14}/><strong>{step.label}</strong>
@@ -378,7 +429,7 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
     style={{'--hw-status':phases[phase].color}}>
     <div className="hw-card-header">
       <Icon size={17}/><h3 title={title}>{title}</h3>
-      <span className="hw-card-status" role="status"><BadgeIcon size={14}/>{phases[phase].label}</span>
+      <span className="hw-card-status" role="status"><BadgeIcon size={14}/>{phaseLabel(node,phase)}</span>
       {active&&['working','review','error','done','approved'].includes(status)&&
         <IconButton label="Restart step" icon={RotateCcw} disabled={busy} onClick={()=>setRestart(!restart)}/>}
       {active&&['ready','working','review','error','paused'].includes(status)&&
@@ -401,6 +452,7 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
           <div className="hw-card-wait"><Icon size={32} strokeWidth={1.3}/><span>{description}</span></div>):
           <>
             <div className={'hw-node-info'+(reviewPreviews?' hw-review-info':sheet?' hw-fit-info':'')} key={sheet||'info'}>
+              {note&&<p>{note}</p>}
               {reviewingFit&&node.legacyReview&&!sheet&&<button className="hw-card-btn" disabled={busy}
                 title="Capture the current character beside the approved front and side views" onClick={()=>action('compare')}>
                 <Images size={15}/>Compare current fit</button>}

@@ -3,10 +3,13 @@ import {paletteUrl} from '../portrait/iris-palette.js'
 import {irisPreview} from '../portrait/iris-fibres.js'
 import {eyeFields,eyeLook,paintEye,materialPreset,readMaterialPreset,applyMaterialPreset,opticalKeys} from '../portrait/eye-settings.js'
 import {headPanel} from './face-panel.js'
-import {gazePad,setGaze} from './gaze.js'
+import {gazePad,setGaze,expressionControl} from './gaze.js'
+import {fidelitySwitch} from './fidelity-panel.js'
+import {scleraTint} from '../portrait/sclera.js'
+import {inheritSource} from '../studio/material-slots.js'
 import {worldTarget} from './gaze-target.js'
 import {Color} from 'three'
-import {div,h,span,button,tool,toggle,select,choose,row,info,component,slider,section,pressed,fmt,attr,clamp,download,readFile,slug} from './ui.js'
+import {div,h,span,button,tool,toggle,select,choose,row,info,slider,section,pressed,fmt,attr,clamp,download,readFile,slug} from './ui.js'
 import {eyePresets,eyeLimits,eyePatterns,eyeMatches,checkedPair,creatorEyesOn,
   editedPair,pairFor,eyeSide,defaultEyes,namedEyes} from '../portrait/creator-eyes.js'
 import {prepareEyeMaps,hasEyeMaps} from '../portrait/eye-atlas.js'
@@ -39,6 +42,8 @@ export function eyePanel(ctx){
       s.look.animeFace=false
     },'commit',{panel:true}),'Eye','secondary fill','Turn off Anime face rig and keep the Anime fill')))
   }
+  const fidelity=ctx.s.look.faceFidelity===true
+  if(['Iris','Optics','Motion'].includes(ctx.sub))panel.append(fidelitySwitch(ctx))
   const current=()=>selected(ctx.s)
   const side=ctx.eyeSelection??='both'
   const active=side==='both'?['left','right']:[side]
@@ -58,7 +63,7 @@ export function eyePanel(ctx){
     },p))
     ctx.watch(target.refresh)
     const pose=ctx.body.head.expressions.filter(c=>c.group==='Eyes'&&(!illustrated||illustratedMotion.has(c.id)))
-      .map(c=>component(ctx,c,s=>s.head.expression,{onSet:['lookX','lookY'].includes(c.id)?release:null}))
+      .map(c=>expressionControl(ctx,c))
     panel.append(div('pad stack',ctx.eyes.control,target.root),worldTarget(ctx),section(ctx,'Eye pose',pose,true))
     return panel
   }
@@ -87,7 +92,7 @@ export function eyePanel(ctx){
   }
   const setPair=value=>applyPreset({eyes:checkedPair(value)})
   const set=(g,values,phase='commit',rebuild=false)=>{
-    const next=editedPair(current(),side,g,values)
+    const next=editedPair(current(),side,g,values,fidelity)
     if(!hasEyeMaps(next))return setPair(next)
     edit(look=>{look.creatorEyes=next},phase,rebuild)
   }
@@ -99,6 +104,9 @@ export function eyePanel(ctx){
   })
   panel.append(div('eye-line eye-source',span('','Material'),sourcePicker))
   if(ctx.s.look.shade!=='studio')panel.append(div('pad',button('View materials',()=>ctx.shade('studio'),'Eye','secondary fill')))
+  if(!inheritSource(ctx.s.look))panel.append(div('pad stack',
+    info('Material overrides hide these eye settings. Enable source materials to preview them on the character.'),
+    button('Include source materials',()=>edit(look=>{look.creatorMaterials.inherit=true},'commit',true),'Eye','secondary fill')))
   const readField=id=>eyeLook(ctx.s.look,side==='right'?'right':'left')[id]??eyeFields[id].default
   const change=(id,value,phase)=>edit(look=>{
     if(id==='eyeInnerColor'&&phase==='drag'&&!readField('eyeInnerMix'))paintEye(look,side,'eyeInnerMix',65)
@@ -122,8 +130,15 @@ export function eyePanel(ctx){
     }
     return slider(ctx,{...c,unit:id==='eyeRotation'?'°':'%'},()=>readField(id),(v,p)=>change(id,v,p),{saved:values,restore})
   }
-  if(ctx.sub==='Optics')panel.append(section(ctx,'Reflections and depth',opticalKeys.map(field),true))
+  if(ctx.sub==='Optics'){
+    const controls=opticalKeys.filter(id=>fidelity||id!=='eyePupilResponse').map(field)
+    if(fidelity)controls.push(info('Pupils widen in dim light and narrow in bright light. Set response to zero to keep the authored size.'))
+    panel.append(section(ctx,'Reflections and depth',controls,true))
+  }
   if(!enabled){
+    if(fidelity)panel.append(div('pad',info(ctx.sub==='Iris'?
+      'Choose Creator for iris patterns, pigment blending and pupil softness.':
+      'Choose Creator for limbus, sclera tint and transmission controls.')))
     if(ctx.sub==='Iris'){
       const palette=div('eye-swatches')
       for(const color of ['#372222','#613722','#845229','#b07c3d','#757442','#498369','#648db4','#8999a0']){
@@ -150,7 +165,7 @@ export function eyePanel(ctx){
     return panel
   }
   if(side==='both'&&!eyeMatches(current(),{EyeLeft:read(),EyeRight:read()})){
-    panel.append(div('pad',info('These eyes differ. Editing a Creator setting with Both selected copies the left material to the right.')))
+    panel.append(div('pad',info(fidelity?'Values show the left eye. Editing both eyes preserves other differences.':'These eyes differ. Editing a Creator setting with Both selected copies the left material to the right.')))
   }
   return creatorPanel(ctx,panel,read,set,active,edit)
 }
@@ -219,6 +234,7 @@ function presetsPanel(ctx,panel,current,enabled,setPair,applyPreset){
 }
 
 function creatorPanel(ctx,panel,read,set,active,edit){
+  const fidelity=ctx.s.look.faceFidelity===true
   const raw=!!ctx.rawEyes
   const restore=(group,...keys)=>edit(look=>{
     const pair=structuredClone(selected(ctx.s))
@@ -232,13 +248,16 @@ function creatorPanel(ctx,panel,read,set,active,edit){
   const props=(g,k,name)=>{
     const [lo,hi]=eyeLimits[g][k]
     const readValue=()=>read()[g][k]
+    const inactive=fidelity&&k==='VascularityCoverage'?
+      ()=>active.every(side=>selected(ctx.s)[eyeSide(side)].Sclera.VascularityIntensity===0):null
     const toField=x=>raw?x:(x-lo)/(hi-lo)
     const save=(x,phase)=>set(g,{[k]:Math.fround(raw?x:lo+x*(hi-lo))},phase)
     return slider(ctx,{id:'eye-'+k,label:name,min:raw?lo:0,max:raw?hi:1,step:raw?.001:.01},
       ()=>clamp(toField(readValue()),raw?lo:0,raw?hi:1),save,{
         saved:s=>active.map(side=>toField(selected(s)[eyeSide(side)][g][k])),
         restore:()=>restore(g,k),places:raw?4:3,continuous:true,
-        title:()=>name+' · '+fmt(readValue(),5)+'  ('+lo+' – '+hi+')',aria:name
+        disabled:inactive,
+        title:()=>inactive?.()?'Raise vessel intensity to adjust coverage.':name+' · '+fmt(readValue(),5)+'  ('+lo+' – '+hi+')',aria:name
       })
   }
   const color=(g,k,name,disabled=false)=>{
@@ -247,7 +266,11 @@ function creatorPanel(ctx,panel,read,set,active,edit){
     const put=phase=>{if(!disabled)set(g,{[k]:[...new Color(input.value).toArray(),1]},phase)}
     input.oninput=()=>put('drag');input.onchange=()=>put('end')
     const reset=tool('RotateCcw','Reset '+name,()=>restore(g,k));reset.disabled=disabled
-    ctx.watch(()=>{input.value=hex(read()[g][k]);out.textContent=input.value.toUpperCase()})
+    ctx.watch(()=>{
+      const auto=disabled&&fidelity&&k==='Tint'
+      input.value=hex(auto?scleraTint(read().Sclera,ctx.s.look):read()[g][k])
+      out.textContent=input.value.toUpperCase()
+    })
     return row(name,div('eye-color',h('label','eye-color-input',input),out,reset),'color-row'+(disabled?' muted':''))
   }
   const iris=(k,name)=>props('Iris',k,name)
@@ -289,7 +312,7 @@ function creatorPanel(ctx,panel,read,set,active,edit){
     const tint=read().Sclera.bUseCustomTint
     panel.append(section(ctx,'Cornea',[props('Cornea','Size','Cornea size'),props('Cornea','LimbusSoftness','Limbus softness'),color('Cornea','LimbusColor','Limbus color')],true),
     section(ctx,'Sclera',[sclera('Rotation','Sclera rotation'),toggle('Custom sclera tint',tint,v=>set('Sclera',{bUseCustomTint:v},'commit',true)),
-      color('Sclera','Tint','Sclera tint',!tint),sclera('TransmissionSpread','Transmission spread'),color('Sclera','TransmissionColor','Transmission color'),
+      color('Sclera','Tint',!tint&&fidelity?'Tint from skin':'Sclera tint',!tint),sclera('TransmissionSpread','Transmission spread'),color('Sclera','TransmissionColor','Transmission color'),
       sclera('VascularityIntensity','Vessel intensity'),sclera('VascularityCoverage','Vessel coverage')],true))
     return panel
   }
@@ -301,10 +324,10 @@ function creatorPanel(ctx,panel,read,set,active,edit){
     ctx.watch(()=>pressed(tile,read().Iris.IrisPattern===id))
     pattern.append(tile)
   }
-  panel.append(section(ctx,'Iris',[pattern,iris('IrisRotation','Iris rotation'),div('eye-split',colorPlane('Primary'),colorPlane('Secondary')),
+  panel.append(section(ctx,'Iris',[pattern,fidelity?iris('Relief','Iris relief'):null,iris('IrisRotation','Iris rotation'),div('eye-split',colorPlane('Primary'),colorPlane('Secondary')),
       iris('ColorBlend','Color blend'),row('Blend method',select('Blend method',['Radial','Structural'],read().Iris.BlendMethod,v=>set('Iris',{BlendMethod:v}))),
       iris('ColorBlendSoftness','Blend softness'),iris('ShadowDetails','Shadow details'),iris('LimbalRingSize','Limbal ring size'),
       iris('LimbalRingSoftness','Ring softness'),color('Iris','LimbalRingColor','Ring color'),iris('GlobalSaturation','Saturation'),color('Iris','GlobalTint','Iris tint')],true),
-    section(ctx,'Pupil',[props('Pupil','Dilation','Dilation'),props('Pupil','Feather','Feather')],true))
+    section(ctx,'Pupil',[props('Pupil','Dilation','Dilation'),props('Pupil','Feather',fidelity?'Pupil softness':'Feather')],true))
   return panel
 }

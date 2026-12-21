@@ -1,3 +1,4 @@
+import {lipSeam} from './seam.js'
 import {lipRims} from '../head/lip-shape.js'
 import {customFaceCurves} from '../conform/custom/curves.js'
 
@@ -55,8 +56,7 @@ function paths(rig){
   }
   return [
     mirror(rims.upper),
-    mirror([2905,3283,3279,3272,3273,3264,3259,3253,3248,3234,3197,3183,6135]),
-    mirror([12691,3421,3414,3413,3409,3405,3401,3397,3389,3378,3353,3343,6135]),
+    ...lipSeam.map(mirror),
     mirror(rims.lower)
   ]
 }

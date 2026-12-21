@@ -3,6 +3,7 @@ import {nativeTeeth} from '../head/teeth.js'
 
 export const lashTypes=['none','ShortSparse','ShortFine','ShortThin','LongSlightCurl','LongCurl','LongThickCurl']
 export const dentalDefaults={TeethColor:[1,1,1,1],GumColor:[1,1,1,1],PlaqueColor:[1,1,1,1],PlaqueAmount:0}
+export const oralDefaults={EnamelGloss:.5,OralWetness:.5,TongueColor:[1,1,1,1]}
 export const lashDefaults={UpperLength:.5,LowerLength:.5,FibreWidth:.5,Curl:.5,Fan:.5,Clumping:0,DyeColor:[1,1,1,1],Melanin:.3,Redness:.28,Roughness:.25,SaltAndPepper:.2,Lightness:.5,bEnableGrooms:true}
 function validated(source,defaults){
   const out={}
@@ -17,6 +18,8 @@ function validated(source,defaults){
 }
 export function dentalSettings(s){
   const out=validated(s,dentalDefaults)
+  const oral=validated(s,oralDefaults)
+  for(const key of Object.keys(oral))if(s?.[key]!==undefined)out[key]=oral[key]
   for(const key of ['Whiteness','GumTone']){
     if(s?.[key]===undefined)continue
     if(!Number.isFinite(s[key])||Math.abs(s[key])>1)throw Error('Invalid dental color · '+key)

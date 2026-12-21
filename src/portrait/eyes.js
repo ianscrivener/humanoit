@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {diameter,irisCentre} from './iris.js'
+import {diameter,irisCentre,globeUV} from './iris.js'
 import {cornea} from './cornea.js'
 import {Surface,PI,sin,min,max,lerp,smooth,sq,random,path} from './surface.js'
 import {createBrows} from './brows.js'
@@ -31,7 +31,17 @@ function eye(data,group,side){
   mesh.name=side<0?'Right eye':'Left eye'
   mesh.position.copy(origin)
   group.add(mesh)
-  return update
+  let planar,curved,projected=false
+  return (options,head,pupil)=>{
+    const fidelity=options.faceFidelity===true
+    if(!head&&fidelity!==projected){
+      planar??=uv.array.slice()
+      uv.array.set(fidelity?(curved??=globeUV(p.array,new T.Vector3(),true)):planar)
+      uv.needsUpdate=true
+      projected=fidelity
+    }
+    update(options,head,pupil)
+  }
 }
 
 function lashes(data,mesh,side,m){

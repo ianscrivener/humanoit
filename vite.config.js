@@ -1,3 +1,4 @@
+import {editorPreload} from './services/editor-preload.mjs'
 import {localPackages} from './services/package-service.mjs'
 import {localCharacter} from './services/epic-local.mjs'
 import {localMotion} from './services/motion-local.mjs'
@@ -31,7 +32,7 @@ export default defineConfig(async ({mode,command})=>{
     const {loadProfile}=await import('./scripts/character-runtime/profile.mjs')
     profile=await loadProfile(undefined,{profileOnly:process.env.HUMANOIT_PROFILE_ONLY==='1'})
   }
-  const plugins=isolated?[await (await import('./scripts/character-runtime/isolated.mjs')).localModelOnly(process.env.HUMANOIT_HOME)]:web?[webAssets()]:profile?.profileOnly?[localCharacter(profile)]:
+  const plugins=isolated?[await (await import('./scripts/character-runtime/isolated.mjs')).localModelOnly(process.env.HUMANOIT_HOME)]:web?[webAssets(),editorPreload()]:profile?.profileOnly?[localCharacter(profile)]:
     [localCharacter(profile),localPackages(profile),apiKeys,wizardService,projects,localMotion,hairService,clothService,lipService,voiceService]
   if(command==='serve'&&(isolated||web)&&process.env.HUMANOIT_HOME){
     const {libraryPreview}=await import('./services/library-preview.mjs')

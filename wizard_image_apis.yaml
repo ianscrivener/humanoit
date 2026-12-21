@@ -1,0 +1,63 @@
+models:
+  # Alibaba Token Plan. No env var: the key is the "token-plan" profile in ~/.bailian/config.json.
+  - provider_name: Alibaba Token Plan
+    model_name: qwen-image-3.0-pro
+    url: https://token-plan.ap-southeast-1.maas.aliyuncs.com
+    friendly_name: Ali - qwen-image-3.0-pro
+    api_key_ref:
+
+  - provider_name: Alibaba Token Plan
+    model_name: wan2.7-image-pro
+    url: https://token-plan.ap-southeast-1.maas.aliyuncs.com
+    friendly_name: Ali - wan2.7-image-pro
+    api_key_ref:
+
+  - provider_name: Alibaba Token Plan
+    model_name: wan2.7-image
+    url: https://token-plan.ap-southeast-1.maas.aliyuncs.com
+    friendly_name: Ali - wan2.7-image
+    api_key_ref:
+
+  # Alibaba PAYG (pay as you go)
+  - provider_name: Alibaba PAYG
+    model_name: z-image-turbo
+    url: https://dashscope-intl.aliyuncs.com
+    friendly_name: Ali - z-image-turbo
+    api_key_ref: DASHSCOPE_API_KEY_PAYG
+
+  # BytePlus Ark (Seedream)
+  - provider_name: BytePlus Ark
+    model_name: seedream-4-0-250828
+    url: https://ark.ap-southeast.bytepluses.com/api/v3
+    friendly_name: seedream-4.0-nsfw
+    api_key_ref: ARK_API_KEY
+
+  - provider_name: BytePlus Ark
+    model_name: seedream-4-5-251128
+    url: https://ark.ap-southeast.bytepluses.com/api/v3
+    friendly_name: seedream-4.5-nsfw
+    api_key_ref: ARK_API_KEY
+
+  - provider_name: BytePlus Ark
+    model_name: dola-seedream-5-5-261028
+    url: https://ark.ap-southeast.bytepluses.com/api/v3
+    friendly_name: seedream-5.5-nsfw
+    api_key_ref: ARK_API_KEY
+
+  - provider_name: BytePlus Ark
+    model_name: seedream-5-0-260128
+    url: https://ark.ap-southeast.bytepluses.com/api/v3
+    friendly_name: seedream-5-0-nsfw
+    api_key_ref: ARK_API_KEY
+
+  - provider_name: BytePlus Ark
+    model_name: dola-seedream-5-0-pro-260628
+    url: https://ark.ap-southeast.bytepluses.com/api/v3
+    friendly_name: seedream-5-0-pro-nsfw
+    api_key_ref: ARK_API_KEY
+
+  - provider_name: BytePlus Ark
+    model_name: dola-seedream-5-0-flash-260915
+    url: https://ark.ap-southeast.bytepluses.com/api/v3
+    friendly_name: seedream-5-0-flash-nsfw
+    api_key_ref: ARK_API_KEY

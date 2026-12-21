@@ -75,7 +75,7 @@ test('a staged companion and MCP run outside the checkout without npm, private d
   assert.equal(files.some(path=>/(^|[\\/])(tmp|models)([\\/]|$)|\.(pt|pth|safetensors|onnx|ckpt|npz|task)$/i.test(path)),false)
   assert.ok(files.includes(join('services','wizard.mjs')))
   assert.ok(files.includes(join('skills','humanoit-clothing','references','materials.md')))
-  for(const name of ['clothing','wizard','fitting','face','tripo','smoothing','stylization','anime'])
+  for(const name of ['clothing','wizard','fitting','body','hands','feet','face','tripo','smoothing','stylization','anime'])
     assert.ok(files.includes(join('skills','humanoit-'+name,'SKILL.md')))
   assert.ok(files.includes(join('skills','humanoit-fitting','references','first-pass.md')))
   assert.ok(files.includes(join('skills','humanoit-face','references','style.md')))

@@ -42,15 +42,20 @@ export function screenMove(ctx,mark,root,down,speed=clamp(ctx.s.head.markerSpeed
   const {left,top,width:w,height:h}=root.getBoundingClientRect()
   const rotation=localSpace(ctx).invert()
   const total=new Vector3()
+  // Freeze the grab plane. Re-projecting the moving face on every event
+  // makes the result depend on the pointer path under perspective.
+  const fixed=ctx.s?.look?.faceFidelity===true
+  const initialDepth=fixed?world(ctx,mark.vertex).project(camera).z:null
   let px=down.clientX,py=down.clientY
   return e=>{
-    const depth=world(ctx,mark.vertex).project(camera).z
+    const depth=initialDepth??world(ctx,mark.vertex).project(camera).z
     const point=(x,y)=>new Vector3(2*(x-left)/w-1,1-2*(y-top)/h,depth).unproject(camera)
     const d=point(e.clientX,e.clientY).sub(point(px,py)).applyQuaternion(rotation)
     if(e.shiftKey){
       const length=d.length()
       d.set(0,0,length*Math.sign(e.clientX-px||py-e.clientY))
     }
+    if(fixed)return d.multiplyScalar(1000*speed).toArray()
     px=e.clientX;py=e.clientY
     return total.addScaledVector(d,1000*speed).toArray()
   }

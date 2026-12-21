@@ -348,7 +348,18 @@ export function exportGroomAlembic(groom: GroomBuffers, guidesOnly = false): Blo
     );
     children.push(writeCurveObject(w, 'RenderStrands', render));
   }
+  return finishGroom(w, children);
+}
 
+// Static facial curves are already in the character GLB coordinate system.
+// Keep the authored IDs, widths and groups instead of creating scalp guides.
+export function exportFaceAlembic(data: StrandPayload): Blob {
+  const w = new OgawaWriter();
+  return finishGroom(w, [writeCurveObject(w, 'FaceFibers', data)],
+    '_ai_Application=Humanoit;_ai_Description=Static facial curves (m Y up)');
+}
+
+function finishGroom(w: OgawaWriter, children: ReturnType<typeof writeCurveObject>[], archiveInfo?: string): Blob {
   const version = w.compound('.userProperties', [
     w.leaf('groom_version_major', POD_INT16, 1, i16LE(1)),
     w.leaf('groom_version_minor', POD_INT16, 1, i16LE(5)),
@@ -369,7 +380,7 @@ export function exportGroomAlembic(groom: GroomBuffers, guidesOnly = false): Blo
     children,
   );
   const top = w.object('', '', w.compound('', []), [groomObj]);
-  return w.finish(top.pointer);
+  return w.finish(top.pointer, archiveInfo);
 }
 
 export function exportScalpObj(groom: GroomBuffers): Blob {

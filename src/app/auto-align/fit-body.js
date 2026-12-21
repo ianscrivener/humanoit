@@ -8,7 +8,7 @@ import {solve} from './solve.js'
 
 // Block coordinate fit. Each camera has its own nuisance parameters.
 // The stance, measurements and contact constraints are shared by all views.
-export async function fitBody(ctx,original,views,modes,progress){
+export async function fitBody(ctx,original,views,modes,progress,pinnedState){
   const results=[],glutesOnly=modes.includes('glutes')
   const scores=m=>views.map(v=>v.score(m))
   const model=s=>ctx.fitIdentity(false,s)
@@ -90,6 +90,14 @@ export async function fitBody(ctx,original,views,modes,progress){
     await progress('Checking the full profile',true)
     const fit=await fitProfile(ctx,state,views,baseline,support,progress)
     if(fit){state=fit.state;results.push(fit.info)}
+  }
+  if(pinnedState){
+    // The released neutral body is only a search seed. Compare against
+    // the artist's geometry in exactly the same stance and camera frames.
+    const pinned=scores(model(pinnedState))
+    const fitted=scores(model(state))
+    if(!pinned.some(Number.isFinite)||!improvesOutline(pinned,fitted))
+      return {state:pinnedState,results:[]}
   }
   return {state,results}
 }

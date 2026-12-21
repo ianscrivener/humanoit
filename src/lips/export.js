@@ -1,5 +1,6 @@
 import {strToU8,zipSync} from 'fflate'
 import {linearPng} from '../platform/linear-png.js'
+import {makeLipSurface} from '../portrait/lip-relief.js'
 import {accents} from '../portrait/accents.js'
 import {appearanceControls} from '../portrait/complexion.js'
 import {lipMapWidth as width,lipMapHeight as height,unpackLipMap} from './map.js'
@@ -23,7 +24,8 @@ function normals(h){
 }
 
 export async function exportLipMaps(look){
-  const {bytes,source}=unpackLipMap(look?.lipMap)
+  const {bytes,source}=look?.faceFidelity===true&&look.lipMap==null?
+    {bytes:makeLipSurface(),source:'procedural'}:unpackLipMap(look?.lipMap)
   const files={},controls={}
   for(const c of [...appearanceControls,...accents]){
     if(c.group!=='Lips')continue
@@ -53,5 +55,5 @@ export async function exportLipMaps(look){
     controls
   }
   files['material.json']=strToU8(JSON.stringify(metadata,null,2))
-  return new Blob([zipSync(files,{level:0})],{type:'application/zip'})
+  return new Blob([zipSync(files,{level:0,mtime:new Date(1980,0,1)})],{type:'application/zip'})
 }

@@ -33,3 +33,55 @@ export function smileCorrective(db,anchor){
     return p
   }
 }
+
+// Bind the crease and cheek pad to each side of the fitted neutral face.
+// Their positions move with wide/narrow mouths and shifted cheekbones.
+// The cheek slides up and out over the fold, which deepens as the two
+// actions coincide. Leave the commissure itself to the lip contact solve.
+export function cheekCorrective(rest,mirror){
+  const bell=x=>Math.exp(-x*x)
+  const smooth=x=>{
+    const t=Math.min(1,Math.max(0,x))
+    return t*t*(3-2*t)
+  }
+  const patches=[]
+  for(const sign of [1,-1]){
+    const point=id=>3*(sign>0?id:mirror?.[id])
+    const nose=point(11424),corner=point(6135),cheek=point(5111)
+    const x0=sign*rest[nose],x1=sign*rest[corner]
+    const y0=rest[nose+1],y1=rest[corner+1],height=y0-y1
+    if(!(height>.008&&height<.07&&x1>.008&&x1<.06&&x0>0))continue
+    const width=Math.max(.8,Math.min(1.3,x1/.025))
+    const points=[]
+    for(let i=0;i<Math.min(3*HEAD,rest.length);i+=3){
+      const x=sign*rest[i],y=rest[i+1],z=rest[i+2]
+      if(x<x0-.007||x>x1+.04||y<y1-.01||y>rest[cheek+1])continue
+      const t=(y0-y)/height,u=Math.min(1,Math.max(0,t))
+      const depth=rest[nose+2]+(rest[corner+2]-rest[nose+2])*u
+      if(Math.abs(z-depth)>.04)continue
+      const d=(x-(x0+(x1-x0)*u+.005*width*(1+u)))/width
+      const surface=bell((z-depth+.007)/.014)*smooth((rest[cheek+1]-y)/.012)*
+        smooth((y-y1+.01)/.012)*smooth((x-x1-.001)/.009+(.85-t))*smooth((x-x0)/.006)
+      const fold=surface*bell(d/.004)*bell((t-.47)/.41)
+      const pad=surface*bell((d-.008)/.011)*bell((t-.2)/.55)
+      if(fold+pad>.0001)points.push(i,pad,fold)
+    }
+    patches.push({sign,points,side:sign>0?'L':'R'})
+  }
+  return (p,actions)=>{
+    for(const {sign,points,side} of patches){
+      const smile=actions['smile'+side],lift=actions['cheek'+side]
+      const squeeze=actions['squeeze'+side]
+      const rise=.52*smile+.4*lift+.2*smile*lift+.1*lift*squeeze
+      if(!rise)continue
+      const foldDepth=smile*(.21+.29*smile+.25*lift)*(1-.3*actions.jawOpen)
+      for(let j=0;j<points.length;j+=3){
+        const i=points[j],pad=rise*points[j+1]
+        p[i]+=sign*.00029*pad
+        p[i+1]+=.00086*pad
+        p[i+2]+=.00078*pad-.001*foldDepth*points[j+2]
+      }
+    }
+    return p
+  }
+}

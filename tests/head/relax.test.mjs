@@ -162,9 +162,20 @@ test('Face Studio accepts a dense brush with a full lip chart while retaining th
   const parsed=parseFace(await readFaceFile(file),{neutral(){},hasIdentity:()=>true})
   assert.deepEqual(parsed.head.localSmoothing,localSmoothing)
   assert.equal(parsed.look.lipMap,lipMap)
-  const oversized=new Blob([faceJSON({...doc,extra:'x'.repeat(520000)})])
+  const oversized=new Blob([JSON.stringify({...doc,extra:'x'.repeat(520000)})])
   await assert.rejects(readFaceFile(oversized),/too large/)
   await assert.rejects(readFaceFile(new Blob(['x'.repeat(2500000)])),/too large/)
+})
+
+test('face export fits the byte budget by removing only whitespace and counts multibyte text',async()=>{
+  const doc=faceDocument()
+  doc.extra='x'.repeat(1.2e6-new Blob([JSON.stringify({...doc,extra:''})]).size)
+  assert.ok(new Blob([JSON.stringify(doc,null,2)]).size>1.2e6)
+  const file=new Blob([faceJSON(doc)])
+  assert.equal(file.size,1.2e6)
+  assert.deepEqual(await readFaceFile(file),doc)
+  doc.extra=doc.extra.slice(1)+'é'
+  assert.throws(()=>faceJSON(doc),/too large/)
 })
 
 test('invalid layers and unsupported states are refused before editing',()=>{

@@ -18,6 +18,7 @@ export const guidePaths={
   guide:'mcp/SKILL.md',hair:'skills/humanoit-hair/references/photo.md',
   clothing:'skills/humanoit-clothing/SKILL.md','clothing-materials':'skills/humanoit-clothing/references/materials.md',
   wizard:'skills/humanoit-wizard/SKILL.md',fitting:'skills/humanoit-fitting/SKILL.md',face:'skills/humanoit-face/SKILL.md',
+  body:'skills/humanoit-body/SKILL.md',hands:'skills/humanoit-hands/SKILL.md',feet:'skills/humanoit-feet/SKILL.md',
   stylization:'skills/humanoit-stylization/SKILL.md',anime:'skills/humanoit-anime/SKILL.md',
   tripo:'skills/humanoit-tripo/SKILL.md',smoothing:'skills/humanoit-smoothing/SKILL.md',
   'first-pass':'skills/humanoit-fitting/references/first-pass.md',portrait:'skills/humanoit-face/references/style.md'

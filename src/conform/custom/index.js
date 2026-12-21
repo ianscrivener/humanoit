@@ -191,15 +191,15 @@ export async function fitCustom(b,positionsCm,triangles,options={}){
 }
 /** Head-only prealignment from matched marker pairs or calibrated scan rays. Returns the full rig
  * in scan coordinates. Draw only the first 24,049 vertices for a head. */
-export async function alignCustomHead(b,keypoints,{signal,viewports,positionsCm,triangles}={}){
+export async function alignCustomHead(b,keypoints,{signal,viewports,positionsCm,triangles,lockScale=false,fitRotation=true}={}){
   signal?.throwIfAborted()
   const p=pins(keypoints),views=packViews(viewports,true)
   checkHeadPins(p,views.points+views.curveRays)
   const surface=views.points+views.curveRays?geometry(positionsCm,triangles):null
-  return enqueue(b,signal,app=>app.align({keypoints:p,views,surface}))
+  return enqueue(b,signal,app=>app.align({keypoints:p,views,surface,headAlignment:{lockScale,fitRotation}}))
 }
 function checkHeadPins(p,markers){
-  if(p.length<12&&markers<3)throw Error('Place at least 3 matched points on the head.')
+  if(p.length/4+markers<3)throw Error('Place at least 3 matched points on the head.')
   for(let i=0;i<p.length;i+=4)if(p[i]>=24049)throw Error('Place all pins on the head for a single head scan.')
 }
 function enqueue(b,signal,task){

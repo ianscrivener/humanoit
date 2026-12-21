@@ -1,3 +1,4 @@
+import {supportedSurface} from './partial.js'
 import {Matrix3,Quaternion,Vector3} from 'three'
 import {HEAD,JOINTS} from '../../head/archive.js'
 import {normals} from '../../math/mesh.js'
@@ -162,8 +163,9 @@ export async function createFacePass(b,cfg,closest,frame){
       if(icp){
         const normal=normals(data,b.triangles)
         for(let i=0;i<HEAD;i++){
-          const k=3*i,{normal:n,point:p,distance}=closest(data,k)
+          const k=3*i,hit=closest(data,k),{normal:n,point:p,distance}=hit
           if(distance>tolerance||n.dot(u.fromArray(normal,k))<compatibility)continue
+          if(cfg.partialHead&&!supportedSurface(data,k,normal,hit))continue
           count++
           plane(i,p.x,p.y,p.z,icp/30*(.1+.9*mask[i]),n.x,n.y,n.z)
         }
