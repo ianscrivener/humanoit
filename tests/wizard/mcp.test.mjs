@@ -34,7 +34,10 @@ test('the stdio service advertises the complete wizard schema and process guide'
   assert.ok(tools.find(tool=>tool.name==='humanoit_save_project').inputSchema.properties.expectedFile)
   for(const text of [contents[0].text,guide.contents[0].text]){
     assert.match(text,/Reserve `done` for Assembly only/)
-    assert.match(text,/Save each applied change/)
+    assert.match(text,/mode:"autosave".*mode:"flush"/)
+    assert.match(text,/mode:"checkpoint"/)
+    assert.match(text,/Group related pieces under one maker/)
+    assert.doesNotMatch(text,/one maker per piece|Save immediately after each applied change/i)
     assert.match(text,/humanoit_save_project/)
     assert.match(text,/expectedFile/)
     assert.match(text,/humanoit:\/\/stylization/)
@@ -46,7 +49,7 @@ test('the stdio service advertises the complete wizard schema and process guide'
   for(const term of ['humanoit_get_preview','humanoit_set_preview','animeFaceActive','fit-preview'])
     assert.ok(style.contents[0].text.includes(term))
   const {resources}=await client.listResources()
-  for(const name of ['fitting','face','tripo','smoothing','first-pass','portrait','anime','clothing','clothing-materials']){
+  for(const name of ['fitting','body','hands','feet','face','tripo','smoothing','first-pass','portrait','anime','clothing','clothing-materials']){
     const uri='humanoit://'+name
     assert.ok(resources.some(r=>r.uri===uri),uri)
     const {contents}=await client.readResource({uri})
@@ -120,6 +123,16 @@ test('a poll distinguishes blocked and silent makers without rewriting saved wor
   piece.reportedAt=Date.now()
   assert.deepEqual((await read()).agents,agents)
   assert.equal((await read()).activity,'working')
+  const wait={for:'body',action:'Bind to approved shape.'}
+  const event={type:'progress',nodeId:id,agents:[],wait}
+  assert.deepEqual(commands[update].inputSchema.parse({...edit,event}).event,event)
+  Object.assign(piece,{waiting:true,wait})
+  const queued=await read()
+  assert.deepEqual(queued.schedule,{group:'blocked',action:wait.action,blockers:['body'],bindingReady:false})
+  assert.deepEqual(queued.agents,[])
+  state.paused=true
+  assert.equal((await read()).schedule.group,'paused')
+  assert.deepEqual((await read()).agents,[])
 })
 
 test('fit-preview requests go through the local two-angle capture only',async()=>{
@@ -172,4 +185,72 @@ test('partial uploads stay bound to one grant, target and revision and commit on
   assert.equal(file.name,'front.png')
   assert.equal(Buffer.from(await file.arrayBuffer()).toString('base64'),'iVBORw==')
   await assert.rejects(send(4,'Rw==',true),/interrupted/)
+})
+
+test('Body poll reports constraints without persistence, reset is explicit and body only',async()=>{
+  const state={...createWizard(),id:wizardId,revision,started:true}
+  state.nodes.body.status='working'
+  const ctx={s:{engine:'epic',targets:{1:40,2:50},fitTargets:{2:50},angles:{upperarm_r:[1,2,3]}}}
+  const result=await dispatchWizard(async()=>({id:wizardId,revision,state}),ctx,poll,{wizardId},opts)
+  const body=commands[poll].outputSchema.parse(result).state.nodes.body
+  assert.deepEqual(body.fitInputs.pins,['body.1'])
+  assert.deepEqual(body.fitInputs.offsets,['angles.upperarm_r'])
+  assert.match(body.nextStep.action,/refitOnCopy:true/)
+  assert.equal(state.nodes.body.fitInputs,undefined)
+  ctx.origin={file:'Copy.humanoit',version:'1'}
+  const read=async files=>(await dispatchWizard(async()=>({id:wizardId,revision,state}),ctx,poll,{wizardId},{...opts,files})).state.nodes.body.fitInputs
+  const {editToken,expectedFile}=await read(true)
+  assert.ok(editToken)
+  assert.equal(expectedFile,'Copy.humanoit')
+  assert.equal((await read(false)).editToken,undefined)
+  assert.equal((await read(false)).expectedFile,undefined)
+  const parse=(nodeId,refitOnCopy,copy={editToken,expectedFile})=>commands[update].inputSchema.safeParse({...edit,event:{type:'fitPhotos',nodeId,refitOnCopy,...copy}}).success
+  assert.equal(parse('body',true,{}),false)
+  assert.equal(parse('body',true,{editToken}),false)
+  assert.equal(parse('body',true),true)
+  assert.equal(parse('head',true),false)
+  assert.equal(parse('body','yes'),false)
+})
+
+test('a connected assistant can start ideation immediately after references and handoff',async()=>{
+  const state={...createWizard(),id:wizardId,revision,started:true,instructionsCopied:true}
+  const command=async()=>({id:wizardId,revision,state})
+  const result=await dispatchWizard(command,{},poll,{wizardId},opts)
+  const {schedule}=commands[poll].outputSchema.parse(result).state.nodes.ideation
+  assert.equal(schedule.group,'ready')
+  assert.deepEqual(schedule.blockers,[])
+  assert.match(schedule.action,/ideation/i)
+})
+
+test('resumed Body poll separates captures from solves, preserves constraints and checks all approved views',async()=>{
+  const state={...createWizard(),id:wizardId,revision:8,started:true}
+  const views=['body-front','body-side','body-back'].map(key=>state.nodes.previews.outputs[key]=crypto.randomUUID())
+  state.nodes.previews.status='approved'
+  const node=state.nodes.body
+  node.status='working'
+  node.outputs['fit-preview']=crypto.randomUUID()
+  node.summary='Kept artist pins on working copy'
+  const ctx={s:{engine:'epic',targets:{21:44},angles:{hand_r:[1,0,0]}}}
+  const read=async()=>commands[poll].outputSchema.parse(await dispatchWizard(
+    async()=>({id:wizardId,revision:state.revision,state}),ctx,poll,{wizardId},opts)).state.nodes.body
+  let body=await read()
+  assert.equal(body.bodySolve,undefined)
+  assert.match(body.nextStep.action,/No Body photo solve recorded.*Recapturing.*refitOnCopy:true.*fit manually/)
+  assert.deepEqual(body.fitInputs.pins,['body.21'])
+  node.decision='rejected'
+  node.bodyPreviewRevision=5
+  node.bodySolve={views,revision:6,applied:true,summary:'Left wrist 24 mm low'}
+  node.summary='New progress'
+  body=await read()
+  assert.deepEqual(body.bodySolve,node.bodySolve)
+  assert.equal(body.bodyPreviewRevision,5)
+  assert.match(body.nextStep.action,/rejection.*Left wrist 24 mm low.*predate.*fitInputs/)
+  node.bodyPreviewRevision=7
+  node.bodySolve.applied=false
+  assert.match((await read()).nextStep.action,/made no change.*Recapturing/)
+  state.nodes.previews.outputs['body-back']=crypto.randomUUID()
+  body=await read()
+  assert.equal(body.bodySolve,undefined)
+  assert.match(body.nextStep.action,/No Body photo solve recorded/)
+  assert.ok(node.bodySolve)
 })

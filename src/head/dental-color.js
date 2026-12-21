@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // Shared linear vertex tints. Never include scene lighting in the export.
-export function dentalColors(shape,color,s,slot){
+export function dentalColors(shape,color,s,slot,fidelity=false){
   const tint=new T.Color(slot?.color??0xffffff)
   const tooth=new T.Color().fromArray(s.TeethColor),gum=new T.Color().fromArray(s.GumColor)
   const plaque=new T.Color().fromArray(s.PlaqueColor),c=new T.Color(),gray=new T.Color()
@@ -11,6 +11,9 @@ export function dentalColors(shape,color,s,slot){
   const strength=slot?.strength??0
   const amount=s.PlaqueAmount??0
   const coverage=Math.pow(amount,.27)
+  // Tint the deposit independently from the underlying tooth pigment.
+  // Even a neutral dye leaves a warm, light-absorbing film at the margin.
+  if(fidelity)plaque.multiply(new T.Color(.89,.72,.49))
   for(const {start,gums,end} of shape.arches){
     for(let v=start;v<end;v++){
       c.fromArray(shape.colors,v*3)

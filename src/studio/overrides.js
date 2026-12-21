@@ -1,8 +1,11 @@
 import * as T from 'three'
+import {posedSlots,validatePoseCharts} from '../skin/posed-settings.js'
+import {posedMaps,posedMapsGLSL} from './posed-maps.js'
 import {buildLayers,createLayers,layerGLSL,layerSlots} from '../skin/texture-layers.js'
 
 export const channels=['BaseColor','Normal','Roughness','Cavity','Occlusion']
 export const tiles=['Face','Body']
+const atlasSlots=[...layerSlots,...posedSlots]
 const primary=tiles.flatMap(t=>channels.map(c=>'map'+t+c))
 export const textureSlots=[...primary,...layerSlots]
 // Keep retired expression map attachments on round-trip, without loading them.
@@ -81,8 +84,9 @@ export function createOverrides(){
   uniforms.customAO={value:new T.Vector2()}
   uniforms.customGreen={value:1}
   uniforms.customMaskIndex={value:0}
-  const layers=createLayers()
-  Object.assign(uniforms,layers.uniforms)
+  const layers=createLayers(),posed=posedMaps()
+  Object.assign(uniforms,layers.uniforms,posed.uniforms)
+  let revision=0,pending=false
   let key='',primaryKey='',active=false,enabled=false,ao=[0,0]
   function clearMain(){
     for(const k of names){
@@ -92,16 +96,31 @@ export function createOverrides(){
     }
   }
   function dispose(){
-    clearMain();layers.dispose()
+    revision++
+    pending=false
+    clearMain();layers.dispose();posed.use()
     active=enabled=false;key=primaryKey=''
   }
   async function restore(attachments,getAsset,maxTextureSize=8192){
+    const job=++revision
+    pending=true
     const pack=ids=>ids.filter(id=>attachments[id]).map(id=>id+'='+attachments[id].id).join(',')
-    const main=pack(primary),next=pack(layerSlots)
-    const slots=[...(main!==primaryKey?primary:[]),...(next!==key?layerSlots:[])].filter(id=>attachments[id])
+    const main=pack(primary),next=pack(atlasSlots)
+    const slots=[...(main!==primaryKey?primary:[]),...(next!==key?atlasSlots:[])].filter(id=>attachments[id])
     const items={},maps=[]
     try{
-      for(const id of slots)items[id]=await bitmap(await getAsset(attachments[id].id))
+      for(const id of slots){
+        const bytes=await getAsset(attachments[id].id)
+        if(job!==revision)return
+        items[id]=await bitmap(bytes)
+        if(job!==revision)return
+        if(posedSlots.includes(id)){
+          validatePoseCharts(items)
+          const {width,height}=attachments[id]
+          if(width!=null&&(width!==items[id].width||height!==items[id].height))
+            throw Error('The expression map does not match its saved dimensions.')
+        }
+      }
       const groups=main!==primaryKey?tiles.map(tile=>channels.map(c=>items['map'+tile+c])):null
       let relief
       if(groups){
@@ -109,7 +128,11 @@ export function createOverrides(){
         relief=reliefMaps(groups,maxTextureSize)
         maps.push(relief.map)
       }
-      if(next!==key)layers.use(buildLayers(items,maxTextureSize,attachments))
+      if(next!==key){
+        const atlas=buildLayers(items,maxTextureSize,attachments)
+        layers.use(atlas)
+        posed.use(atlas.indices,atlas.grid)
+      }
       if(groups){
         clearMain()
         uniforms.customMaskIndex.value=relief.maskIndex??0
@@ -117,9 +140,14 @@ export function createOverrides(){
         for(const [i,row] of groups.entries())flags[i].fromArray(row.map(x=>x?1:0))
         ao=groups.map(r=>r[4]?1:0)
       }
-      active=!!(main||next);key=next;primaryKey=main
-    }catch(e){for(const map of maps)map?.dispose();throw e}
-    finally{for(const image of Object.values(items))image.close()}
+      active=!!(main||pack(layerSlots));key=next;primaryKey=main
+    }catch(e){
+      for(const map of maps)map?.dispose()
+      if(job===revision)throw e
+    }finally{
+      if(job===revision)pending=false
+      for(const image of Object.values(items))image.close()
+    }
   }
   function update(look,footMap){
     enabled=active&&look.textureOverrides===true&&look.shade==='studio'
@@ -132,7 +160,9 @@ export function createOverrides(){
     layers.update(strength('Body'),footMap)
     uniforms.customGreen.value=look.textureDirectX?-1:1
   }
-  return {restore,update,dispose,uniforms,get enabled(){return enabled||uniforms.footLayer.value>=0}}
+  return {restore,update,dispose,uniforms,posed,
+    get pending(){return pending},
+    get enabled(){return enabled||uniforms.footLayer.value>=0}}
 }
 
 export const overrideGLSL=`
@@ -151,6 +181,7 @@ struct CustomChannels {
   vec3 clothDirection;
 };
 ${layerGLSL}
+${posedMapsGLSL}
 CustomChannels applyMaps(inout vec3 color,inout float roughness,inout float cavity,inout float ao){
   float body=step(.5,vTileUV.x);
   vec4 flags=mix(customFace,customBody,body);

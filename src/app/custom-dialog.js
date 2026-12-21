@@ -1,5 +1,8 @@
+import {assembledHead,assemblyReport} from '../conform/assembled-check.js'
+import {hasHeadMatches,reviewContours} from '../conform/scan-constraints.js'
+import {isRigged,lockMessage} from '../rig/schema.js'
 import {cameraEditor,cameraDefaults,viewOptions,cameraReport} from './custom-views.js'
-import {cameraSummary} from '../conform/viewpoints.js'
+import {cameraSummary,curveLabel} from '../conform/viewpoints.js'
 import {pointLabel} from '../conform/head-target.js'
 import {Matrix4} from 'three'
 import './custom-mesh.css'
@@ -7,7 +10,7 @@ import {commitConform,commitCustomBody} from '../conform/apply.js'
 import {readScan,measureScan} from '../conform/read-scan.js'
 import {availablePins,readPins} from '../conform/scan-pins.js'
 import {buildTarget,registrationDefaults,demoScan,movePins} from '../conform/custom-target.js'
-import {fitCustom,alignCustomHead,refineCustom,releaseCustomFit,customKeypoints,customDefaults,refinementDefaults,faceDefaults} from '../conform/custom/index.js'
+import {fitCustom,alignCustomHead,refineCustom,releaseCustomFit,customKeypoints,customFaceCurves,customDefaults,refinementDefaults,faceDefaults} from '../conform/custom/index.js'
 import {customPreview} from './custom-preview.js'
 import {line,range,numeric,fold,manualFields,faceFields,refinementFields,pointFields,viewFields} from './custom-fields.js'
 import {attr,div,span,h,button,tool,select,choose,info,toggle,fmt,readFile,download,slug,icon,pressed} from './ui.js'
@@ -26,18 +29,22 @@ const defaults=()=>({
   scanColor:'#729ebd',guideColor:'#e4976d',opacity:.62,guideOpacity:1,wire:false,style:'depth',
   auto:true,fitFace:true,manualPass:'body',faceSettings:{...faceDefaults},fitPose:true,estimateJoints:false,useRotations:false,refine:true,delta:1,alignFirst:true,lockScale:false,
   lockTranslation:false,fitRotation:true,weld:true,settings:{...customDefaults},refinement:{...refinementDefaults},
-  pending:false,busy:false
+  partialHead:false,pending:false,busy:false
 })
-export async function customDialog(ctx,modal,first,example=false){
+export async function customDialog(ctx,modal,first,example=false,variant='combined'){
   if(ctx.s.engine!=='epic')return ctx.notify('Custom mesh fitting requires the MetaHuman body model.')
+  if(isRigged(ctx.s))return ctx.notify(lockMessage)
   if(ctx.motion?.active)ctx.motion.stop()
   const {main,dialog,close}=modal('Custom mesh',{cls:'custom-window'})
-  const b=ctx.runtime.root,s=defaults()
-  if(['head','camera'].includes(example))s.align.variant='head'
+  const b=ctx.runtime.root,s=defaults(),fidelity=ctx.s.look?.faceFidelity===true
+  s.neckInfluence=ctx.s.head.neckInfluence??1;s.headScale=1
+  if(variant==='head'||['head','camera'].includes(example))s.align.variant='head'
   const onlyHead=()=>s.align.variant==='head'
   const hasHead=()=>s.target&&(s.target.variant!=='body'||s.target.head)
-  const needsPoints=()=>onlyHead()&&!s.align.aligned&&s.pins.size<3&&cameraSummary(s.viewports).unique<3
-  let operation=null,closed=false,measurement=null,tab='Input',history=[]
+  const facePass=()=>onlyHead()||fidelity&&!s.auto&&hasHead()&&s.manualPass==='face'
+  const needsPoints=()=>onlyHead()&&!s.align.aligned&&(fidelity?!hasHeadMatches(s.pins,s.viewports,customFaceCurves)
+    :s.pins.size<3&&cameraSummary(s.viewports).unique<3)
+  let operation=null,closed=false,measurement=null,tab='Input'
   // Preserve the coordinate frame across invalid intermediate inputs.
   let registration=null
   const message=attr(div('scan-status'),{role:'status','aria-live':'polite'})
@@ -61,7 +68,7 @@ export async function customDialog(ctx,modal,first,example=false){
   const footer=div('scan-footer',busyBox,actions)
   main.append(viewport,sidebar,footer)
   const preview=customPreview(b,area,s,{select:selectPoint,pin:setPin,select2d:(...args)=>cameras.set(...args),put2d:(...args)=>cameras.put(...args),curve:(...args)=>cameras.curve(...args)})
-  const cameras=cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignPreview,needsPoints})
+  const cameras=cameraEditor(ctx,b,s,preview,{redraw,changed,say,onlyHead,alignPreview,needsPoints,listPoints})
   const x=dialog.querySelector('.modal-top button')
   const invalidate=preview.invalidate
   dialog.oncancel=e=>{if(s.busy){e.preventDefault();operation?.abort()}}
@@ -98,7 +105,7 @@ export async function customDialog(ctx,modal,first,example=false){
     for(const el of views.querySelectorAll('button')){
       const id=el.dataset.id
       pressed(el,(s.mode==='coverage'?'overlay':s.mode)===id)
-      el.disabled=(!s.fit&&['neutral','error','result'].includes(id))||(id==='error'&&!s.distances)
+      el.disabled=(!s.fit&&['neutral','error','result'].includes(id))||(id==='error'&&!s.distances&&!(s.showAssembly&&s.assembly))
     }
     for(const el of nav.querySelectorAll('button')){
       const id=el.dataset.id
@@ -119,12 +126,13 @@ export async function customDialog(ctx,modal,first,example=false){
     redraw()
   }
   function clearFit(){
-    s.pending=false;s.fit=null;s.distances=null;s.delta=1
+    s.pending=false;s.fit=null;s.distances=null;s.delta=1;s.assembly=null;s.showAssembly=false
     measurement?.abort();measurement=null
     if(!['scan','overlay','aligned'].includes(s.mode))s.mode='overlay'
   }
   function changed(scope='solve'){
     if(s.fit){
+      s.assembly=null;s.showAssembly=false
       s.pending=s.pending==='solve'?'solve':scope
       say(s.pending==='refine'?'Refine vertices to see the new settings.':'Settings changed. Run the fit again before applying.')
     }
@@ -147,7 +155,7 @@ export async function customDialog(ctx,modal,first,example=false){
     }
   }
   function resetPins(){
-    registration=null;history=[];s.pins.clear();cameras.reset()
+    registration=null;s.pins.clear();cameras.reset()
   }
   function rebuild(preserve=true){
     clearFit()
@@ -159,7 +167,6 @@ export async function customDialog(ctx,modal,first,example=false){
           cameras.rebase(registration,value.matrix)
           const pins=movePins(pinList(s),registration,value.matrix)
           s.pins=new Map(pins.map(p=>[p.index,p.position]))
-          history=[]
         }
         registration=value.matrix;s.target=value
         if(!listPoints().some(k=>k.index===s.selected))s.selected=listPoints()[0].index
@@ -215,7 +222,7 @@ export async function customDialog(ctx,modal,first,example=false){
   function alignPreview(){
     return task('Aligning head landmarks…',async signal=>{
       const {positionsCm,triangles}=s.target
-      const alignment=await alignCustomHead(b,pinList(s),{signal,positionsCm,triangles,...viewOptions(s)})
+      const alignment=await alignCustomHead(b,pinList(s),{signal,positionsCm,triangles,...viewOptions(s),lockScale:s.lockScale,fitRotation:s.fitRotation})
       signal.throwIfAborted()
       s.target.alignment=alignment;s.mode='aligned'
       say('Head aligned. Scale ×'+fmt(alignment.scale,4)+'.')
@@ -227,12 +234,10 @@ export async function customDialog(ctx,modal,first,example=false){
   function selectPoint(id){
     s.selected=id;redraw()
   }
-  function changePins(fn){
-    history.push(new Map(s.pins));if(history.length>72)history.shift()
-    fn();changed();redraw()
-  }
+  function changePins(fn){cameras.editPins(fn)}
   function setPin(id,position){
     if(!s.points||s.busy)return
+    if(s.pins.get(id)?.every((x,k)=>x===position[k]))return
     changePins(()=>s.pins.set(id,Array.from(position)))
     if(!s.fit)say(pointLabel(listPoints().find(k=>k.index===id))+' paired. '+(needsPoints()?'Pair at least three points.':'Drag the blue point to adjust it.'))
   }
@@ -268,6 +273,10 @@ export async function customDialog(ctx,modal,first,example=false){
     const height=numeric('Target height in cm',+(a.height||t?.cm||0).toFixed(3),v=>setA('height',v),{min:0,max:380})
     return fields.concat(
       onlyHead()&&toggle('Already aligned to the rig',a.aligned,v=>setA('aligned',v)),
+      onlyHead()&&fidelity&&!a.aligned&&div('scan-stack',
+        toggle('Match scan scale',!s.lockScale,v=>{s.lockScale=!v;rebuild()}),
+        toggle('Fit head rotation',s.fitRotation,v=>{s.fitRotation=v;rebuild()}),
+        info('Scale matching fits the template to the scan for alignment. Review sets the head size on your character.')),
       onlyHead()&&!a.aligned&&button(s.pins.size+' paired · Edit head points',()=>step('Points'),'Pin','link'),
       !onlyHead()&&(!parts||s.head)&&toggle('Fit the face',s.fitFace,v=>{s.fitFace=v;changed();redraw()}),
       reviewCameraPoints(),
@@ -290,9 +299,9 @@ export async function customDialog(ctx,modal,first,example=false){
     const i=points.findIndex(p=>p.index===s.selected),p=points[i],pos=s.pins.get(p.index)
     const move=n=>selectPoint(points[(i+n+points.length)%points.length].index)
     const pick=select('Template landmark',points.map(k=>[String(k.index),(s.pins.has(k.index)?'✓ ':'')+k.name+' · '+pointLabel(k)]),s.selected,v=>selectPoint(+v),'slim')
-    const undo=button('Undo point',()=>{if(history.length){s.pins=history.pop();changed();redraw()}},'Undo2','link')
+    const undo=cameras.undoButton('Undo point',true)
     const clear=button('Clear all',()=>changePins(()=>s.pins.clear()),'Trash2','link')
-    undo.disabled=!history.length;clear.disabled=!s.pins.size
+    clear.disabled=!s.pins.size
     const coordinates=pos&&div('scan-coordinates',['X','Y','Z'].map((label,k)=>h('label','scan-axis',span('',label),
       numeric(label+' point in cm',+pos[k].toFixed(4),v=>{const next=pos.slice();next[k]=v;setPin(p.index,next)},{min:-100000,max:100000}))))
     const save=button('Save points',()=>download(JSON.stringify({unit:'cm',keypoints:pinList(s)},null,2),slug(ctx.s.name)+'-points.json','application/json'),'Download','link')
@@ -331,6 +340,8 @@ export async function customDialog(ctx,modal,first,example=false){
     if(onlyHead())return [choose('Solve mode',[['auto','Automatic'],['manual','Manual']],s.auto?'auto':'manual',id=>{
       s.auto=id==='auto';changed();redraw()
     }),cameras.solver(),info('Only the face is fitted. Your active body stays unchanged.'),
+    fidelity&&div('scan-stack',toggle('Protect missing surfaces',s.partialHead,on=>{s.partialHead=on;changed()}),
+      info('For cropped scans. Skip pulls toward cut edges and surfaces facing away. Manual landmarks still apply.')),
     reviewCameraPoints(),toggle('Refine vertices during fit',s.refine,v=>{s.refine=v;changed()}),
     !s.auto&&faceFields(s,changed,redraw),
     (!s.auto||s.fit)&&refinementFields(s,()=>changed('refine'),redraw),viewFields(s,invalidate)]
@@ -344,53 +355,109 @@ export async function customDialog(ctx,modal,first,example=false){
     !s.auto&&hasHead()&&choose('Manual pass',[['body','Body'],['face','Face'],['both','Both']],s.manualPass,id=>{
       s.manualPass=id;changed();redraw()
     }),
-    cameras.solver(),check('Fit the target pose','fitPose',true),s.fitPose&&s.target.jointRotations&&check('Use GLB joint rotations','useRotations'),
-    !s.auto&&check('Estimate hand and foot joints','estimateJoints'),
+    cameras.solver(),facePass()?info('Apply changes only the face. The current body and pose stay in place.'):check('Fit the target pose','fitPose',true),
+    !facePass()&&s.fitPose&&s.target.jointRotations&&check('Use GLB joint rotations','useRotations'),
+    !s.auto&&!facePass()&&check('Estimate hand and foot joints','estimateJoints'),
     check('Refine vertices during fit','refine'),
     info(s.auto?'Use the Creator schedule for this mesh layout. The pose is removed before the body is saved.':'Tune each solver term, with a start and end value per pass. A fixed weight uses only its start value.'),
     !s.auto&&(!hasHead()||s.manualPass!=='face')&&manualFields(s,changed,redraw),
     !s.auto&&s.manualPass!=='body'&&hasHead()&&faceFields(s,changed,redraw),
-    fold('Alignment and constraints',!s.auto&&check('Align before fitting','alignFirst'),check('Lock scale','lockScale'),check('Lock translation','lockTranslation'),
+    !facePass()&&fold('Alignment and constraints',!s.auto&&check('Align before fitting','alignFirst'),check('Lock scale','lockScale'),check('Lock translation','lockTranslation'),
       check('Fit rotation','fitRotation'),check('Weld duplicated vertices','weld')),
     (!s.auto||s.fit)&&refinementFields(s,()=>changed('refine'),redraw),viewFields(s,invalidate)]
   }
+  function assemblyPanel(){
+    const result=s.assembly?.report
+    const row=(label,m)=>line(label,span('scan-measure',fmt(m,2)+' mm'))
+    const details=result&&div('scan-stats',
+      toggle('Show assembled head',s.showAssembly,v=>{s.showAssembly=v;changeMode('overlay');redraw()}),
+      row('Head → scan · p95',result.forward.p95Mm),
+      result.reverse&&row('Scan → head · p95',result.reverse.p95Mm),
+      Object.entries(result.local).map(([name,m])=>row(name+' · RMS',m.rmsMm)),
+      info('Rigid alignment at actual head size. Local gaps sample skin within 7 mm of the named landmarks.'))
+    const scale=s.fit.scale*100
+    function resize(v){
+      if(v===s.headScale*100)return
+      s.headScale=v/100;s.assembly=null;s.showAssembly=false
+      say('Head scale changed. Check the assembled head again.')
+      redraw()
+    }
+    const registration=scale>=80&&scale<=130
+      ?button('Use fitted scale · '+fmt(scale,2)+'%',()=>resize(scale),'Move3D','link')
+      :info('Fitted scale '+fmt(scale,2)+'% is outside the character range of 80–130%. Check the units and landmarks.')
+    function checkAssembly(match){
+      return task('Checking the assembled neutral head…',async signal=>{
+        const frame=assembledHead(ctx,s.fit,s.neckInfluence,s.headScale,match)
+        const distances=await measureScan(frame.positionsCm,s.target,signal,b.triangles)
+        signal.throwIfAborted()
+        const report=assemblyReport(frame,distances,listPoints())
+        s.headScale=frame.scale
+        s.assembly={...frame,distances,report};s.showAssembly=true
+        changeMode('overlay')
+        say(match?'Previewing the head size matched to this body.':'Assembled head checked. The current body and pose are unchanged.')
+      })
+    }
+    return div('scan-stack',line('Head scale · %',numeric('Head scale in percent',+(s.headScale*100).toFixed(3),resize,{min:80,max:130})),
+      !s.align.aligned&&!s.lockScale&&registration,
+      !s.lockScale&&button('Match size on current body',()=>checkAssembly(true),'Move3D','secondary'),
+      button('Check on current body',()=>checkAssembly(false),'ScanFace','secondary'),details)
+  }
   function reviewPanel(){
-    const result=s.fit,d=result.diagnostics,q=s.distances
+    const result=s.fit,d=result.diagnostics,assembled=s.showAssembly&&s.assembly
+    const q=assembled?assembled.distances:s.distances
+    const heldOut=s.pending?[]:reviewContours(s.viewports,customFaceCurves,assembled?assembled.positionsCm:result.reconstructedPositionsCm)
     const report=button('Download fit report',()=>{
       const {mm,...errors}=q||{}
       const data={file:s.file.fileName||s.file.name,alignment:s.align,
         keypoints:pinList(s),...viewOptions(s),inputPoints:s.file.originalPoints,workingPoints:s.file.positions.length/3,
-        ...(onlyHead()?{}:{bodyDelta:s.delta}),
-        diagnostics:d,distances:q?{...errors,worstMm:mm[errors.worst],...(onlyHead()?{}:{bodyDelta:1})}:null}
+        ...(facePass()?{}:{bodyDelta:s.delta}),
+        ...(fidelity?{faceOnly:!!facePass(),lockScale:s.lockScale,fitRotation:s.fitRotation,fittedScale:result.scale,neckInfluence:s.neckInfluence,headScale:s.headScale,partialHead:s.partialHead,assembly:s.assembly?.report}:{}),
+        ...(heldOut.length?{reviewContours:{assembled:!!assembled,measurements:heldOut,views:s.viewports}}:{}),
+        diagnostics:d,distances:q?{...errors,...(assembled?{assembled:true}:{}),worstMm:mm[errors.worst],...(facePass()?{}:{bodyDelta:1})}:null}
       download(JSON.stringify(data,null,2),slug(ctx.s.name)+'-custom-fit.json','application/json')
     },'Download','link')
     report.disabled=!!s.pending
     if(s.pending)report.title='Update the fit before downloading a report.'
     const row=(name,value)=>line(name,span('scan-measure',fmt(value,2)+' mm'))
-    const showErrors=()=>{changeMode('error');preview.focusGap(result.reconstructedPositionsCm,q.worst)}
+    const showErrors=()=>{changeMode('error');preview.focusGap(assembled?assembled.positionsCm:result.reconstructedPositionsCm,q.worst)}
     const showCoverage=()=>{changeMode('coverage');preview.focusGap(s.target.positionsCm,q.worstScanIndex)}
     const stats=div('scan-stats',row('Initial RMS',d.initial.rmsMm),row('Fitted RMS',d.fit.rmsMm),
       row('Final RMS',d.reconstructed.rmsMm),d.keypoints?row('Landmark RMS',d.reconstructed.pinRmsMm):null)
     const reverse=q?.reverseGaps
-    const pointSection=q?div('scan-stack',h('h3','','Independent distance check'),
+    const pointSection=q?div('scan-stack',h('h3','',assembled?'Assembled head distances':'Independent distance check'),
       div('scan-stats',row('95th percentile',q.p95),row('Maximum',q.mm[q.worst]),
         line('Over 5 mm',span('scan-measure',count(q.above5)+' / '+count(q.count)))),
       button('Frame largest fit → scan gap',showErrors,'Focus','link'),
-      info('Unsigned gaps from the reconstructed fit to the nearest scan triangle. Internal surfaces can be far away even when the outline fits.'),
+      info(assembled?'Neutral head on this body, aligned without rescaling.':'Unsigned gaps from the reconstructed fit to the nearest scan triangle. Internal surfaces can be far away even when the outline fits.'),
       reverse&&div('scan-stats',row('Scan → fit · 95th percentile',reverse.p95Mm),row('Sample maximum',reverse.maxMm),
         line('Over 5 mm',span('scan-measure',count(reverse.over5mm)+' / '+count(reverse.samples)))),
       reverse&&button('Frame largest scan → fit gap',showCoverage,'Focus','link'),
-      reverse&&info('Sampled scan vertices can reveal missed limbs. Dense regions weigh more. Both gap checks use 100% Body delta. Apply keeps your slider value.')):null
+      reverse&&info(onlyHead()?'Sampled scan vertices are measured against the displayed head. Missing regions and internal geometry can inflate the gaps.':'Sampled scan vertices can reveal missed limbs. Dense regions weigh more. Both gap checks use 100% Body delta. Apply keeps your slider value.')):null
     const field=range('Body delta',s.delta,v=>{
       s.delta=v
       if(s.mode==='coverage')changeMode('overlay')
       else if(!['overlay','result','neutral'].includes(s.mode))changeMode('result')
       else invalidate()
     })
-    return [line(onlyHead()?'Head fit':'Body fit',span('scan-meta',d.iterations+' iterations · '+fmt(d.elapsedMs/1000,2)+' s')),
-      stats,cameraReport(d),d.camera&&button('Edit camera points',()=>{s.space='2d';s.cameraIndex=Math.max(0,s.cameraIndex);step('Points')},'ScanFace','link'),d.faceSolved&&div('scan-stack',h('h3','','Face · '+d.face.regions+' regions'),
+    const neck=fidelity&&result.face&&range('Fit to neck',1-s.neckInfluence,v=>{
+      s.neckInfluence=1-v
+      if(s.assembly){
+        s.assembly=null;s.showAssembly=false;invalidate()
+        say('Neck fit changed. Check the assembled head again.')
+      }
+    })
+    if(neck)neck.querySelector('input').onchange=redraw
+    return [line(facePass()?'Head fit':'Body fit',span('scan-meta',d.iterations+' iterations · '+fmt(d.elapsedMs/1000,2)+' s')),
+      stats,cameraReport(d),
+      !!heldOut.length&&div('scan-stack',h('h3','',assembled?'Assembled contour check':'Fitted contour check'),
+        div('scan-stats',heldOut.map(r=>line(r.view+' · '+curveLabel(r.name),span('scan-measure',r.rmsPixels==null?'Out of view':fmt(r.rmsPixels,2)+' px')))),
+        info('RMS gaps in each locked view, measured both ways. These contours did not influence the fit.')),
+      (d.camera||heldOut.length)&&button('Edit camera points',()=>{s.space='2d';s.cameraIndex=Math.max(0,s.cameraIndex);step('Points')},'ScanFace','link'),d.faceSolved&&div('scan-stack',h('h3','','Face · '+d.face.regions+' regions'),
         div('scan-stats',row('Initial RMS',d.face.initialMm),row('Fitted RMS',d.face.fitMm))),
-      onlyHead()?info('Applies the face to the current body. Pose and wardrobe stay in place.'):field,!onlyHead()&&info('Delta blends fitted and refined positions. '+(d.faceSolved?'Applies body and face.':'Keeps your existing face. Only the body is applied.')+' Pose and wardrobe stay in place.'),pointSection,
+      neck&&div('scan-stack',neck,
+        info('At 100% the lower neck follows the body. Adjust later with Face influence on neck.'),
+        onlyHead()&&!s.pending&&assemblyPanel()),
+      facePass()?info('Applies the face to the current body. Pose and wardrobe stay in place.'):field,!facePass()&&info('Delta blends fitted and refined positions. '+(d.faceSolved?'Applies body and face.':'Keeps your existing face. Only the body is applied.')+' Pose and wardrobe stay in place.'),pointSection,
       fold('Solver passes',d.passes.map(p=>line(p.stage,span('scan-meta',p.iterations+' steps')))),viewFields(s,invalidate),report]
   }
   function redraw(){
@@ -418,7 +485,7 @@ export async function customDialog(ctx,modal,first,example=false){
     await task(onlyRefine?'Refining vertices…':'Starting fit…',async signal=>{
       const t=s.target,initial=s.fit
       const fitFace=!!hasHead()&&(onlyHead()||(s.auto?s.fitFace:s.manualPass!=='body'))
-      const faceOnly=!s.auto&&hasHead()&&s.manualPass==='face'
+      const faceOnly=!onlyHead()&&!s.auto&&hasHead()&&s.manualPass==='face'
       const options={variant:t.variant,head:t.head,fitFace,faceSettings:s.auto?undefined:s.faceSettings,autoSolve:s.auto,align:s.alignFirst,fitPose:s.fitPose,estimateJoints:s.estimateJoints,
         keypoints:pinList(s),...viewOptions(s),jointRotations:s.fitPose&&s.useRotations?t.jointRotations:null,
         lockScale:s.lockScale,lockTranslation:s.lockTranslation,fitRotation:s.fitRotation,
@@ -430,7 +497,7 @@ export async function customDialog(ctx,modal,first,example=false){
           if(e.positionsCm)preview.live(e.positionsCm)
         }}
       if(onlyHead()){
-        options.aligned=s.align.aligned
+        options.aligned=s.align.aligned;options.partialHead=s.partialHead
         options.fitFace=true
         options.settings={iterations:0,applyNeckSeamSmoothing:false}
         options.align=true;options.estimateJoints=false;options.jointRotations=null
@@ -438,11 +505,18 @@ export async function customDialog(ctx,modal,first,example=false){
         options.initial=fitFace?initial:{gui:initial.gui,scale:initial.scale}
         options.align=false
       }
-      if(faceOnly)options.settings={...s.settings,iterations:0}
+      if(faceOnly){
+        options.settings={...s.settings,iterations:0}
+        if(fidelity){
+          options.estimateJoints=false;options.jointRotations=null
+          options.align=!initial
+        }
+      }
       s.mode='overlay';update()
       const result=onlyRefine?await refineCustom(b,t.positionsCm,t.triangles,initial,options):await fitCustom(b,t.positionsCm,t.triangles,options)
       signal.throwIfAborted()
       if(!result.reconstructedPositionsCm.every(Number.isFinite)||!result.positions.every(Number.isFinite))throw Error('Invalid fit. Check the input coordinates and pose.')
+      if(facePass()&&!result.face)throw Error('Enable at least one face iteration before applying a head fit.')
       clearFit();s.fit=result;s.points=false;s.step='Review';s.mode='result'
       say('Fit complete. Measuring closest surface distances…')
       measure()
@@ -451,12 +525,13 @@ export async function customDialog(ctx,modal,first,example=false){
   async function commit(){
     if(s.busy||!s.fit||s.pending)return
     await task('Saving a reversible fitted identity…',async()=>{
-      if(onlyHead()){
+      const guard=()=>{if(closed)throw new DOMException('Fit cancelled.','AbortError')}
+      if(facePass()){
         if(!s.fit.face)throw Error('The face pass did not produce an identity.')
-        await commitConform(ctx,{head:{customFace:s.fit.face}},{isolate:true},say)
+        await commitConform(ctx,{head:{customFace:s.fit.face}},{isolate:true,neckInfluence:s.neckInfluence,headScale:onlyHead()?s.headScale:1},say,guard)
         close();return
       }
-      await commitCustomBody(ctx,s.fit,s.delta,say)
+      await commitCustomBody(ctx,s.fit,s.delta,say,guard,s.neckInfluence)
       close()
     },false)
   }

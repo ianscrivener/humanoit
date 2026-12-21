@@ -50,6 +50,7 @@ test('all six jobs send the fixed fitting template second, ahead of profiles and
     if(profile.length)assert.match(prompt,/from behind[\s\S]*profile in image 3/)
   }
   assert.match(plan('body-front').prompt,/fitting outfit in image 2/)
+  assert.match(plan('body-front').prompt,/chest shape and depth exclusively from image 1/)
   assert.match(plan('dressed-front').prompt,/complete original outfit/)
   assert.match(plan('face').prompt,/bald look in image 2/)
   assert.match(plan('hair').prompt,/original hairstyle from image 1/)

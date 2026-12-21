@@ -12,7 +12,7 @@ import {project} from '../../src/app/models.js'
 import {bundle,getAsset,listHairstyles,readProject} from '../../src/app/storage.js'
 
 // Stub only the browser APIs. Run the real controller, importer and storage.
-const globals=['IDBKeyRange','indexedDB','document','window','IntersectionObserver']
+const globals=['IDBKeyRange','indexedDB','document','window','Option','IntersectionObserver']
 const original=globals.map(name=>Object.getOwnPropertyDescriptor(globalThis,name))
 test.after(()=>globals.forEach((name,i)=>{
   if(original[i])Object.defineProperty(globalThis,name,original[i])
@@ -47,6 +47,7 @@ class Element {
   get isConnected(){return this.tag==='root'||!!this.parent?.isConnected}
   get textContent(){return this.children.map(c=>c instanceof Element?c.textContent:c).join('')}
   set textContent(str){this.replaceChildren(str)}
+  add(option){this.appendChild(option)}
   append(...children){for(const node of children)this.appendChild(node)}
   appendChild(node){if(node instanceof Element)node.parent=this;this.children.push(node)}
   prepend(...children){for(const node of children.reverse()){node.parent=this;this.children.unshift(node)}}
@@ -61,6 +62,9 @@ class Element {
   querySelector(sel){return this.querySelectorAll(sel)[0]||null}
   click(){if(!this.disabled)return this.onclick?.()}
   async decode(){}
+}
+globalThis.Option=class extends Element {
+  constructor(label,value){super('option');this.value=value;this.textContent=label}
 }
 globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)}
 globalThis.window=new EventTarget()
@@ -110,6 +114,19 @@ async function mount(t,list,read,initial={},rows=[]){
   const tile=(i=0)=>workspace.querySelectorAll('.hair-tile')[i]
   return {panel,workspace,card,tile,ctx,calls,replaced,abort,observer:Observer.last,lists:()=>listMock.mock.callCount()}
 }
+
+test('a fresh procedural cut comes from the picker and preserves unrelated attachments',async t=>{
+  const {panel,ctx,replaced}=await mount(t,async()=>[])
+  const picker=panel.querySelector('select')
+  assert.ok(picker.children.some(option=>option.value==='lob'&&option.textContent==='Layered lob'))
+  picker.value='bob'
+  picker.onchange()
+  await panel.querySelectorAll('button').find(btn=>btn.textContent==='Apply cut').click()
+  assert.equal(replaced.length,1)
+  assert.equal(ctx.s.look.groom.cut,'bob')
+  assert.equal(ctx.s.look.hair,'studio')
+  assert.deepEqual(ctx.s.attachments,{other:'retained'})
+})
 
 test('retired styles are hidden without touching user library entries or other hairstyles',async t=>{
   const rows=['Hair_M_BobStraight','Hair_S_Casual','waves'].map(cut=>({

@@ -7,6 +7,7 @@ import {allPresets,semantics} from './catalog.js'
 import {applyTransforms,hasRegions} from './regions.js'
 import {applyStrokes} from './strokes.js'
 import {createSculpt} from './sculpt.js'
+import {donorRecipe,maxDonorLayers} from './face-donor.js'
 
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const RAD=Math.PI/180
@@ -79,8 +80,7 @@ function fittedPatches(db,template,fit){
   return entry
 }
 
-function storeResidual(db,patches,d){
-  const predicted=shapeDelta(db,patches,{})
+function storeResidual(db,patches,d,predicted=shapeDelta(db,patches,{})){
   const r=new Matrix4()
   for(const p of db.patches){
     const patch=patches[p.index],offsets=patch.offsets=new Float32Array(3*p.ids.length)
@@ -106,7 +106,7 @@ export function registerPreset(db,id,state,delta,markers){
   db.identities.set(id,{id,patches,markers})
 }
 
-export function createIdentity(db,listing){
+export function createIdentity(db,listing,finishDonor=shape=>({shape}),storeLids){
   relations(db)
   const sculpt=createSculpt(db)
   const cachedPresets=new Map()
@@ -165,7 +165,62 @@ export function createIdentity(db,listing){
     sculpt(state,markers,targets,settings)
     return state
   }
-  function source(choice){
+  // Evaluate personal presets against their own controls, without calling
+  // the main fit recursively or displacing the visible head's preview cache.
+  const donors=new Map()
+  function savedDonor(recipe){
+    if(!Array.isArray(recipe)||!recipe.length||recipe.length>maxDonorLayers)throw Error('Invalid face donor.')
+    const key=JSON.stringify([!!db.regions,recipe])
+    if(donors.has(key))return donors.get(key)
+    const prior=[]
+    for(const h of recipe){
+      if(!Object.hasOwn(allPresets,h.preset)&&!nativeIdentity(db,h.preset))throw Error('Missing donor identity.')
+      checkFaceSteps(h)
+      const state=solve(h)
+      for(const step of h.appliedBlends||[])applyStep(state,step,prior)
+      applyStep(state,h,prior)
+      const base=shapeDelta(db,state,h)
+      const goal=finishDonor(base,h,state)
+      let delta=goal.shape,receiver
+      if(h.receiver){
+        // Undo the receiver's existing anatomical and precision offsets in
+        // the source's frame. These same controls run after the patch solve.
+        // Most are additive. Tissue directions follow the local surface, so
+        // correct their small remaining error on the resulting geometry.
+        delta=base.slice()
+        for(let pass=0;pass<3;pass++){
+          receiver=finishDonor(delta,h.receiver)
+          let peak=0
+          for(let j=0;j<delta.length;j++){
+            const residual=goal.shape[j]-receiver.shape[j]
+            delta[j]+=residual
+            peak=Math.max(peak,Math.abs(residual))
+          }
+          if(peak<1e-6)break
+        }
+      }
+      // Capture precision, smoothing and anatomical edits relative to the
+      // same projection used for the recipient, in the donor's local axes.
+      const patches=state.map(p=>({...p,unit:1,details:[]}))
+      const predicted=db.regions?db.regions.geometry(patches):projectRegions(db,patches,1)
+      storeResidual(db,patches,delta,predicted)
+      storeLids?.(patches,goal,receiver)
+      for(const p of db.patches)state[p.index].details=[{patch:patches[p.index],amount:1}]
+      prior.push(state)
+    }
+    if(donors.size>=6)donors.delete(donors.keys().next().value)
+    donors.set(key,prior.at(-1))
+    return prior.at(-1)
+  }
+  function source(choice,prior,h){
+    if(choice.recipe){
+      if(prior)throw Error('Invalid nested face donor.')
+      return savedDonor(donorRecipe(choice,h))
+    }
+    if(choice.sourceIndex!=null){
+      if(!Number.isInteger(choice.sourceIndex)||!prior?.[choice.sourceIndex])throw Error('Invalid face donor reference.')
+      return prior[choice.sourceIndex]
+    }
     if(choice.settings)return solve(choice.settings)
     const native=nativeIdentity(db,choice.preset)
     const id=native?.id||choice.preset
@@ -173,7 +228,7 @@ export function createIdentity(db,listing){
     if(!cachedPresets.has(id))cachedPresets.set(id,solve({preset:id}))
     return cachedPresets.get(id)
   }
-  function applyStep(state,settings){
+  function applyStep(state,settings,prior,h=settings){
     if(settings.resetNeck){
       if(!db.regions)throw Error('Load the Creator solver before aligning the neck.')
       return db.regions.blend(state,'neck',[{src:source({preset:'neutral'}),weight:1}],'both',true,true)
@@ -183,31 +238,39 @@ export function createIdentity(db,listing){
     const seen=new Set()
     for(const [id,op] of entries){
       if(!op||seen.has(id))continue
-      const sources=[]
+      const mode=op.mode||settings.blendModes?.[id]||settings.blendMode||'both'
+      const sources=[],volume=[]
       for(const item of (Array.isArray(op)?op:[op]).slice(0,3)){
         if(!item)continue
-        const src=source(item),weight=clamp(Number(item.weight)||0,0,1)
+        const weight=clamp(Number(item.weight)||0,0,1)
+        const size=mode==='separate'?clamp(Number(item.volumeWeight??weight)||0,0,1):0
+        if(!weight&&!size)continue
+        const src=source(item,prior,h)
         if(src&&weight)sources.push({src,weight})
+        if(src&&size)volume.push({src,weight:size})
       }
-      if(!sources.length)continue
-      const mode=op.mode||settings.blendModes?.[id]||settings.blendMode||'both'
-      if(db.regions&&settings.creatorBlend&&(id==='global'||db.byName[id])){
-        const total=sources.reduce((s,p)=>s+p.weight,0)
-        if(total>1)for(const src of sources)src.weight/=total
-        const mirror=settings.blendSides?.[id]??settings.symmetry!==false
-        db.regions.blend(state,id,sources,mode,mirror)
-        if(mirror&&id!=='global')seen.add(db.byName[id].mirror)
-        continue
-      }
-      if(id==='global'){
-        for(const p of db.patches)if(p.id!=='neck')blendPatch(p,state,sources,mode,false)
-      }else{
-        const p=db.byName[id]
-        if(!p)continue
-        blendPatch(p,state,sources,mode,true)
-        if(settings.symmetry!==false&&id!==p.mirror){
-          blendPatch(db.byName[p.mirror],state,sources,mode,true)
-          seen.add(p.mirror)
+      if(!sources.length&&!volume.length)continue
+      if(sources.length)blendPart(sources,mode==='separate'?'placement':mode)
+      if(volume.length)blendPart(volume,'volume')
+      function blendPart(sources,mode){
+        if(db.regions&&settings.creatorBlend&&(id==='global'||db.byName[id])){
+          const total=sources.reduce((s,p)=>s+p.weight,0)
+          if(total>1)for(const src of sources)src.weight/=total
+          const mirror=settings.blendSides?.[id]??settings.symmetry!==false
+          db.regions.blend(state,id,sources,mode,mirror)
+          if(mirror&&id!=='global')seen.add(db.byName[id].mirror)
+          return
+        }
+        if(id==='global'){
+          for(const p of db.patches)if(p.id!=='neck')blendPatch(p,state,sources,mode,false)
+        }else{
+          const p=db.byName[id]
+          if(!p)return
+          blendPatch(p,state,sources,mode,true)
+          if(settings.symmetry!==false&&id!==p.mirror){
+            blendPatch(db.byName[p.mirror],state,sources,mode,true)
+            seen.add(p.mirror)
+          }
         }
       }
     }
@@ -224,7 +287,7 @@ export function createIdentity(db,listing){
     const key=JSON.stringify([!!db.regions,fixed])
     if(savedKey!==key){
       let state=solve(settings)
-      for(const step of steps)state=applyStep(state,step)
+      for(const step of steps)state=applyStep(state,step,undefined,settings)
       savedBase=state;savedKey=key
     }
     const state=savedBase.map(p=>({...p,weights:p.weights.slice(),translation:p.translation.slice(),

@@ -1,7 +1,9 @@
+import {faceSample,performanceSettings} from '../head/performance.js'
 import {facialTransfer} from './transfer.js'
 import {AnimationClip,Quaternion,Vector3,QuaternionKeyframeTrack,VectorKeyframeTrack,NumberKeyframeTrack} from 'three'
 import {animateIdentity} from '../motion/frame.js'
 import {poses} from './morphs.js'
+import {gridWeights} from './pose-grid.js'
 
 // Convert the preview's global body matrices back to the local bone channels
 // expected by glTF. Helpers and animated scales are part of the pose.
@@ -26,7 +28,7 @@ export function setBodyPose(assembly,b,m){
     bone.scale.setScalar((m.scales?.[i]||1)/sp)
   }
 }
-function trackTable(rig,n){
+export function trackTable(rig,n){
   const rows=[]
   for(const [id,bone] of rig.bones.entries()){
     for(const key of ['position','quaternion','scale']){
@@ -73,13 +75,16 @@ export async function animation(rig,b,m,state,source,progress){
   const times=Float32Array.from({length:frames},(_,i)=>Math.min(i/fps,Math.max(1/fps,end-start)))
   const table=trackTable(rig,frames)
   const sample=clip.sampler({rig:b})
-  const transfer=facialTransfer(rig,b,m,state.head)
+  const transfer=facialTransfer(rig,b,m,performanceSettings(state))
   const body=clip.body&&animateIdentity(b,m,state,clip,{faceTrack:false,captureLocal:true})
   try{
     for(let f=0;f<frames;f++){
       const t=start+times[f]
       if(body)setBodyPose(rig,b,body.pose(t,!f))
-      rig.expression(sample(t).raw,transfer)
+      const raw=faceSample(sample(t)?.raw,m.head.raw)
+      rig.expression(raw??m.head.raw,transfer)
+      rig.skinSampler?.(raw??m.head.raw,times[f],clip.id)
+      rig.fiberFit?.sample(f,frames,times[f])
       table.record(f)
       if(progress&&f%15===0)await progress(f,frames)
     }
@@ -88,13 +93,36 @@ export async function animation(rig,b,m,state,source,progress){
 }
 // A separate, deterministic test reel. These weights use the fitted shapes
 // on the neutral face. They are never layered onto the same joint motion.
-export function shapeReel(group){
-  const times=Float32Array.from({length:poses.length*2+1},(_,i)=>i*.35)
-  const data=new Float32Array(times.length*poses.length)
-  for(let i=0;i<poses.length;i++)data[(2*i+1)*poses.length+i]=1
+export function shapeReel(group,grid){
+  const names=poses.map(p=>p.name)
+  if(grid)for(const {name} of grid.targets)if(!names.includes(name))names.push(name)
+  const times=[0],values=names.map(()=>0)
+  function sweep(i,steps,weights){
+    for(let k=1;k<=2*steps;k++){
+      const row=weights(1-Math.abs(k/steps-1))
+      times.push((2*i+k/steps)*.35)
+      for(const name of names)values.push(row[name]??0)
+    }
+  }
+  for(const [i,{name}] of poses.entries()){
+    const axis=grid?.inputs.indexOf(name)??-1
+    if(axis<0)sweep(i,1,x=>({[name]:x}))
+    else sweep(i,2,x=>gridWeights(grid,axis===0?x:0,axis===1?x:0))
+  }
+  // An equal-strength sweep crosses a curved path in a bilinear patch.
+  // Supply intermediate keys for players that interpolate weights linearly.
+  if(grid?.inputs.length===2)sweep(poses.length,8,x=>gridWeights(grid,x,x))
+  const clock=Float32Array.from(times),data=Float32Array.from(values)
   const tracks=[]
   group.traverse(o=>{
-    if(o.morphTargetInfluences?.length===poses.length)tracks.push(new NumberKeyframeTrack(o.uuid+'.morphTargetInfluences',times,data))
+    const width=o.morphTargetInfluences?.length
+    if(width===names.length)tracks.push(new NumberKeyframeTrack(o.uuid+'.morphTargetInfluences',clock,data))
+    else if(o.userData.faceHair?.corrections?.start===names.length){
+      const padded=new Float32Array(clock.length*width)
+      for(let i=0;i<clock.length;i++)
+        padded.set(data.subarray(i*names.length,(i+1)*names.length),i*width)
+      tracks.push(new NumberKeyframeTrack(o.uuid+'.morphTargetInfluences',clock,padded))
+    }
   })
-  return new AnimationClip('Expression review',times.at(-1),tracks)
+  return new AnimationClip('Expression review',clock.at(-1),tracks)
 }

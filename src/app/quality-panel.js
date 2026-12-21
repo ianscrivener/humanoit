@@ -1,6 +1,7 @@
 import {attr,button,div,h,info,row,section,select,slider,span,toggle} from './ui.js'
 import {changeProfile,currentQuality,qualitySet,verifiedQuality,isBuiltIn,profileNames,postLimits,opticalLimits} from '../studio/quality.js'
 import {pref,setPref} from './preferences.js'
+import {faceQualityPanel} from './face-quality-panel.js'
 import './quality-panel.css'
 
 const options=[
@@ -35,9 +36,10 @@ export function qualityPanel(ctx){
   const opts=[['studio','Studio'],...q.profiles.map((v,i)=>[i,v.name])]
   const selector=select('Rendering quality',opts,p?index:'studio',v=>action('select',v))
   box.append(row('Rendering quality',selector))
+  const delivery=ctx.s.engine==='epic'&&ctx.s.look.faceFidelity===true?faceQualityPanel(ctx,q):null
   if(!p){
     box.append(info('The Studio view uses the original browser lighting. Choose a Creator profile for screen resolution and lens effects.'))
-    return box
+    return delivery?div('quality-group',box,delivery):box
   }
   const builtin=isBuiltIn(index)
   const name=attr(h('input','quality-name'),{type:'text','aria-label':'Profile name',maxlength:120,spellcheck:'false'})
@@ -78,7 +80,7 @@ export function qualityPanel(ctx){
   const noTone=()=>!p.flags.bTonemapper
   const source=[['Lumen GI','bLumenGlobalIllumination'],['Lumen reflections','bLumenReflections']].map(([label,key])=>
     row(label,span('quality-source',p.flags[key]?'Requested':'Off')))
-  return div('quality-group',box,
+  return div('quality-group',box,delivery,
     section(ctx,'Viewport',[
       ...options.map(([flag,label])=>check(flag,label)),
       info('Temporal samples accumulate when the view settles. Bounce lighting uses visible surfaces.')

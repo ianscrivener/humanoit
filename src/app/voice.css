@@ -16,3 +16,19 @@
 .voice-take .motion-item[aria-pressed=true]{color:var(--strong);background:var(--soft);border-color:var(--accent)}
 .voice-take .motion-item .motion-seconds{margin-left:auto}
 .voice-take .ic{width:14px;flex-shrink:0}
+.face-capture{border-bottom:1px solid var(--line)}
+.face-capture .pad .pad{padding:0}
+.face-capture .line .select{min-width:0;flex:1}
+.face-capture .line select{width:100%;min-width:0}
+.face-capture .sequence-focus .secondary{padding:0 5px;gap:5px}
+.motion-panel.capturing>:not(.face-capture),.capturing .face-capture>:not(.capture-status){display:none}
+.capture-status video{width:100%;max-height:230px;object-fit:contain;background:var(--fill);border-radius:6px}
+.capture-status video.mirrored{transform:scaleX(-1)}
+.capture-status .motion-sub{font-variant-numeric:tabular-nums}
+.depth-setup canvas{display:block;width:100%;align-self:center;cursor:crosshair;border-radius:5px}
+.depth-setup .motion-time{width:100%;margin:0}
+.depth-picks{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.depth-picks button{min-width:0;padding:4px;font-size:12px}
+.depth-picks button:last-child:nth-child(odd){grid-column:1 / -1}
+.depth-picks button[aria-pressed=true]{background:var(--soft);border-color:var(--accent)}
+.depth-setup .hint:empty{display:none}

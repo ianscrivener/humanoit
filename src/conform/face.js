@@ -27,13 +27,14 @@ export async function conformFace(b,settings,input,options={}){
   const base=input.head?b.head.neutral():current
   const {parts,transforms}=await alignParts(input,base,options)
   const snapshot={}
-  let templateFit,diagnostics={}
+  let templateFit,predictedTeeth,diagnostics={}
   if(input.head){
     const {delta,patches}=await solve(parts)
     templateFit=patches
     for(const id of ['joints',...names]){
       const predicted=base[id].map((x,i)=>x+delta[id][i])
       snapshot[id]=parts[id]??predicted
+      if(id==='teeth'&&parts.teeth)predictedTeeth=predicted
       if(parts[id]){
         let sum=0,max=0
         for(let i=0;i<predicted.length;i+=3){
@@ -50,7 +51,7 @@ export async function conformFace(b,settings,input,options={}){
     for(const id of ['joints',...names,'eyelashes'])snapshot[id]=parts[id]??current[id]
     templateFit=settings.templateFit
   }
-  return {snapshot,templateFit,transforms,diagnostics}
+  return {snapshot,templateFit,transforms,diagnostics,predictedTeeth}
 }
 export async function bakeFace(b,fit,name){
   if(import.meta.env?.HUMANOIT_PROFILE_ONLY){

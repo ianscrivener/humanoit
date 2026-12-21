@@ -1,8 +1,11 @@
+import {performanceSettings} from '../head/performance.js'
 import {writeDNA} from '../epic/package-writer.js'
 import {loadRoutine} from '../motion/routines.js'
 import {getAsset,saveAsset,normalizeProject} from '../app/storage.js'
 import {checkRig,neutralState,detachRig,modes,rigSignature} from './schema.js'
-import {fittedShapes,decodeShapes,transientShapes} from './morphs.js'
+import {fittedShapes,loadRigShapes,transientShapes,mappedPoses} from './morphs.js'
+import {buildPoseGrid} from './pose-review.js'
+import {sampleMixShapes} from './pose-mix-fit.js'
 import {loadClip} from '../motion/clip.js'
 import {glb,posedRig} from '../studio/rig-export.js'
 import {joinRig} from './combined.js'
@@ -26,7 +29,7 @@ export async function buildRig(ctx,mode){
   const neutral=neutralState(s),b=ctx.runtime.root
   try{
     const m=ctx.fitIdentity(false,neutral)
-    const rig=joinRig(posedRig(b,m),b,m,neutral.head)
+    const rig=joinRig(posedRig(b,m),b,m,performanceSettings(neutral))
     rig.skeleton.dispose()
     const version=import.meta.env?.HUMANOIT_PROFILE_ONLY?2:1
     if(version===1){
@@ -36,8 +39,9 @@ export async function buildRig(ctx,mode){
       await attach(s,'rigFace',await writeDNA(b,'face',m,neutral),'face.dna')
     }
     if(mode==='shapes'){
-      const bytes=await fittedShapes(b.head,neutral.head,(i,n)=>step('Fitting expressions · '+i+' / '+n))
+      const bytes=await fittedShapes(b.head,performanceSettings(neutral),(i,n)=>step('Fitting expressions · '+i+' / '+n))
       await attach(s,'rigShapes',bytes,'expressions.ark.gz')
+      s.attachments.rigShapes.faceFidelity=s.look.faceFidelity===true
     }
     await step('Saving rig data…')
     s.rig={version,mode,signature:await rigSignature({...s,rig:{version,mode}}),
@@ -53,52 +57,80 @@ export async function removeRig(ctx){
   await ctx.replace(doc,{fit:false,keep:true,id:ctx.saveId})
   ctx.notify('Rig removed. Shape editing is available again.')
 }
+function exportedMix(s){
+  const options=s.rig?.options
+  return s.look?.faceFidelity===true&&options?.mixExport&&Object.values(options.poseMix??{}).some(Boolean)
+    ?options.poseMix:null
+}
 // Fit the face directly for a game export without creating DNA files,
 // locking the editor or replacing the user's existing animation rig.
 export async function exportGame(ctx,name,onGarments,options){
   if(ctx.s.engine!=='epic')throw Error('Choose an editable character for game export.')
-  const state=neutralState(ctx.snapshot()),step=progress(ctx)
+  const project=ctx.snapshot(),state=neutralState(project),step=progress(ctx)
+  const mix=exportedMix(project)
   try{
     await step('Preparing the game skeleton…')
     const m=ctx.fitIdentity(false,state)
-    const shapes=await transientShapes(ctx.runtime.root.head,state.head,
+    const shapes=await transientShapes(ctx.runtime.root.head,performanceSettings(state),
       (i,n)=>step('Fitting expressions · '+i+' / '+n))
+    let sampled
+    if(mix){
+      const head=ctx.runtime.root.head
+      sampled=sampleMixShapes(head,performanceSettings(state),mappedPoses(head),mix,shapes)
+    }
     ctx.stage.update(m,{...state.look,shade:'studio'},false)
     return await withBakedHair(ctx,()=>glb(ctx.stage,name,ctx.resolution||2048,
-      {state,shapes,game:options||true,lod:options?.lod,progress:step},{onGarments}))
+      {state,shapes:sampled?.shapes??shapes,gameMix:sampled?.model,game:options||true,lod:options?.lod,progress:step},{onGarments}))
   }finally{ctx.draw();ctx.repaint()}
 }
-export async function exportAnimation(ctx,name,onGarments){
+export async function exportAnimation(ctx,name,onGarments,onNeutral){
   const s=ctx.snapshot()
   if(!s.rig)throw Error('Build a rig in Pose → Rigging first.')
   await checkRig(s,getAsset)
   const state=neutralState(s),step=progress(ctx)
   await step('Reading the fitted rig…')
-  const shapes=s.attachments.rigShapes?decodeShapes(await getAsset(s.attachments.rigShapes.id)):null
+  const saved=await loadRigShapes(ctx.runtime.root.head,s,getAsset,
+    (i,n)=>step('Refitting expressions for the current look · '+i+' / '+n))
+  const poseMix=exportedMix(s)
+  const selection=s.look.faceFidelity===true&&s.rig.options?.poseSamples
+  let samples
+  if(saved&&selection){
+    await step('Sampling selected expressions…')
+    const head=ctx.runtime.root.head,available=mappedPoses(head)
+    const entries=selection.map(name=>available.find(entry=>entry.name===name))
+    samples=buildPoseGrid(head,performanceSettings(state),entries,saved)
+  }
   const source=s.rig.options?.clip
   const motion=source?.id?{clip:await loadClip(source.id),start:source.start,end:source.end}:null
   try{
     const m=ctx.fitIdentity(false,state)
     ctx.stage.update(m,{...s.look,shade:'studio'},false)
+    await onNeutral?.()
     return await withBakedHair(ctx,()=>glb(ctx.stage,name,ctx.resolution||2048,
-      {state,shapes,motion,multi:s.rig.options?.multi,reel:s.rig.options?.reel,progress:step},{onGarments}))
+      {state,shapes:samples?.shapes??saved,poseGrid:samples?.grid,poseMix,motion,multi:s.rig.options?.multi,reel:s.rig.options?.reel,progress:step},{onGarments}))
   }finally{ctx.draw();ctx.repaint()}
 }
 
 // Voice bakes target the fitted neutral head. A temporary export rig keeps
 // the user's authored pose, rig settings and existing attachments intact.
 export async function exportVoice(ctx,name,clip){
-  const state=neutralState(ctx.snapshot()),step=progress(ctx)
   const fps=clip.length<=109?50:30
   const speechBody=await loadRoutine('quiet'),voice=clip
   clip={...voice,body:true,planted:true,sampler(options){
     const face=voice.sampler(),stand=speechBody.sampler(options)
     return t=>({...stand(t),raw:face(t).raw})
   }}
+  return exportPerformance(ctx,name,clip,fps)
+}
+
+// A face-only take uses the same fitted joints without adding a breathing
+// routine. Keep the clip's own clock and always restore the authored pose.
+export async function exportPerformance(ctx,name,clip,fps=clip.fps){
+  const state=neutralState(ctx.snapshot()),step=progress(ctx)
   try{
     const m=ctx.fitIdentity(false,state)
     ctx.stage.update(m,{...state.look,shade:'studio'},false)
     return await withBakedHair(ctx,()=>glb(ctx.stage,name,ctx.resolution||2048,
-      {state,motion:{clip,fps},multi:true,progress:step}))
+      {state,motion:{clip,fps},performance:true,multi:true,progress:step}))
   }finally{ctx.draw();ctx.repaint()}
 }

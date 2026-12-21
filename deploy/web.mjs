@@ -7,6 +7,7 @@ import {pipeline} from 'node:stream/promises'
 import {extname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {coffeeRoutes} from './coffee.mjs'
+import {releaseDirectory,retainAssets} from './release-assets.mjs'
 import {usageRoutes} from './usage.mjs'
 
 const root=fileURLToPath(new URL('../output/web/',import.meta.url))
@@ -14,7 +15,7 @@ const types={'.js':'text/javascript','.zip':'application/zip','.html':'text/html
   '.json':'application/json','.txt':'text/plain; charset=utf-8','.png':'image/png','.webp':'image/webp',
   '.jpg':'image/jpeg','.woff':'font/woff','.woff2':'font/woff2','.svg':'image/svg+xml'}
 
-export function webServer(download,coffeeOptions,usageOptions){
+export function webServer(download,coffeeOptions,usageOptions,previous){
   const coffee=coffeeRoutes(coffeeOptions)
   let usage
   try{usage=usageRoutes(usageOptions)}
@@ -58,8 +59,9 @@ export function webServer(download,coffeeOptions,usageOptions){
           return res.writeHead(307,{Location:location,'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}).end()
         }catch{return res.writeHead(503,{'Cache-Control':'no-store'}).end()}
       }
-      const file=resolve(root,key)
-      if(!file.startsWith(root)||key.split('/').some(p=>p.startsWith('.'))||await realpath(file)!==file)
+      const retained=previous?.get(key)
+      const file=retained??resolve(root,key)
+      if((!retained&&!file.startsWith(root))||key.split('/').some(p=>p.startsWith('.'))||await realpath(file)!==file)
         return res.writeHead(404).end()
       const meta=await stat(file)
       if(!meta.isFile())return res.writeHead(404).end()
@@ -107,12 +109,16 @@ function hostedUsage(){
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  const directory=releaseDirectory()
   const usage=hostedUsage()
+  const previous=await retainAssets(root,directory).catch(error=>{
+    console.warn('Editor asset retention unavailable',error.code)
+  })
   const host=process.env.HUMANOIT_WEB_HOST||'127.0.0.1'
   const port=Number(process.env.PORT||5850)
   const download=process.env.HUMANOIT_RAILWAY_DOWNLOADS==='1'
     ?(await import('./bucket.mjs')).hostedDownload(process.env,JSON.parse(await readFile(root+'companion/manifest.json','utf8')))
     :undefined
-  const server=webServer(download,undefined,usage)
+  const server=webServer(download,undefined,usage,previous)
   server.listen(port,host,()=>console.log('Humanoit static editor at http://'+host+':'+port+'/'))
 }

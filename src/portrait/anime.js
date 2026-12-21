@@ -216,13 +216,14 @@ export function createAnimeRig(){
   })
   const eyes=createAnimeEyes(surface.depth),mouth=createAnimeMouth(surface.depth)
   group.add(surface.group,eyes.group,mouth.group)
-  let key
-  function update(channels,color){
+  let key,style={}
+  function update(channels,color,appearance){
+    if(appearance)style=appearance
     if(color)skin.uniforms.skin.value.set(color)
-    const next=JSON.stringify(channels)
+    const next=JSON.stringify([channels,style])
     if(key===next)return
     skin.uniforms.jawOpen.value=T.MathUtils.clamp(channels.jawOpen??0,0,1)
-    surface.update(channels);eyes.update(channels);mouth.update(channels)
+    surface.update(channels);eyes.update(channels,style);mouth.update(channels)
     key=next
   }
   function dispose(){
@@ -262,7 +263,9 @@ export function animeAttachment(body){
     rig.group.scale.setScalar(height)
     rig.group.position.copy(offset).multiplyScalar(height).applyQuaternion(rig.group.quaternion).add(position)
     eyes=null
-    rig.update(animeChannels(body.head.rawControls,m.head.raw),look.skin)
+    const {browDensity,browColor,browLength,creatorLashes}=look
+    rig.update(animeChannels(body.head.rawControls,m.head.raw),look.skin,
+      {browDensity,browColor,browLength,creatorLashes,lashStyle:m.head.lashStyle})
     rig.shading(look)
     neck.prepare(m)
   }

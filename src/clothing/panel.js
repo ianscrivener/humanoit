@@ -375,7 +375,7 @@ export function clothingPanel(ctx,legacyPanel){
   if(item){
     const key=item.regions[item.region]?item.region:'whole'
     const sections=[]
-    if(item.pattern||key==='bodice'&&!templates[item.type].draped||
+    if(item.pattern||key==='whole'&&item.type==='projectGarment'||key==='bodice'&&!templates[item.type].draped||
       key==='body'&&templates[item.type].fitted||Object.keys(item.regions[key].fit).length)sections.push('Fit')
     sections.push('Material')
     if(supportsContact(item,key))sections.push('Contact')

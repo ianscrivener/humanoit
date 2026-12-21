@@ -1,3 +1,5 @@
+import {Box3} from 'three'
+import {underLayer} from '../clothing/definitions.js'
 import {packWardrobe} from '../clothing/wardrobe.js'
 import {hasClothing} from '../clothing/visibility.js'
 import {CommandError} from '../automation/errors.js'
@@ -23,6 +25,25 @@ function surface(s,look){
     look.sideArmPose,look.skirt,look.stockings,look.outer,look.bottom,look.head,look.top,look.shorts]
 }
 
+// A rigid attachment uses joint-local coordinates. A project garment uses
+// absolute millimetres in the fitting pose. Compare their actual worn meshes
+// in metres, never source coordinates, garment names or worker-supplied ROIs.
+function wornHeights(ctx,items){
+  const heights=new Map()
+  const root=ctx.stage?.figure?.group
+  if(!root?.isObject3D||ctx.loading||ctx.pending||ctx.motion?.active||ctx.motion?.dynamic||
+    ctx.footLift?.active||ctx.clothing?.pattern||ctx.stage.reference)return heights
+  for(const item of items){
+    if(item.pattern||item.drape||!['projectGarment','projectProp'].includes(item.type))continue
+    const group=root.children.find(g=>g.visible&&g.userData.ultrahumanGarment?.id===item.id)
+    if(group?.userData.ultrahumanGarment.type!==item.type)continue
+    group.updateWorldMatrix(true,false)
+    const bounds=new Box3().setFromObject(group,true)
+    if(!bounds.isEmpty()&&Number.isFinite(bounds.max.y-bounds.min.y))heights.set(item,bounds)
+  }
+  return heights
+}
+
 // During review every visible layer can obscure the subject. After approval
 // the apron may be added over the dress, whose fit still depends on layers
 // beneath it. The assembled outfit must then pass a fresh full-stack review.
@@ -31,11 +52,14 @@ export function apparelBindings(ctx,nodes){
   const refs=nodes.previews.outputs
   const legacyClothing=look.clothing!==false&&hasClothing({...s,look,wardrobe:undefined})
   let base
+  const {meshTop,meshShorts}=underLayer(look,items)
+  let heights
   const keys=new Map()
   function layerKey(item){
     if(!keys.has(item)){
       const {region,name,...layer}=item
-      keys.set(item,digest(packWardrobe({items:[layer]})))
+      const packed=packWardrobe({items:[layer]})
+      keys.set(item,digest(item.type==='sandTop'?[packed,'measured-chest-1']:packed))
     }
     return keys.get(item)
   }
@@ -50,20 +74,63 @@ export function apparelBindings(ctx,nodes){
       throw new CommandError('Show the declared layers. Match the Clothing brief to all visible layers.')
     const layerIds=layers.map(i=>i.id)
     base??=digest([surface(s,look),refs['dressed-front'],refs['dressed-side']])
+    // Snapshot the geometry and the wardrobe together, before yielding to
+    // a possible pose change or an asynchronous layer replacement.
+    if(!parent)heights??=wornHeights(ctx,items)
     const keys=await Promise.all(items.map(layerKey))
     const common=[await base,node.id,layerIds]
     const stamp=await digest([...common,keys])
     const first=items.indexOf(layers[0])
     const dependencyStamp=first>0?await digest([...common,keys.slice(first)]):stamp
-    return {stamp,dependencyStamp,layerIds,motion:layers.some(i=>!!i.pattern),legacyClothing:parent&&legacyClothing}
+    const result={stamp,dependencyStamp,layerIds,motion:layers.some(i=>!!i.pattern||i.type==='projectGarment'),legacyClothing:parent&&legacyClothing}
+    if(parent||!layers.every(layer=>heights.get(layer)))return result
+    // Only independent, widely separated project pieces can be omitted.
+    // Keep a generous 15 cm margin for movement. Unknown, sewn and baked
+    // supports retain their original stack dependency. A remote custom
+    // shirt can move in the stack without changing which base panels show.
+    const supports=keys.slice(first)
+    const relevant=supports.filter((_,i)=>{
+      const item=items[first+i],box=heights.get(item)
+      if(!box||layers.includes(item))return true
+      return layers.some(layer=>{
+        const other=heights.get(layer)
+        return box.max.y+.15>=other.min.y&&other.max.y+.15>=box.min.y
+      })
+    })
+    result.fitStamp='v2:'+await digest([...common,!!meshTop,!!meshShorts,relevant])
+    // Validate an earlier signature using exactly its original rules.
+    if(node.apparel?.fitStamp&&!node.apparel.fitStamp.startsWith('v2:')){
+      const previous=supports.filter((key,i)=>items[first+i].baseCoverage||relevant.includes(key))
+      result.previousFitStamp=await digest([...common,'worn-fit-1',previous])
+    }
+    return result
   }
 }
 
 function matches(node,live){
   if(!live)return false
-  if(isPiece(node.id)&&node.status==='approved'&&node.apparel.dependencyStamp)
-    return node.apparel.dependencyStamp===live.dependencyStamp
-  return node.apparel.stamp===live.stamp
+  const a=node.apparel
+  if(a.stamp===live.stamp)return true
+  if(!isPiece(node.id)||node.status!=='approved'||!a.dependencyStamp)return false
+  if(a.draft||!a.fitStamp||!live.fitStamp)return a.dependencyStamp===live.dependencyStamp
+  return a.fitStamp===live.fitStamp||a.fitStamp===live.previousFitStamp
+}
+
+// Upgrade legacy decisions only on an existing wizard write and only while
+// the original decision still verifies. Never re-sign stale work.
+export async function retainVerifiedFits(ctx,nodes){
+  let binding
+  for(const node of Object.values(nodes)){
+    const a=node.apparel
+    if(!isPiece(node.id)||node.status!=='approved'||!a?.dependencyStamp||a.fitStamp?.startsWith('v2:')||a.draft||
+      !ctx.s?.wardrobe?.items?.some(i=>a.layerIds?.includes(i.id)&&['projectGarment','projectProp'].includes(i.type)))continue
+    binding??=apparelBindings(ctx,nodes)
+    try{
+      const live=await binding(node)
+      if(live.fitStamp&&matches(node,live))
+        node.apparel={...a,fitStamp:live.fitStamp}
+    }catch(error){if(!(error instanceof CommandError))throw error}
+  }
 }
 
 export async function apparelHints(ctx,nodes){

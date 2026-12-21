@@ -1,4 +1,5 @@
 import {Quaternion,Euler} from 'three'
+import {hasBlend} from './operations.js'
 
 export function nativeIdentity(db,id){
   return db.identities.get(id)||db.identities.get('ue:'+id)
@@ -77,6 +78,6 @@ export function importedNeutral(db,shape){
   const clean=+((shape.scale)??1)===1&&+(shape.globalDelta??1)===1&&+(shape.detailScale??1)===1
     &&!Object.values(shape.values??{}).some(Number)
     &&!Object.keys(shape.transforms??{}).length&&!Object.keys(shape.edits??{}).length&&!Object.keys(shape.strokes??{}).length&&!Object.keys(shape.regionEdits??{}).length
-    &&!Object.keys(shape.blend??{}).length&&!shape.appliedBlends?.length
+    &&!hasBlend(shape)&&!shape.appliedBlends?.length
   return {...imported,clean}
 }

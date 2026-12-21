@@ -1,5 +1,6 @@
 import {normals} from '../math/mesh.js'
 import {browWarp} from './brows.js'
+import {fittedBrows} from './brow-fibers.js'
 // Bind brows orthographically to the forehead and hair radially to the
 // skull. The bindings refer back to the actual skin triangles, so they work
 // for expression edits and identity edits without freezing a second rig.
@@ -37,28 +38,36 @@ export function projector({anchor:a,triangles},radial,snap=false){
     for(let j=y0;j<=y1;j++)for(let k=x0;k<=x1;k++)grid[j*w+(k+w)%w].push(tri)
   }
   const q=[0,0,0]
-  return function bind(src){
+  function locate(x,y,out,exact){
+    const u=(Math.floor(x)+w)%w,v=Math.max(0,Math.min(h-1,Math.floor(y)))
+    let best=-Infinity
+    for(const t of grid[v*w+u]){
+      let dx=x-t.u
+      if(radial)dx-=w*Math.round(dx/w)
+      const dy=y-t.v
+      const b=t.xx*dx+t.xy*dy,c=t.yx*dx+t.yy*dy,d=1-b-c
+      // Legacy bindings accept the nearest edge in a clipping-boundary
+      // cell. Individual follicles require an actual surface underneath.
+      const penalty=Math.min(0,b,c,d)
+      if(exact&&penalty< -1e-6)continue
+      const depth=d*coords[t.x+2]+b*coords[t.y+2]+c*coords[t.z+2]+penalty
+      if(depth<=best)continue
+      best=depth
+      out.j=t.x;out.k=t.y;out.l=t.z
+      const inv=1/(Math.max(0,d)+Math.max(0,b)+Math.max(0,c))
+      out.w=Math.max(0,d)*inv;out.u=Math.max(0,b)*inv;out.v=Math.max(0,c)*inv
+    }
+    if(best!==-Infinity)return out
+  }
+  function bind(src){
     const ids=new Uint16Array(src.length),weights=new Float32Array(src.length)
+    const hit={}
     for(let i=0;i<src.length;i+=3){
       project(src,i,q,0)
-      const u=(Math.floor(q[0])+w)%w,v=Math.max(0,Math.min(h-1,Math.floor(q[1])))
-      let best=-Infinity
-      for(const t of grid[v*w+u]){
-        let x=q[0]-t.u
-        if(radial)x-=w*Math.round(x/w)
-        const y=q[1]-t.v
-        const b=t.xx*x+t.xy*y,c=t.yx*x+t.yy*y,d=1-b-c
-        // Handle an occasional polar or clipping-boundary triangle by
-        // choosing the nearest edge from the same projected cell.
-        const penalty=Math.min(0,b,c,d)
-        const depth=d*coords[t.x+2]+b*coords[t.y+2]+c*coords[t.z+2]+penalty
-        if(depth<=best)continue
-        best=depth
-        ids[i]=t.x/3;ids[i+1]=t.y/3;ids[i+2]=t.z/3
-        const inv=1/(Math.max(0,d)+Math.max(0,b)+Math.max(0,c))
-        weights[i]=Math.max(0,d)*inv;weights[i+1]=Math.max(0,b)*inv;weights[i+2]=Math.max(0,c)*inv
-      }
-      if(best===-Infinity&&radial){
+      if(locate(q[0],q[1],hit,false)){
+        ids[i]=hit.j/3;ids[i+1]=hit.k/3;ids[i+2]=hit.l/3
+        weights[i]=hit.w;weights[i+1]=hit.u;weights[i+2]=hit.v
+      }else if(radial){
         ids[i]=16642
         weights[i]=1
       }
@@ -76,13 +85,15 @@ export function projector({anchor:a,triangles},radial,snap=false){
       }
     }
   }
+  if(!radial)bind.sample=(x,y)=>locate(w*.5+x*750,8+(y-1.61)*750,{},true)
+  return bind
 }
 
 export function attachments(data,group){
   const bound=new WeakMap()
   const brow=group.getObjectByName('Individual brow hairs')
   const hair=group.getObjectByName('Hair')
-  let radial,snap
+  let radial,snap,fitted
   function fit(obj,head,frame,style){
     const geom=obj.geometry,attr=geom.attributes.position
     let cache=bound.get(obj)
@@ -104,8 +115,21 @@ export function attachments(data,group){
     }else geom.computeVertexNormals()
     geom.computeBoundingSphere()
   }
-  return function update(head,style,scalp=head){
-    fit(brow,head,style.key,style)
+  function update(head,style,scalp=head,positions){
+    if(style.fidelity){
+      brow.visible=false
+      fitted??=fittedBrows(data,brow.parent,group.matrix,(snap??=projector(data,false,true)).sample)
+      fitted.update(style,head,positions)
+    }else{
+      if(fitted){
+        fitted.dispose()
+        fitted=null
+        brow.visible=style.density>0
+      }
+      fit(brow,head,style.key,style)
+    }
     hair.traverse(obj=>{if(obj.isMesh)fit(obj,scalp)})
   }
+  update.moveBrows=(head,positions)=>fitted?.pose(head,positions)
+  return update
 }

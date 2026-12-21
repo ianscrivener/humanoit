@@ -1,3 +1,4 @@
+import {transferCrowns} from './crown-transfer.js'
 // Anatomical crowns and a continuous gingival cuff. Lengths in mm. Front is +Z.
 import * as T from 'three'
 import {occlusal} from './occlusal.js'
@@ -513,6 +514,7 @@ export function buildDentition(teeth={},cache){
     arches.push({start,gums,wall,end:cursor})
   }
   if(cursor!==vertices||face!==indices.length)throw Error('Invalid dental tessellation')
+  if(teeth.templateCrown)transferCrowns(positions,arches,teeth.templateCrown)
   const relief=fitContacts(positions,indices,crowns,teeth.closedFrame,arches)
   // Keep the lower gum cuff seated when a long crown requires intrusion.
   const lower=arches[1]

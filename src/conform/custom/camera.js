@@ -76,7 +76,7 @@ export function packViews(views=[],headOnly=false){
       }
       requireView(Number.isInteger(curveResampling)&&curveResampling>=1&&curveResampling<=10,'Invalid curve resampling.')
       const used=new Set()
-      for(const {name,points:xy,confidence=1,confidences,weight=1} of curves){
+      for(const {name,points:xy,confidence=1,confidences,weight=1,reviewOnly=false} of curves){
         const def=curveNames.get(name)
         requireView(def&&!used.has(name),'Duplicate or invalid face curve.')
         used.add(name)
@@ -96,7 +96,7 @@ export function packViews(views=[],headOnly=false){
           if(Math.fround(p[0])!==Math.fround(xy[0][0])||Math.fround(p[1])!==Math.fround(xy[0][1]))good=true
         }
         requireView(good,'Use at least two distinct curve points.')
-        if(!rays&&!samples.some((v,i)=>i%3===2&&v>0))continue
+        if(reviewOnly||(!rays&&!samples.some((v,i)=>i%3===2&&v>0)))continue
         const flags=(curveResampling<<2)|(alignCurves?2:0)|(def.loop?1:0)
         // Header followed by integral mesh indices, then x,y,confidence
         // samples. Padding keeps every record 21 floats for the worker ABI.

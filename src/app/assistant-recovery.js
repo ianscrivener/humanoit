@@ -23,7 +23,7 @@ function identity(origin,state){
 }
 const revision=origin=>origin?.file?origin.version:origin?.id?origin.updated:undefined
 
-export function assistantRecovery(ctx,workspace,dirty){
+export function assistantRecovery(ctx,workspace,dirty,fingerprint){
   const records=new WeakMap()
   const conflicts=new WeakMap()
   let sweep=true
@@ -35,21 +35,27 @@ export function assistantRecovery(ctx,workspace,dirty){
       const {assistantRecovery,...entry}=history.state
       try{history.replaceState(entry,'')}catch{}
     }
-    access('readwrite',store=>store.delete(record.key)).catch(()=>{})
+    if(record.ownedKey)access('readwrite',store=>store.delete(record.ownedKey)).catch(()=>{})
   }
-  function changed(){
+  function changed(force=false,signature){
     const {origin,assistant}=ctx
     let record=records.get(origin)
     // Follow corrections and Undo on a protected document even if the
     // assistant disconnects. Never snapshot a slider drag or preview.
-    if(!record&&!(assistant?.linked&&assistant.control))return
-    if(!dirty())return discard(origin)
+    if(!force&&!record&&!(assistant?.linked&&assistant.control))return
+    signature??=fingerprint?.(ctx.s)
+    if(!force&&!dirty(signature))return discard(origin)
     if(!record){
-      record={key:crypto.randomUUID()}
+      record={}
       records.set(origin,record)
     }
-    const {key}=record
-    record.ready=write().catch(()=>{
+    // A duplicated tab inherits history.state but shares IndexedDB with its
+    // source. A resumed key is read-only. Keep it until our own write commits.
+    const key=record.ownedKey??=crypto.randomUUID()
+    record.key??=key
+    record.signature=signature
+    record.revision=revision(origin)
+    record.ready=write().then(()=>true,()=>{
       if(records.get(origin)===record&&ctx.origin===origin)
         ctx.notify('Could not back up the latest changes in this browser. Save the project before refreshing.',true)
     })
@@ -59,11 +65,6 @@ export function assistantRecovery(ctx,workspace,dirty){
       const state=ctx.snapshot(true)
       const row={updated:Date.now(),source:identity(origin,state),revision:revision(origin),state}
       if(!origin.file&&!origin.id)row.base=structuredClone(origin.state)
-      if(history.state?.assistantRecovery!==key||!origin.file&&!origin.id&&history.state.workspace?.preset!==state.preset){
-        const entry={...history.state,workspace:workspace(),assistantRecovery:key}
-        if(entry.presetPreview&&entry.presetPreview.key!==state.preset)delete entry.presetPreview
-        history.replaceState(entry,'')
-      }
       await access('readwrite',store=>{
         if(sweep){
           // Closing a browser tab can leave an unreachable record behind.
@@ -72,12 +73,20 @@ export function assistantRecovery(ctx,workspace,dirty){
           old.onsuccess=()=>{
             const cursor=old.result
             if(!cursor)return
-            if(cursor.primaryKey!==key)store.delete(cursor.primaryKey)
+            if(cursor.primaryKey!==key&&cursor.primaryKey!==record.key)store.delete(cursor.primaryKey)
             cursor.continue()
           }
         }
         return store.put(row,key)
       })
+      if(records.get(origin)!==record)return
+      if(ctx.origin!==origin){record.key=key;return}
+      if(history.state?.assistantRecovery!==key||!origin.file&&!origin.id&&history.state.workspace?.preset!==state.preset){
+        const entry={...history.state,workspace:workspace(),assistantRecovery:key}
+        if(entry.presetPreview&&entry.presetPreview.key!==state.preset)delete entry.presetPreview
+        history.replaceState(entry,'')
+      }
+      record.key=key
     }
   }
   async function read(origin,state){
@@ -87,7 +96,23 @@ export function assistantRecovery(ctx,workspace,dirty){
     if(!row||row.source!==identity(origin,state))throw Error('Recovery does not match this project.')
     return {...row,key,conflict:row.revision!==revision(origin)}
   }
-  return {changed,discard,read,
+  // Existing edit commands also await flush, which intentionally only warns
+  // on failure. A queued save may only acknowledge a committed transaction.
+  async function ensure(signature){
+    const {origin}=ctx
+    let record=records.get(origin)
+    if(!record?.ready||record.signature!==signature||record.revision!==revision(origin)){
+      changed(true,signature)
+      record=records.get(origin)
+    }
+    const {ready}=record
+    if(!await ready||records.get(origin)!==record||record.ready!==ready||
+      ctx.origin!==origin||record.revision!==revision(origin)||history.state?.assistantRecovery!==record.key){
+      if(record.ready===ready)record.ready=null
+      throw Error('Could not verify browser recovery.')
+    }
+  }
+  return {changed,discard,read,ensure,
     get key(){return records.get(ctx.origin)?.key??conflicts.get(ctx.origin)?.key},
     get copy(){return conflicts.get(ctx.origin)?.state},
     keepCopy(key,state){conflicts.set(ctx.origin,{key,state})},

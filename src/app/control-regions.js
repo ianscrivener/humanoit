@@ -7,7 +7,7 @@ const face={
   eye:['Eyes','eyeSize','eyeOpen','eyeWidth','eyeTilt','eyeSpace','eyeHeight','eyeDepth'],
   brow:['Brows','browHeight','browArch','browDepth','eyeHeight'],
   cheek:['Cheek','cheekVolume','cheekbone','cheekHeight','faceWidth'],
-  ear:['Ear','earSize','earHeight','earAngle'],
+  ear:['Ear','earSize','earHeight','earDepth','earAngle'],
   nose:['Nose','noseWidth','noseLength','noseDepth','bridge','tipAngle'],
   mouth:['Mouth','mouthWidth','upperLip','lowerLip','mouthHeight','mouthDepth','cornerLift'],
   jaw:['Jaw','jawWidth','jawHeight','chinWidth','chinLength'],

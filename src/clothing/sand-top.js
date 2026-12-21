@@ -4,6 +4,57 @@ import {shoulderHeight} from './jacket-builder.js'
 import {grid,mix,smooth,bell,crease,settle,snap,tape} from './sand-finish.js'
 
 const {sin,cos,PI,sqrt}=Math
+// Stretch fabric bridges hollows across the chest. Trace the front convex
+// envelope of horizontal skin sections, then ease along the vertical grain.
+// Use only data supplied to both the editor and the stretch refit worker.
+function frontPanel({triangles},{positions:p},waist,mm){
+  const step=10,start=-60,end=350,rows=Array.from({length:1+(end-start)/step},()=>[])
+  for(let i=0;i<triangles.length;i+=3){
+    for(let e=0;e<3;e++){
+      const a=3*triangles[i+e],b=3*triangles[i+(e+1)%3]
+      const low=(p[a+1]-waist)/mm,high=(p[b+1]-waist)/mm
+      if(high<=low||high<=start||low>end)continue
+      for(let j=Math.max(0,Math.ceil((low-start)/step));j<rows.length&&start+j*step<high;j++){
+        const t=(start+j*step-low)/(high-low)
+        const x=mix(p[a],p[b],t)/mm,z=mix(p[a+2],p[b+2],t)/mm
+        if(Math.abs(x)<165&&z>0)rows[j].push({x,z})
+      }
+    }
+  }
+  const outlines=rows.map(row=>{
+    const line=[]
+    for(const pt of row.sort((a,b)=>a.x-b.x||a.z-b.z)){
+      while(line.length>1){
+        const a=line.at(-2),b=line.at(-1)
+        if((b.x-a.x)*(pt.z-b.z)<(b.z-a.z)*(pt.x-b.x))break
+        line.pop()
+      }
+      line.push(pt)
+    }
+    return line
+  })
+  function section(j,x,fallback){
+    const line=outlines[j]
+    if(!line?.length)return fallback
+    const margin=Math.min(x-line[0].x,line.at(-1).x-x)
+    if(margin<=0)return fallback
+    for(let i=1;i<line.length;i++){
+      const a=line[i-1],b=line[i]
+      if(x<=b.x&&b.x>a.x){
+        const depth=mix(a.z,b.z,(x-a.x)/(b.x-a.x))
+        return mix(fallback,depth,smooth(margin/20))
+      }
+    }
+    return fallback
+  }
+  return (x,h,fallback)=>{
+    const row=(h-start)/step,j=Math.floor(row)
+    const a=section(j-1,x,fallback),b=section(j,x,fallback)
+    const c=section(j+1,x,fallback),d=section(j+2,x,fallback)
+    return mix(a+2*b+c,b+2*c+d,row-j)*.25
+  }
+}
+
 // Quarter pattern at the fitting waist, in mm. The upper half turns into
 // a set-in sleeve. Each armhole course is also the first sleeve course.
 export function sandTop(b,body,frame,item){
@@ -12,6 +63,8 @@ export function sandTop(b,body,frame,item){
   const mm=(joint('neck_01').y-b.waist)/329
   const ease=whole.fit.ease*.86+whole.fit.offset-3
   const crown=shoulderHeight(body,frame,b.waist,mm)+5
+  const frontAt=frontPanel(body,frame,b.waist,mm)
+  const clearance=whole.fit.offset*.001/mm+whole.fit.ease*.86
   const panels=[],finish=[]
   const n=48,low=42,cap=42,neck=21,m=low+cap
   for(const sign of [-1,1]){
@@ -27,8 +80,8 @@ export function sandTop(b,body,frame,item){
         const t=Math.max(0,(j-low)/cap)
         const span=114+48*Math.pow(Math.max(0,h/205),2.5)+ease
         const mid=48-33*smooth(h/190)
-        const tip=front?142+26*bell((h-143)/65):-41-37*smooth(h/207)
-        const flat=front?2.35+1.66*bell((h-143)/51):2.65
+        const tip=front?142:-41-37*smooth(h/207)
+        const flat=front?2.35:2.65
         const depth=sqrt(1-r**flat)
         const base=new Vector3(r*span,h,mix(mid,tip+face*ease,depth))
         if(j>low){
@@ -45,14 +98,22 @@ export function sandTop(b,body,frame,item){
           base.y=mix(h,y,curve)
           base.z=mix(base.z,z,t)+face*sin(PI*t)*mix(9,48+ease*.45,sleeve)
         }
+        if(front){
+          // Fade into the shared armhole, neckline and side seams.
+          const weight=(1-smooth((r-.65)/.35))*(1-smooth((t-.14)/.86))
+          const z=frontAt(sign*base.x,base.y,base.z-clearance)
+          base.z=mix(base.z,z+clearance,weight)
+        }
         return new Vector3(sign*base.x*mm,b.waist+base.y*mm,base.z*mm)
       },flip)
+      // Tension and shade follow the actual rise above each course.
+      const rise=(x,h,z)=>smooth((frontAt(x,h+24,z)-frontAt(x,h-24,z)-4)/16)
       torso.fold=(u,v,p)=>{
         const h=(p.y-b.waist)/mm,x=p.x/mm
         const pull=h-122+3*sin(x/62)+7*u
         const side=h-36-65*u+sign*5
         return smooth((h-24)/23)*(
-          (front?2.6:1.1)*crease(pull/7)*bell(u/.36)
+          (front?2.6*rise(x,h-20,p.z/mm):1.1)*crease(pull/7)*bell(u/.36)
           +bell((u-.68)/.22)*(2.5*crease(side/8)+1.85*crease((side+21)/7))
           +4.8*bell((h-299)/31)*crease((Math.abs(x)-126+.37*(h-310))/7)
           +1.45*bell((h-308)/22)*crease((Math.abs(x)-98-.56*(h-304))/6))
@@ -101,7 +162,7 @@ export function sandTop(b,body,frame,item){
         for(const row of torso)for(const [i,v] of row.entries()){
           const h=(v.p.y-b.waist)/mm
           const shade=.43*smooth((i-25)/19)*bell((h-188)/96)
-            +.27*bell((h-89)/31)*bell(i/20)+.16*bell((h-35)/3)
+            +(front ? .27*rise(v.p.x/mm,h,v.p.z/mm)*bell(i/20) : 0)+.16*bell((h-35)/3)
           b.occlusion[v.id]=Math.min(.78,b.occlusion[v.id]+shade)
         }
         for(const [j,row] of sleeve.entries())for(const [i,v] of row.entries()){

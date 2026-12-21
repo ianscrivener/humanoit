@@ -1,3 +1,4 @@
+import {meshComparison,sameComparison} from '../clothing/mesh-snapshot.js'
 import {inspectSewing} from './sewing.js'
 import {preparePattern,readPattern} from './pattern.js'
 import {addGarmentPreset,garmentPresets} from '../clothing/atelier.js'
@@ -14,9 +15,9 @@ const versions=new WeakMap()
 // wardrobe to a client: it can include private maps, patterns and baked data.
 export function versionOf(ctx){
   const {wardrobe,look:{clothing,shade,skirt,stockings}}=ctx.s
-  const snapshot=JSON.stringify([packWardrobe(wardrobe),clothing,shade,skirt,stockings])
+  const snapshot=meshComparison({wardrobe:packWardrobe(wardrobe),clothing,shade,skirt,stockings})
   const prev=versions.get(ctx.s)
-  if(prev?.snapshot===snapshot)return prev.version
+  if(prev&&sameComparison(prev.snapshot,snapshot))return prev.version
   const version=crypto.randomUUID()
   versions.set(ctx.s,{snapshot,version})
   return version
@@ -30,7 +31,7 @@ export function outfit(ctx){
     studioBase:{top:visible&&!look.meshTop,bottom:visible&&!look.meshShorts},
     layers:items.map(item=>({
       id:item.id,type:item.type,visible:item.visible,color:item.regions.whole.material.color,
-      ...(item.pattern&&{baseCoverage:item.baseCoverage??'none'}),
+      ...((item.pattern||item.type==='projectGarment')&&{baseCoverage:item.baseCoverage??'none'}),
       regions:Object.keys(item.regions),preset:item.preset,fitStatus:ctx.clothing?.restStatus?.(item.id)
     }))}
 }
@@ -96,7 +97,7 @@ function details(item,region){
 function validate(item,{region,shader,changes,index,visible,baseCoverage},count){
   if(!shader&&!baseCoverage&&index===undefined&&visible===undefined&&!changes.length)
     throw new CommandError('Specify changes, base coverage, visibility or a layer index.')
-  if(baseCoverage&&(!item.pattern||region!=='whole'))throw new CommandError('Set base coverage on a whole sewn garment.')
+  if(baseCoverage&&(!item.pattern&&item.type!=='projectGarment'||region!=='whole'))throw new CommandError('Set base coverage on a whole sewn garment or projectGarment.')
   if(index>=count)throw new CommandError('Choose an existing layer index.')
   if(shader){
     if(surfaceFamily(item)==='jewelry')throw new CommandError('This accessory uses a fixed metal finish.')
@@ -129,9 +130,17 @@ export function run(ctx,name,args){
     return {...outfit(ctx),presets,details:item&&details(item,args.region??'whole')}
   }
   if(args.version!==versionOf(ctx))throw new CommandError('Outfit changed. Read humanoit_list_outfit again.')
-  if(ctx.motion?.active||ctx.motion?.dynamic||clothing?.pattern)
+  if(ctx.motion?.active||ctx.motion?.dynamic||ctx.motion?.baking||clothing?.pattern)
     throw new CommandError('Stop motion and exit Pattern before editing the outfit.')
-  let pattern
+  let pattern,visibility
+  if(name==='humanoit_set_outfit_visibility'){
+    visibility=new Map(args.layers.map(({id,visible})=>[id,visible]))
+    if(visibility.size!==args.layers.length||args.layers.some(({id})=>!items.some(item=>item.id===id)))
+      throw new CommandError('Use unique worn layer IDs from humanoit_list_outfit.')
+    const show=args.layers.some(layer=>layer.visible)
+    const changed=items.some(item=>visibility.has(item.id)&&item.visible!==visibility.get(item.id))
+    if(!changed&&(!show||s.look.clothing!==false&&s.look.shade==='studio'))return outfit(ctx)
+  }
   if(name==='humanoit_set_pattern'){
     if(!item&&items.length>=32)throw new CommandError('The outfit already has 32 layers.')
     pattern=preparePattern(s.wardrobe,item,args)
@@ -140,11 +149,14 @@ export function run(ctx,name,args){
     if(!presets.some(p=>p.id===args.preset))throw new CommandError('Choose a preset from humanoit_list_outfit.')
     if(items.length>=32)throw new CommandError('The outfit already has 32 layers.')
   }else if(name==='humanoit_adjust_garment')validate(item,args,items.length)
-  else if(name!=='humanoit_remove_garment')throw new CommandError('Unknown outfit command.')
+  else if(!visibility&&name!=='humanoit_remove_garment')throw new CommandError('Unknown outfit command.')
 
   let added,restore,applied=false
   ctx.edit(state=>{
-    if(pattern){
+    if(visibility){
+      for(const layer of items)if(visibility.has(layer.id))layer.visible=visibility.get(layer.id)
+      if(args.layers.some(layer=>layer.visible))Object.assign(state.look,{clothing:true,shade:'studio'})
+    }else if(pattern){
       const {staged,proposal}=pattern
       state.wardrobe=proposal
       if(!item){

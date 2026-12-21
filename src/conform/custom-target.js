@@ -15,10 +15,7 @@ function transform(input,matrix){
   for(let i=0;i<input.length;i+=3)v.fromArray(input,i).applyMatrix4(matrix).toArray(out,i)
   return out
 }
-export function movePins(pins,from,to){
-  const matrix=to.clone().multiply(from.clone().invert())
-  return pins.map(pin=>({...pin,position:new Vector3().fromArray(pin.position).applyMatrix4(matrix).toArray()}))
-}
+export {movePins} from './scan-constraints.js'
 export function buildTarget(b,mesh,head,options){
   const {variant,turn,offset,height}=options
   const box=extent(mesh.positions)

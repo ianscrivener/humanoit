@@ -61,6 +61,7 @@ export function periocular(data,finish){
 // as the lower lid lifts. Widths and distances here are millimetres.
 export const lidGLSL=`
 uniform vec2 eyeClosure;
+uniform float lashShadow;
 float lidBand(float distanceToRim,float width){
   float q=distanceToRim/width;
   return exp(-q*q);
@@ -93,7 +94,7 @@ vec3 lidColour(vec3 p,vec4 detail){
   float lashes=lidBand(lower-.32,.54)*smoothstep(23.,40.,x);
   // The fold flattens as the upper lid unrolls during a blink.
   float openLid=1.-smoothstep(.08,.97,p.x>0.?eyeClosure.x:eyeClosure.y);
-  vec3 shadow=vec3(.87,1.13,1.06)*(2.25*roots+(.055+.695*openLid)*fold+.14*crease+.44*lashes);
+  vec3 shadow=vec3(.87,1.13,1.06)*(lashShadow*(2.25*roots+.44*lashes)+(.055+.695*openLid)*fold+.14*crease);
   return exp(span*(vec3(.096,.061,.048)*roll-shadow));
 }
 `

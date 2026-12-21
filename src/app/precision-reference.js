@@ -84,7 +84,13 @@ export function referencePanel(ctx,ui){
   }
   const fit=button('Fit from GLB or OBJ',()=>fitMesh(ctx),'ScanFace','secondary fill')
   fit.disabled=ctx.s.head.preset.startsWith('dna:')
-  out.push(section(ctx,'3D reference',[fit,info(fit.disabled?'Mesh fitting requires a built-in identity.':'Mark the eye corners, nose and chin on a head mesh. Review the fit before applying.')],true))
+  const controls=[fit,info(fit.disabled?'Slider fitting requires a built-in identity.':'Mark the eye corners, nose and chin on a head mesh. Review the fit before applying.')]
+  if(ctx.s.look.faceFidelity===true)controls.push(
+    button('Fit a head scan',()=>ctx.customMesh(null,false,'head'),'ScanLine','secondary fill'),
+    info('Use 3D landmarks and camera contours to fit a new identity on this body.'),
+    button('Match a template',()=>ctx.conformMesh(),'Scan','secondary fill'),
+    info('Use matching topology to fit the head or replace individual eyes and teeth.'))
+  out.push(section(ctx,'3D reference',controls,true))
   return out
 }
 export function photoGuide(ctx,center,px){

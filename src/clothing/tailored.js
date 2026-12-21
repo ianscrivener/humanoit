@@ -28,8 +28,8 @@ function spreadArms(body,model){
   const wrist=body.jointNames.indexOf('hand_l')*3,arm=body.jointNames.indexOf('upperarm_l')*3
   return Math.abs(model.joints[wrist+1]-model.joints[arm+1])<.065&&model.joints[wrist]>.49
 }
-export function fittingPose(body,model){
-  const ref=spreadArms(body,model)?model:createPoser({...body,...model.skin,poseSkin:null})(model.rest,'asianFitted',{})
+export function fittingPose(body,model,canonical=false){
+  const ref=!canonical&&spreadArms(body,model)?model:createPoser({...body,...model.skin,poseSkin:null})(model.rest,'asianFitted',{})
   return {...model,positions:ref.positions.slice(),joints:ref.joints.slice(),rotations:ref.rotations.slice(),refinement:null}
 }
 
@@ -156,9 +156,13 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   function build(model,signature,fit,frame){
     // A library cut is only offered on this instance's first update. Edits
     // and later pose changes always go through the live fitter as usual.
-    const initial=prepared?.(body,model,frame,item)
+    // Imported coordinates are absolute in asianFitted. A translated or
+    // edited pose can still have horizontal arms, so always pose from rest
+    // and avoid cached library cuts and the current-frame refit shortcut.
+    const canonical=item.type==='projectGarment'
+    const initial=canonical?null:prepared?.(body,model,frame,item)
     prepared=null
-    ref=initial?.ref??fittingPose(body,model)
+    ref=initial?.ref??fittingPose(body,model,canonical)
     const next=initial?.cut??cutPanels(body,ref,item,cuts[item.type])
     const geo=new BufferGeometry()
     const materials=next.groups.map(({name,start,count},i)=>{
@@ -246,7 +250,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
     const changed=key!==signature||geometry!==item.geometry
     if(changed||rest!==model.restPositions){
       const fit=fitKey(model.restPositions,body,item)
-      if(previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
+      if(item.type!=='projectGarment'&&previewPositions&&!changed&&fit!==cutId.slice(0,8)&&model===frame&&
         !pins.size&&!drag&&spreadArms(body,model)&&typeof Worker!=='undefined'){
         return finishStretch(model,fit)
       }
@@ -293,7 +297,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       if(!last)last=p.slice()
       else last.set(p)
       if(same)base.set(cut.positions)
-      else if(item.geometry)poseProjectGeometry(cut,ref,frame,body,base,item)
+      else if(item.type==='projectProp'||item.type==='projectShoes')poseProjectGeometry(cut,ref,frame,body,base,item)
       else {
         pose??=bind(body,ref,cut.positions)
         pose(frame,base)

@@ -23,7 +23,9 @@ export function browStyle(options,m,anatomy){
       body:amount('hairBodyY'),brush:amount('hairBrush'),tuft:amount('hairTuft'),
       gauge:amount('hairGauge'),fan:amount('hairFan'),spread:amount('hairSpread')}
   })
-  return {length,soft,strength:1,start,span,m,density,sides,key:[m,density,length,soft,...sides.flatMap(Object.values)].join('/')}
+  const fidelity=options.faceFidelity===true?options:null
+  return {length,soft,strength:1,start,span,m,density,sides,fidelity,
+    key:[m,density,length,soft,...sides.flatMap(Object.values),!!fidelity].join('/')}
 }
 function pathX(t,side,b){
   const a=b.sides[+(side>0)]
@@ -45,6 +47,11 @@ function width(t,b,side){
   // Ease off before the temple where the tail fan owns the width.
   const spread=1+(.62-.22*b.m)*a.spread*(1-.85*smooth(.44,.9,t))
   return browWidth(t,b.m)*(1.19+.15*b.soft+(.33+.1*b.length)*smooth(.66,.98,t))*(1+.38*fullness)*(1+.72*a.fan*smooth(.47,.94,t))*spread
+}
+// Neutral millimetres, x measured outwards on either side. Both grooms,
+// the cosmetic fill and the precision solver share this same fitted arch.
+export function browSection(t,side,b){
+  return {x:pathX(t,side,b),y:pathY(t,side,b),radius:width(t,b,side)}
 }
 // Sample the outer band of the same guides as the ribbons and shadow.
 // Individual stray tips and pigment opacity are deliberately excluded.

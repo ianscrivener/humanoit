@@ -1,3 +1,4 @@
+import {isRigged,lockMessage} from '../rig/schema.js'
 import {writeCharacterFile} from '../epic/package-writer.js'
 import {confirmExport} from './download.js'
 import './conform.css'
@@ -12,7 +13,8 @@ const labels={combined:'54,412',body:'30,455',head:'24,049',teeth:'4,246',eyeLef
 export async function conformDialog(ctx,modal,first){
   if(ctx.s.engine!=='epic')return ctx.notify('Switch to the MetaHuman body to fit a template.')
   const {main,dialog,close}=modal('Conform mesh',{cls:'conform-window'})
-  const opts={useRotations:true,estimateJoints:false,byUV:true,units:'auto',replaceMesh:true,joints:'fit',translation:true,rotation:true,scale:true,fitPose:false,fitCombinedHead:true,isolate:false}
+  const fidelity=ctx.s.look?.faceFidelity===true
+  const opts={neckInfluence:ctx.s.head.neckInfluence??1,useRotations:true,estimateJoints:false,byUV:true,units:'auto',replaceMesh:true,joints:'fit',translation:true,rotation:true,scale:true,fitPose:false,fitCombinedHead:true,isolate:false}
   const files={},parts={},problems={}
   const list=div('conform-parts'),settings=div('conform-options'),status=attr(div('conform-status'),{role:'status','aria-live':'polite'})
   const preview=div('conform-feedback')
@@ -27,8 +29,8 @@ export async function conformDialog(ctx,modal,first){
   const subtitle=info('Edit a neutral template in your 3D tool, then open the matching OBJ or GLB here. Keep its polygon layout.')
   let busy=false,unmatched=first
   const custom=button('Different topology? Open custom mesh',()=>{
-    const input=unmatched??files.combined?.file??files.body?.file
-    close();ctx.customMesh(input)
+    const input=unmatched??(fidelity&&problems.head?files.head?.file:null)??files.combined?.file??files.body?.file??files.head?.file
+    close();ctx.customMesh(input,false,fidelity&&input&&input===files.head?.file?'head':'combined')
   },'ScanLine','link')
   const controls=div('conform-matching',
     toggle('Match vertices by UVs',true,on=>{opts.byUV=on;refresh()}),
@@ -43,7 +45,7 @@ export async function conformDialog(ctx,modal,first){
   }
   function lock(on){
     busy=on
-    for(const el of [controls,list,settings,footer,x])el.inert=on
+    for(const el of [controls,list,settings,footer,x,custom])el.inert=on
     dialog.classList.toggle('in-progress',on)
     dialog.setAttribute('aria-busy',String(on))
   }
@@ -64,7 +66,7 @@ export async function conformDialog(ctx,modal,first){
     },'Checking the neutral fit…')
   }
   function valid(){
-    return Object.keys(parts).length>0&&!Object.keys(problems).length&&!(parts.combined&&parts.body)
+    return !isRigged(ctx.s)&&Object.keys(parts).length>0&&!Object.keys(problems).length&&!(parts.combined&&parts.body)
       &&(!opts.isolate||!!parts.head)&&(opts.replaceMesh||opts.joints!=='keep')
   }
   async function choose(slot,file){
@@ -116,9 +118,10 @@ export async function conformDialog(ctx,modal,first){
         body.rig&&opts.fitPose&&toggle('Use GLB joint rotations',opts.useRotations,v=>opts.useRotations=v)))
       if(opts.fitPose)widgets.push(info('The articulated fit recovers a neutral body. For a rigged character, export its rest pose when possible.'))
     }
-    if(hasHead){
+    const loose=parts.eyeLeft||parts.eyeRight||parts.teeth
+    if(hasHead||fidelity&&loose){
       const axes=['translation','rotation','scale']
-      const group=div('conform-row',span('conform-tag','Align head'))
+      const group=div('conform-row',span('conform-tag',hasHead?'Align head':'Align each part'))
       for(const key of axes){
         const box=toggle(key[0].toUpperCase()+key.slice(1),opts[key],v=>{opts[key]=v;redraw()})
         if(key!=='translation'&&!opts.translation){box.querySelector('input').disabled=true;box.classList.add('unavailable')}
@@ -126,7 +129,13 @@ export async function conformDialog(ctx,modal,first){
       }
       widgets.push(group)
       if(!opts.translation)widgets.push(info('Alignment is off. The head, teeth and eyes must already share the face template’s coordinates.'))
-    }else if(parts.eyeLeft||parts.eyeRight||parts.teeth)widgets.push(info('Loose eyes and teeth are aligned independently to the active head.'))
+      if(fidelity&&hasHead){
+        const values=[['1','Keep fitted neck'],['0.5','Blend equally'],['0','Follow body']]
+        if(!values.some(([id])=>+id===opts.neckInfluence))values.unshift([String(opts.neckInfluence),'Keep current mix'])
+        widgets.push(div('conform-row',span('conform-tag','Neck transition'),select('Neck transition',values,opts.neckInfluence,v=>opts.neckInfluence=+v,'slim')))
+        widgets.push(info('Adjust later with Face influence on neck. The original mesh stays intact.'))
+      }else if(fidelity)widgets.push(info('The selected parts update independently. Your face settings and other parts stay editable.'))
+    }else if(loose)widgets.push(info('Loose eyes and teeth are aligned independently to the active head.'))
     settings.replaceChildren(...widgets)
     settings.hidden=widgets.length===0
   }
@@ -150,7 +159,8 @@ export async function conformDialog(ctx,modal,first){
     const selected=Object.values(parts)
     const bad=Object.entries(problems)[0]
     preview.replaceChildren()
-    if(bad)message(slots[bad[0]]+' · '+bad[1],true)
+    if(isRigged(ctx.s))message(lockMessage,true)
+    else if(bad)message(slots[bad[0]]+' · '+bad[1],true)
     else if(!selected.length)message('Choose a full character or one or more separate parts.')
     else if(!valid())message('Choose a body mesh or joints to replace.',true)
     else{

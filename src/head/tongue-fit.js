@@ -112,6 +112,16 @@ export function tongueFit(head,points,[upper,lower],shape){
     const height=smooth((p.y-1.51)/.015)
     p.x=centre.x+(p.x-centre.x)*(1+(.05+.125*height)*(1-pressure)*(1-.58*opening))
     p.z+=(.00155+.00033*height)*(1-pressure)
+    if(head.faceFidelity===true&&opening>0){
+      // As the palate releases, the upper surface flattens into a
+      // shallow central groove. Preserve the underside, tip and throat.
+      const tissue=smooth((head.layout.toothUV[2*id+1]-.368)/.052)
+      const body=smooth((p.z-.066)/.015)*(1-smooth((p.z-.100)/.012))
+      const dorsal=opening*tissue*body*smooth((p.y-1.532)/.015)
+      const x=p.x-centre.x,groove=Math.exp(-x*x/.000009)
+      p.y+=dorsal*(-.0035-.0012*groove+.006*smooth(Math.abs(x)/.016))
+      p.x+=dorsal*x*.10
+    }
     limit(p,.10)
     p.y-=.0007*(1-pressure)
     // The centre lifts and the flanks settle when no longer constrained by
@@ -121,6 +131,10 @@ export function tongueFit(head,points,[upper,lower],shape){
     p.y+=opening*back*(.00046-0.00375*flank*flank)
     return p.applyMatrix4(lower)
   }
+}
+
+export function liningIndices(layout){
+  return connection(layout).map(({id})=>id)
 }
 
 const layers=new WeakMap()

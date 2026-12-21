@@ -1,3 +1,4 @@
+import {contourGuide} from '../conform/scan-constraints.js'
 import {viewportCursor} from './viewport-cursor.js'
 import {cameraGuides} from './custom-guides.js'
 import {captureView} from '../conform/viewpoints.js'
@@ -174,7 +175,8 @@ export function customPreview(b,box,store,hooks){
     if(disposed||w<1||vh<1)return
     const {fit,mode,opacity,guideOpacity,style}=store
     const neutral=mode==='neutral'&&fit
-    const residual=mode==='error'&&fit&&store.distances
+    const assembly=store.showAssembly&&!store.points&&!live&&['result','overlay','coverage','error'].includes(mode)&&store.assembly
+    const residual=mode==='error'&&fit&&(assembly?assembly.distances:store.distances)
     const checking=residual||mode==='coverage'
     const delta=checking?1:store.delta
     const onlyFit=!!neutral||!!residual||mode==='result',onlyScan=mode==='scan'
@@ -184,14 +186,15 @@ export function customPreview(b,box,store,hooks){
     shortcuts.hidden=!data
     if(body){
       title.textContent=live?'Fitting':residual?'Surface distance':neutral?'Neutral pose':onlyScan?'Input surface':mode==='aligned'||!fit?'Initial alignment':onlyFit?'Reconstructed surface':'Fit overlay'
+      if(assembly)title.textContent=residual?'Assembled head · Surface distance':'Assembled head'
       if(checking&&store.delta!==1)title.textContent+=' · Checking 100% · Apply '+Math.round(store.delta*100)+'%'
       if(!fit&&!live&&data.alignment.estimate&&mode!=='scan')title.textContent='Bounds preview'
       sub.textContent=fmt(data.cm,1)+' cm'
-      const source=live||(fit&&mode!=='aligned'?fit:data.alignment)
+      const source=live||assembly||(fit&&mode!=='aligned'?fit:data.alignment)
       const key=(neutral?'n':residual?'e':'f')+delta
       if(lastSource!==source||lastWeight!==key){
         lastSource=source;lastWeight=key
-        guide=live||(source===fit?deltaPreview(fit,delta,neutral):data.alignment.positionsCm)
+        guide=live||assembly?.positionsCm||(source===fit?deltaPreview(fit,delta,neutral):data.alignment.positionsCm)
         const g=body.geometry
         g.attributes.position.array.set(guide)
         g.attributes.position.needsUpdate=true
@@ -274,6 +277,7 @@ export function customPreview(b,box,store,hooks){
   const observer=new ResizeObserver(resize)
   observer.observe(box);resize()
   return {setTarget,frame,invalidate,live(p){live=p;invalidate()},
+    contour(view,path){return contourGuide(view,path,guide)},
     capture(){return data&&w>0&&vh>0?captureView(camera,w,vh):null},
     focusIndex(i,zoomLevel){if(guide)focus(point(guide,i),zoomLevel)},
     focusGap(positionsCm,i){focus(point(positionsCm,i))},

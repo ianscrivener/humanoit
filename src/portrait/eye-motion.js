@@ -76,21 +76,22 @@ export function eyeChannels(names,base){
     'LowerLidUp','CheekRaise','SquintInner','UpperLidUp','LowerLidDown']
     .map(name=>names.indexOf('eye'+name+side)))
   function steer(lo,hi,delta){
+    if(lo<0||hi<0)return
     const v=base[hi]-base[lo]+delta
     out[lo]=sat(-v);out[hi]=sat(v)
   }
   return ({x,y,blink,squeeze=0})=>{
     for(const [left,right,down,up,close,wide,relax,lift,cheek,squint,upper,lower] of ids){
-      const open=1-base[close]
+      const open=close<0?1:1-base[close]
       steer(left,right,x*open)
       steer(down,up,(y-.055*blink)*open)
-      out[close]=base[close]+open*blink
+      if(close>=0)out[close]=base[close]+open*blink
       const effort=open*squeeze
-      out[cheek]=lerp(base[cheek],1,.12*effort)
-      out[squint]=lerp(base[squint],1,.09*effort)
+      if(cheek>=0)out[cheek]=lerp(base[cheek],1,.12*effort)
+      if(squint>=0)out[squint]=lerp(base[squint],1,.09*effort)
       // Hand off to the rig's contact pose at full closure.
-      for(const id of [wide,relax,upper,lower])out[id]=base[id]*(1-blink)
-      out[lift]=lerp(base[lift],1,.16*effort)*(1-blink)
+      for(const id of [wide,relax,upper,lower])if(id>=0)out[id]=base[id]*(1-blink)
+      if(lift>=0)out[lift]=lerp(base[lift],1,.16*effort)*(1-blink)
     }
     return out
   }

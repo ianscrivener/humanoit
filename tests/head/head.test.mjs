@@ -69,9 +69,10 @@ test('Studio offers only Neutral and preserves distinct shapes and markers for s
   assert.equal(kinds.size,8)
 })
 
-test('gizmo symmetry, local bounds and 36 semantic controls',()=>{
+test('gizmo symmetry, local bounds and 37 semantic controls',()=>{
   assert.equal(head.gizmos.length,21)
-  assert.equal(head.controls.length,36)
+  assert.equal(head.controls.length,37)
+  assert.equal(new Set(head.controls.map(c=>c.id)).size,head.controls.length)
   for(const g of head.gizmos){
     assert.ok(g.limits.min.every(x=>x<=0)&&g.limits.max.every(x=>x>=0))
     assert.equal(head.gizmos.find(item=>item.id===g.mirror)?.mirror,g.id)

@@ -17,3 +17,25 @@ export function readMarks(input,{turn,sha256}){
   }
   return marks
 }
+
+// Marker drags are transient until pointer-up. Keep one complete edit per
+// placement, repositioning or import, so Undo never deletes an unrelated mark.
+export function markHistory(){
+  let marks={}
+  const previous=[]
+  function replace(next){
+    if(JSON.stringify(next)===JSON.stringify(marks))return
+    const points=new Set(Object.values(next).map(xy=>xy.join(',')))
+    if(points.size!==Object.keys(next).length)throw Error('Each landmark needs a distinct point.')
+    previous.push(marks)
+    if(previous.length>72)previous.shift()
+    marks=next
+  }
+  return {
+    get value(){return marks},
+    get canUndo(){return !!previous.length},
+    place(id,xy){replace({...marks,[id]:xy})},
+    replace,
+    undo(){if(previous.length)marks=previous.pop()}
+  }
+}

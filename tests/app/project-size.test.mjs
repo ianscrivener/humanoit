@@ -26,3 +26,32 @@ test('small projects retain their formatting and compact output still obeys the 
   assert.deepEqual((await projectFiles(doc))['project.json'],strToU8(JSON.stringify(doc,null,2)))
   await assert.rejects(projectFiles({...doc,notes:'界'.repeat(700000)}),/local project budget/)
 })
+
+test('project compression worker returns a portable archive over transferable buffers',async t=>{
+  const {Worker}=await import('node:worker_threads')
+  const {unzipSync}=await import('fflate')
+  const original=globalThis.Worker
+  t.after(()=>{if(original)globalThis.Worker=original;else delete globalThis.Worker})
+  let transferred=false
+  globalThis.Worker=class extends Worker{
+    constructor(url){
+      const code=`
+        import {parentPort} from 'node:worker_threads'
+        globalThis.self={postMessage:(data,transfer)=>parentPort.postMessage(data,transfer)}
+        await import(${JSON.stringify(url.href)})
+        parentPort.on('message',data=>self.onmessage({data}))
+      `
+      super(new URL('data:text/javascript,'+encodeURIComponent(code)))
+      this.on('message',data=>this.onmessage({data}))
+      this.on('error',()=>this.onerror())
+    }
+    postMessage(data,transfer){
+      super.postMessage(data,transfer)
+      transferred=transfer.length===2&&transfer.every(buffer=>buffer.byteLength===0)
+    }
+  }
+  const archive=await bundle(project('neutral'),'data:image/jpeg;base64,/9j/2Q==')
+  assert(transferred)
+  assert.deepEqual(unzipSync(archive)['thumbnail.jpg'],Uint8Array.of(255,216,255,217))
+  assert.equal((await readProject(archive)).preset,'neutral')
+})

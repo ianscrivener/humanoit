@@ -152,3 +152,59 @@ test('reject malformed, unbounded and unsupported mesh recipes before changing a
   const extra={...prop(),script:'untrusted',parts:[{...trim(),url:'https://example.invalid/file'}]}
   assert.deepEqual(createGarment('projectProp',{geometry:extra}).geometry,prop())
 })
+
+test('a project garment binds independently to two moving surfaces after reopening',async()=>{
+  const {createTailored}=await import('../../src/clothing/tailored.js')
+  const {body,frame}=synthetic()
+  body.jointNames.push('hand_l','upperarm_l')
+  frame.joints=Float32Array.from([...frame.joints,.7,1,0,.2,1,0])
+  // Skin each patch to an independent neutral root. Supply the rig names
+  // used by the real fitting poser without requiring a character package.
+  const {templates,templateRotations}=await import('../../src/posing/templates.js')
+  const channels=Object.values(templates).flatMap(t=>Object.keys(templateRotations(t)))
+  body.jointNames=[...new Set([...body.jointNames,'patchA','patchB',...channels])]
+  while(body.jointNames.length<342)body.jointNames.push('joint'+body.jointNames.length)
+  body.parents=body.jointNames.map(()=>-1)
+  body.anchor=frame.restPositions=frame.positions
+  const joints=new Float32Array(3*body.jointNames.length)
+  joints.set(frame.joints)
+  frame.joints=joints
+  frame.rotations=Float32Array.from(body.jointNames.flatMap(()=>[0,0,0,1]))
+  frame.rest={positions:frame.positions,joints,rotations:frame.rotations}
+  frame.skin={offsets:[0,1,2,3,4,5,6,7,8],jointIds:[7,7,7,7,8,8,8,8],weights:Array(8).fill(1)}
+  const geometry={version:1,parts:[{region:'fabric',positions:[125,70,0,-125,70,0,125,80,15],indices:[0,1,2]}]}
+  assert.throws(()=>createGarment('projectGarment',{geometry:{...geometry,anchor:'head'}}),/anchor/)
+  const original=createGarment('projectGarment',{geometry,baseCoverage:'both'})
+  const [item]=roundtrip({items:[original],selected:original.id}).items
+  assert.deepEqual(item,original)
+  assert.equal(underLayer({},[item]).meshTop,true)
+  const layer=createTailored(body,item,{identity:()=>frame})
+  layer.update(frame,item,0)
+  approx(layer.positions[0],.125)
+  approx(layer.positions[3],-.125)
+  for(const delta of [.1,-.03,0]){
+    const pose=structuredClone(frame)
+    for(let i=1;i<12;i+=3)pose.positions[i]+=delta
+    layer.update(pose,item,0)
+    approx(layer.positions[1],.07+delta)
+    approx(layer.positions[4],.07)
+    approx(layer.positions[7],.08+delta)
+  }
+  const translated={...frame,positions:frame.positions.slice(),joints:joints.slice()}
+  for(const array of [translated.positions,translated.joints])
+    for(let i=2;i<array.length;i+=3)array[i]+=.2
+  layer.update(translated,item,0)
+  const fresh=createTailored(body,item)
+  fresh.update(translated,item,0)
+  approx(layer.positions[2],.2)
+  assert.deepEqual(fresh.positions,layer.positions)
+  fresh.dispose()
+  layer.dispose()
+})
+
+test('rigid suit hardware remains importable and mislabeled garments leave the outfit alone',()=>{
+  const wardrobe={items:[]}
+  const buttons=addGarment(wardrobe,'projectProp',{geometry:prop(),name:'Suit buttons'})
+  assert.throws(()=>addGarment(wardrobe,'projectProp',{geometry:prop(),name:'Tailored suit'}),/projectGarment/)
+  assert.deepEqual(wardrobe.items,[buttons])
+})

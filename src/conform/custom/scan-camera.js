@@ -104,7 +104,7 @@ function nonCollinear(p){
   return false
 }
 
-function alignedState(b,keypoints,hits){
+function alignedState(b,keypoints,hits,{lockScale=false,fitRotation=true}={}){
   const n=keypoints.length/4+hits.length
   const source=new Float64Array(n*3),target=new Float64Array(n*3),mask=new Float64Array(n)
   let j=0
@@ -121,7 +121,7 @@ function alignedState(b,keypoints,hits){
   }
   if(n<3||!nonCollinear(source)||!nonCollinear(target))
     throw Error('Place at least 3 non-collinear head points on the scan. Check that the camera rays hit the surface.')
-  const {scale,matrix}=solveAlignment(source,target,{mask})
+  const {scale,matrix}=solveAlignment(source,target,{mask,scale:!lockScale,rotation:fitRotation})
   if(!(scale>.05&&scale<10))throw Error('Check head scale and landmark placement. Use centimetres.')
   // Skinning rotates about the pelvis in its bind frame. Translate after
   // moving the pivot and before scaling the entire model.
@@ -167,9 +167,9 @@ export function scanCamera(b,views,evaluate){
   // of one point still contribute independent directional information.
   const bodyPoints=new Set(records.filter(r=>r.type<2).map(r=>r.type+':'+r.index)).size
   const stats=records.length?new Float64Array(18):null
-  function align(keypoints,surface){
+  function align(keypoints,surface,options){
     const hits=views.points||views.curveRays?intersect(records,surface):[]
-    const state=alignedState(b,keypoints,hits)
+    const state=alignedState(b,keypoints,hits,options)
     const {positions}=evaluate(state)
     return {state,gui:state.slice(0,580),positionsCm:positions,scale:state[580],
       translationCm:state.slice(444,447).map(x=>x*100),rayHits:hits.length,alignmentPins:keypoints.length/4+hits.length}

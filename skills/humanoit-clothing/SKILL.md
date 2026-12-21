@@ -7,6 +7,12 @@ description: Create, coordinate or review editable Humanoit clothing, footwear a
 
 **Start here for every piece.** Read [Photographic material review](references/materials.md) or `humanoit://clothing-materials` as well. In New Human, follow [Project garments](../humanoit-wizard/SKILL.md#project-garments) or `humanoit://wizard`. Use the approved dressed Preview views as the comparison targets. Use original photographs only to check fine details. Stay in the active project. Skip the Library implementation and delivery sections. Never change source, packages or presets, import vendor assets or spend on swatches to complete a wizard fit.
 
+## Choose how the piece moves
+
+- For a fitted mesh spanning joints, use `projectGarment` in a private .garment.json. Build the mesh on the shared spread-arm wearer in absolute millimetres. Follow [the packet format](../../scripts/fit/room.md) and import with `humanoit_import_garment`. Confirm sleeves and knees bend with the wearer. Surface binding follows skin and cannot simulate a loose hem.
+- For hanging cloth, panel folds and free edges use a sewn pattern and check its bake. Use `projectShoes` for a shoe pair. Reserve `projectProp` for rigid accessories that really follow one joint.
+- One maker can develop a related set together. Use `humanoit_set_outfit_visibility` for grouped layer changes. Publish an early Clothing `fit-preview` with the whole silhouette. Keep details, motion evidence and independent verdicts for the stable fit. Only the artist can accept a draft.
+
 ## Visual acceptance comes first
 
 **“Unapologetic perfection for every pixel.”** Could you believe this is a photograph of **that exact garment**, both at full length and up close? If you can point to a visible mismatch in the clothing, reject the pass. If you can tell it's a game asset from the fabric, folds or edges, reject it even when the cut matches. “The general idea is correct,” “much improved” and “no major blockers” all fall short. Catch the problem before the user has to point it out.
@@ -15,7 +21,7 @@ description: Create, coordinate or review editable Humanoit clothing, footwear a
 
 > Make **[piece]** for **[wearer and look]** from **[reference or brief]**. Open every relevant reference yourself. Identify what makes this particular piece unmistakable. Match **[defining features]** exactly. After each significant change, put the actual Humanoit render beside the target at the same angle and scale. Ask “Why isn't it exact?” Fix the largest difference, render again and check the other views. Keep going down to the smallest visible difference. Return the matched views and the least convincing close-up. A working implementation is only a candidate.
 
-Use Sand crop top and Sand track shorts as a benchmark for care. Choose construction and physics separately for each piece. Even a basic or a stylized design needs convincing real materials. For a text-only brief, define the intended fit, fabric and distinctive construction first. Label assumptions about unseen details.
+Use Sand crop top and Sand track shorts as a benchmark for care. Choose construction and physics separately for each piece. Even a basic or a stylized design needs convincing real materials. For a stylized brief, review the same garment under neutral light and in the approved fill. Check textile construction under neutral light. Judge the visible shading, detail and silhouette in the requested look. Keep the artist’s intentional simplifications. For a text-only brief, define the intended fit, fabric and distinctive construction first. Label assumptions about unseen details.
 
 ### Reject these near misses
 
@@ -80,7 +86,7 @@ The following `humanoit_set_pattern` preview isolates this join on two flat test
 
 **Crossing and waist.** Extend one front behind the other to make the V. Sew the facing to its own edge. Anchor the overlap at actual waist or side seams. For a localized fastening, a `pattern.tacks` entry such as `{"a":{"panel":"front","x":30,"y":260},"b":{"panel":"facing","x":8,"y":48},"length":3,"strength":1}` connects two points on the cloth. Substitute points inside the real panels in their 2D draft coordinates. Arrange them close first. A tack can stretch. Each costs two marks against the 1,024 point-pin budget. Check where it lands after meshing and under load. Avoid fully skin-pinned strips tracing the diagonal. They cannot give the edge a natural roll. Retest V depth, moving shadow and side profile as the arms lower.
 
-**Check unexpected underlayers.** Isolate each suspected layer on a copy before changing coverage. In `humanoit_list_outfit`, `studioBase.top` and `.bottom` indicate active painted sections. Where a sewn piece fully replaces a section, set `baseCoverage` to `top`, `bottom`, `both` or `none` with `humanoit_adjust_garment` or `humanoit_set_pattern`. This changes a whole section while worn. Usually leave an apron at `none`. Inspect all angles and motion, then hide the piece and check restoration. Never hide a gap in the pattern by changing coverage.
+**Check unexpected underlayers.** Isolate each suspected layer on a copy before changing coverage. In `humanoit_list_outfit`, `studioBase.top` and `.bottom` indicate active painted sections. Where a sewn piece or fitted project mesh fully replaces a section, set `baseCoverage` to `top`, `bottom`, `both` or `none` with `humanoit_adjust_garment` or, for a sewn piece, `humanoit_set_pattern`. This changes a whole section while worn. Usually leave an apron at `none`. Inspect all angles and motion, then hide the piece and check restoration. Never hide a gap in the pattern by changing coverage.
 
 **Isolate the cause.** Pause motion and exit Pattern. With control and capture access, try `humanoit_garment_fit_map` with `{"id":"INSTANCE","version":"V","map":"strain","angle":"front"}`. Inspect the fold roots for compression (blue) or extension (yellow to red) relative to the arranged shape. Repeat with `"map":"contact"` for body proximity (red within 5 mm, blue at 10 mm or more). These diagnostics cannot establish pressure, penetration or clearance between garments. Inspect the apron against the dress in side view. Fix the neutral shape first. Restore the intended textile, then match weave pitch, deep valleys, sheen and highlight width at full length and up close. Never paint broad folds or shadows from the reference onto the panels.
 
@@ -119,7 +125,7 @@ Show work in progress immediately. Keep every open issue visible on resume. One 
 - **UNVERIFIED** — Get the missing view, solve or review. If a concrete blocker survives the available fixes, show the evidence and report the work as unfinished.
 - **PASS** — The independent critic, maker and lead all pass this version. The lead personally reopened each corrected crop and closed every defect. Request normal approval immediately for that piece.
 
-In New Human bind the visible IDs and defining features with `apparelBrief` before previewing each piece. Follow `nextStep` to gather full views, matched details, a material sweep and sewn motion. Record `apparelVerdict` in critic, maker and lead order as described in `humanoit://wizard`.
+In New Human bind the visible IDs and defining features with `apparelBrief` before previewing each piece. Follow `nextStep` to gather full views, matched details, a material sweep and front and left motion for both sewn and surface-bound clothes. Record `apparelVerdict` in critic, maker and lead order as described in `humanoit://wizard`.
 
 Only the user can accept an unfinished wizard draft with **Accept as shown**. Preserve this choice, outstanding differences and missing checks through assembly. A draft decision never confers PASS. A comparison with an accepted save establishes persistence only. Reopen the approved references to judge likeness.
 

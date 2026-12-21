@@ -1,15 +1,37 @@
-import {h,div,span,attr,clamp,button} from './ui.js'
+import {h,div,span,attr,clamp,button,component} from './ui.js'
+import {writeGaze,gazeKey} from '../posing/gaze-target.js'
 import {allExpressionPresets} from '../head/catalog.js'
 import './gaze.css'
 
 // The rig labels horizontal motion from the subject's point of view.
 export function setGaze(head,x,y){
-  if(typeof head.expression==='string')head.expression={...allExpressionPresets[head.expression]?.values}
-  head.expression??={}
-  Object.assign(head.expression,{lookX:x,lookY:y})
-  for(const key of Object.keys(head.rawExpression||{})){
-    if(/^(CTRL_expressions\.)?eyeLook(Up|Down|Left|Right)[LR]$/.test(key))delete head.rawExpression[key]
+  writeGaze(head,{x,y})
+}
+
+// A manual direction slider takes over only its own axis. Its reset also
+// restores that axis' per-eye values from the saved project.
+export function expressionControl(ctx,c,options={}){
+  if(ctx.s.look.faceFidelity===true&&(c.id==='lookX'||c.id==='lookY')){
+    const id=c.id
+    const apply=(s,source)=>{
+      ctx.gazeGoal=null
+      const raw=s.head.rawExpression??={}
+      for(const key of Object.keys(raw))if(gazeKey(key,id))delete raw[key]
+      for(const [key,value] of Object.entries(source?.rawExpression??{}))if(gazeKey(key,id))raw[key]=value
+    }
+    options={...options,onSet:s=>apply(s),
+      saved:s=>[s.head.expression?.[id]??0,...['L','R'].flatMap(side=>
+        (id==='lookX'?['Left','Right']:['Down','Up']).map(name=>{
+          const k='eyeLook'+name+side
+          return s.head.rawExpression?.[k]??s.head.rawExpression?.['CTRL_expressions.'+k]
+        }))],
+      restore:base=>ctx.edit(s=>{
+        if(base.head.expression?.[id]==null)delete s.head.expression[id]
+        else s.head.expression[id]=base.head.expression[id]
+        apply(s,base.head)
+      })}
   }
+  return component(ctx,c,s=>s.head.expression,options)
 }
 
 export function gazePad(read,change){

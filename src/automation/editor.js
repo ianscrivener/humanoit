@@ -1,4 +1,5 @@
-import {commands,permission,state} from './protocol.js'
+import {moduleFailure} from '../platform/module-errors.js'
+import {commands,permission,state,wizardNeedsFiles} from './protocol.js'
 import {editRegion} from '../clothing/wardrobe.js'
 import {CommandError} from './errors.js'
 export {CommandError}
@@ -7,6 +8,7 @@ const handlers={
   controls:()=>import('./controls.js'),
   files:()=>import('./files.js'),
   wizard:()=>import('./wizard.js'),
+  faceGroom:()=>import('./face-groom.js'),
   groom:()=>import('./groom.js'),
   outfit:()=>import('./outfit.js'),
   garmentMaps:()=>import('./garment-maps.js'),
@@ -25,6 +27,7 @@ function busyReason(ctx,name){
   if(dialog)return dialog.matches?.('.settings-window')?'Close Settings before requesting edits.':'Finish the open dialog first.'
   if(name==='humanoit_wizard_poll')return
   if(ctx.loading)return 'Wait for the editor to finish loading.'
+  if(name==='humanoit_save_project'&&document.activeElement?.matches?.('.project-name'))return 'Finish renaming the project before saving.'
   if(ctx.clothing?.baking&&!['humanoit_garment_bake_status','humanoit_cancel_garment_bake'].includes(name))return 'Wait for the clothing bake to finish.'
   if(ctx.clothing?.hasDraft())return 'Finish the clothing edit first.'
   if(ctx.hairPreview)return 'Finish the hair preview first.'
@@ -42,14 +45,14 @@ export function runEditorCommand(ctx,access,name,input,options={}){
     if(access!=='control')throw new CommandError('Inspect only. Ask the user to check Allow editor control in Settings → Integrations → AI assistant (MCP), then close Settings.')
     if((grant==='capture'||name==='humanoit_head_overview'||name==='humanoit_verify_head'||
       name==='humanoit_fit_head'&&parsed.data.intensive)&&!options.capture)throw new CommandError('Ask the user to allow viewport captures in MCP settings.')
-    const scan=name==='humanoit_wizard_update'&&parsed.data.event.type==='scan'
-    if((grant==='files'||scan)&&!options.files)throw new CommandError('Ask the user to allow project files in MCP settings.')
+    if((grant==='files'||wizardNeedsFiles(name,parsed.data))&&!options.files)throw new CommandError('Ask the user to allow project files in MCP settings.')
     if(reason)throw new CommandError(reason)
   }
   if(tool.handler){
     const {signal=new AbortController().signal,progress=()=>{}}=options
     const load=handlers[tool.handler]
     const {origin,s,body,model}=ctx
+    const target=name==='humanoit_save_project'&&[origin?.file,origin?.folderId,origin?.version,ctx.files?.folderId]
     const brush=name==='humanoit_smooth_face'
     const faceState=()=>JSON.stringify([s.head,parsed.data.point&&s.camera])
     const before=brush&&faceState()
@@ -59,6 +62,9 @@ export function runEditorCommand(ctx,access,name,input,options={}){
       signal.throwIfAborted()
       const reason=busyReason(ctx,name)
       if(reason)throw new CommandError(reason)
+      if(target&&(ctx.origin!==origin||origin?.file!==target[0]||origin?.folderId!==target[1]||
+        origin?.version!==target[2]||ctx.files?.folderId!==target[3]))
+        throw new CommandError('The active project changed. Verify the working file before saving.')
       if(brush&&(ctx.origin!==origin||ctx.s!==s||ctx.body!==body||ctx.model!==model||faceState()!==before))
         throw new CommandError('The character changed. Inspect the face and preview the brush again.')
     }
@@ -68,6 +74,10 @@ export function runEditorCommand(ctx,access,name,input,options={}){
       const result=await module.run(ctx,name,parsed.data,{signal,progress,guard,files:options.files,transfer:options.transfer})
       signal.throwIfAborted()
       return tool.outputSchema.parse(result)
+    }).catch(error=>{
+      const message=moduleFailure(error)
+      if(message)throw new CommandError(message)
+      throw error
     })
   }
   const {panel,color,garment}=parsed.data

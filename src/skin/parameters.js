@@ -1,6 +1,8 @@
+import {identityGroups} from './identity.js'
 import {libraryItems} from '../../services/content-catalog.mjs'
 // One schema for the live material, older projects and both inspector layouts.
 const groups={
+  ...identityGroups,
   'Library detail':[
     ['skinTileWidth','Tile width',110,'Width of the repeating skin sample.',40,210,1,'mm'],
     ['skinTileBump','Bump blend',65,'Blend the library bumps with the original pores.'],
@@ -88,10 +90,19 @@ const groups={
     ['skinSpots','Larger spots',4,'Irregular patches of concentrated pigment.']
   ]
 }
-export const skinGroups=Object.entries(groups).map(([name,list])=>({name,controls:list.map(
-  ([id,label,initial,tip,min=0,max=100,step=1,unit='%'])=>({id,label,default:initial,tip,min,max,step,unit})
+export const skinGroups=Object.entries(groups).map(([name,list])=>({name,fidelity:Object.hasOwn(identityGroups,name),controls:list.map(
+  ([id,label,initial,tip,min=0,max=100,step=1,unit='%',choices])=>({id,label,default:initial,tip,min,max,step,unit,choices})
 )}))
 export const skinControls=skinGroups.flatMap(g=>g.controls)
+const identityControls=skinGroups.filter(g=>g.fidelity).flatMap(g=>g.controls)
+export function validateSkinIdentity(look){
+  for(const {id,min,max,choices} of identityControls){
+    if(!Object.hasOwn(look,id))continue
+    const v=look[id]
+    if(!Number.isFinite(v)||v<min||v>max||((choices||id==='skinSpeckSeed')&&!Number.isInteger(v)))
+      throw Error('Invalid skin setting: '+id)
+  }
+}
 export const skinDefaults=Object.fromEntries(skinControls.map(c=>[c.id,c.default]))
 // Both relief choices use the same three files and share a GPU texture.
 export const skinSamples=new Map(libraryItems.filter(item=>item.kind==='skin').flatMap(item=>[
@@ -120,12 +131,12 @@ export function readSkin(look){
   for(const c of skinControls){
     const v=look[c.id]
     result[c.id]=Number.isFinite(v)?Math.max(c.min,Math.min(c.max,v)):c.default
-    if(c.id==='skinBodyTexture'||c.id==='skinPatchSeed')result[c.id]=Math.round(result[c.id])
+    if(c.choices||c.id==='skinBodyTexture'||c.id==='skinPatchSeed'||c.id==='skinSpeckSeed')result[c.id]=Math.round(result[c.id])
   }
   return result
 }
 export function applyFinish(look,key){
   // Leave the individual's underlying complexion and optical profile alone.
-  for(const g of skinGroups)if(!['Library detail','Body detail','Body pigmentation','Photo detail','Pigment','Subsurface scattering'].includes(g.name))
+  for(const g of skinGroups)if(!g.fidelity&&!['Library detail','Body detail','Body pigmentation','Photo detail','Pigment','Subsurface scattering'].includes(g.name))
     for(const c of g.controls)look[c.id]=finishes[key]?.[c.id]??c.default
 }

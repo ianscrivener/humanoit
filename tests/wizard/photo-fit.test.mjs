@@ -17,7 +17,8 @@ const mocks={
     return {angle:pair.angle,key:pair.key,marks:[],spans:[],measure:()=>({placement:{x:999}})}
   }`,
   'fit-body':`export async function fitBody(ctx,state,views,modes){
-    return {state:{...state,targets:{width:42},pose:'t'},results:modes.map(mode=>({mode,changed:1}))}
+    ctx.candidate=structuredClone(state)
+    return {state:{...state,targets:{...state.targets,width:42}},results:modes.map(mode=>({mode,changed:ctx.rejectFit?0:1}))}
   }`,
   'fit-face':`export async function fitFace(ctx,state,views){
     return {state:{...state,head:{shape:2}},info:{mode:'face',changed:1},
@@ -65,6 +66,8 @@ function fixture(t,nodeId='body'){
 
 test('body and head photo fits apply one native edit each and leave original references untouched',async t=>{
   const options=fixture(t),{ctx,state}=options
+  const edits=[]
+  options.onBodySolved=r=>edits.push(r)
   const body=await fitPhotos(options)
   assert.match(body,/Pose.*Body/)
   assert.equal(ctx.s.pose,'t')
@@ -74,6 +77,7 @@ test('body and head photo fits apply one native edit each and leave original ref
   ctx.inputs=[]
   const head=await fitPhotos({...options,nodeId:'head'})
   assert.match(head,/Face/)
+  assert.deepEqual(edits,[{applied:true}])
   assert.equal(ctx.s.head.shape,2)
   assert.deepEqual(ctx.inputs,[['Front','blob:face-front',false],['Left','blob:face-side',false]])
   assert.deepEqual(ctx.s.attachments,{referenceFront:{x:12}})
@@ -101,4 +105,71 @@ test('rejects locked, paused, missing or external inputs without invoking a dete
   delete state.nodes.previews.outputs['body-front']
   await assert.rejects(fitPhotos(options),/separate fitting image/)
   assert.deepEqual(ctx.inputs,[])
+})
+
+test('artist pins and custom stance survive by default, opt-in refit keeps portrait angles and estimates',async t=>{
+  const options=fixture(t),{ctx}=options
+  Object.assign(ctx.s,{targets:{1:80,2:60},fitTargets:{1:78,2:60},solved:[1],pose:'a',amount:50,
+    angles:{head:[1,2,3],upperarm_l:[0,1,0]},translations:{root:[1,2,3]},poseOffsets:{root:[0,0,0,0,0,0]},
+    poseGround:1,footContact:{},fittedArms:true})
+  const before=structuredClone(ctx.s)
+  assert.match(await fitPhotos(options),/Kept 1 artist pin and custom stance/)
+  assert.deepEqual(ctx.candidate,before)
+  assert.deepEqual(ctx.s.angles,before.angles)
+  ctx.s=structuredClone(before)
+  assert.match(await fitPhotos({...options,refitOnCopy:true,checkCopy(){}}),/Released 1 pin/)
+  assert.deepEqual(ctx.candidate.targets,{2:60})
+  assert.deepEqual(ctx.candidate.fitTargets,{2:60})
+  assert.equal(ctx.candidate.solved,null)
+  assert.deepEqual(ctx.s.angles,{head:[1,2,3]})
+  assert.equal(ctx.s.pose,'t')
+  assert.equal(ctx.s.amount,100)
+  assert.equal(ctx.s.poseOffsets,null)
+  assert.deepEqual(ctx.s.translations,{})
+  assert.equal(ctx.s.poseGround,undefined)
+  assert.equal(ctx.s.targets[1],undefined)
+  assert.equal(ctx.writes.length,2)
+})
+
+test('rejected or cancelled copy refits leave original constraints untouched',async t=>{
+  const options={...fixture(t),refitOnCopy:true,checkCopy(){}},{ctx}=options
+  Object.assign(ctx.s,{targets:{1:80},pose:'stride',angles:{hand_r:[0,1,2]}})
+  const before=structuredClone(ctx.s)
+  let outcome
+  options.onBodySolved=r=>{outcome=r}
+  ctx.rejectFit=true
+  assert.match(await fitPhotos(options),/Kept original/)
+  assert.equal(outcome.applied,false)
+  ctx.rejectFit=false
+  ctx.afterSolve=()=>options.controller.abort()
+  await assert.rejects(fitPhotos(options),{name:'AbortError'})
+  assert.equal(ctx.writes.length,0)
+  assert.deepEqual(ctx.s,before)
+})
+
+test('final measurements use fresh signed sections and vertical arm displacement',async()=>{
+  const {bodyResiduals}=await import('../../src/app/auto-align/body-residuals.js')
+  const view={angle:'Front',marks:[{key:15,id:0,photo:{y:.1}}],pointFor:()=>()=>({y:.58}),
+    measure:()=>({placement:{y:0,height:1}}),
+    sample(){this.spans=[{region:'torso0.61',width:.31,lo:-.15,hi:.15},{region:'calf00.34',width:.08,lo:-.05,hi:.05}]}}
+  assert.match(bodyResiduals([view],{}),/wrist L 20 mm low.*calf -20.*waist \+10/)
+  assert.match(bodyResiduals([],{}),/No reliable/)
+})
+
+test('captured empty frames and support locks are protected even at full T stance',async t=>{
+  const options=fixture(t),{ctx}=options
+  Object.assign(ctx.s,{pose:'t',amount:100,angles:{},translations:{},poseOffsets:{}})
+  await assert.rejects(fitPhotos({...options,refitOnCopy:true}),/working copy/)
+  ctx.supports=new Map([['hand_l',{}]])
+  await assert.rejects(fitPhotos(options),/support locks/)
+  ctx.supports.clear()
+  ctx.afterSolve=()=>ctx.supports.set('foot_r',{})
+  await assert.rejects(fitPhotos(options),/changed/)
+  assert.equal(ctx.writes.length,0)
+  ctx.afterSolve=null
+  ctx.supports.clear()
+  assert.match(await fitPhotos(options),/custom stance/)
+  assert.deepEqual(ctx.s.poseOffsets,{})
+  await fitPhotos({...options,refitOnCopy:true,checkCopy(){}})
+  assert.equal(ctx.s.poseOffsets,null)
 })

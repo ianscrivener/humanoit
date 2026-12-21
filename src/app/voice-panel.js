@@ -2,6 +2,8 @@ import {ensureCompanion,localFetch} from '../platform/companion.js'
 import {attr,button,div,download,h,icon,info,pressed,readFile,select,slug,span,titleRow,toggle,tool} from './ui.js'
 import {getAsset,saveAsset} from './storage.js'
 import {readVoice,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,waveform} from '../motion/voice.js'
+import {performanceFps,performanceSlot,readPerformance} from '../motion/performance-take.js'
+import {faceCapture} from './face-capture.js'
 import './voice.css'
 
 const accept='audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm'
@@ -43,12 +45,21 @@ async function bake(ctx,file){
 
 export function voiceLibrary(ctx){
   let key,rate=1,loop=false
+  const settings={smoothing:.045,gain:1,calibration:.25}
   const current=()=>ctx.s.attachments[key]
   const configure=audio=>{audio.loop=loop;audio.playbackRate=rate}
   async function load(){
-    const item=current()
+    const item=current(),read=performanceSlot(key)?readPerformance:readVoice
     const data=new Uint8Array(await getAsset(item.id))
-    return readVoice(data,ctx.body.head.rawControls,item)
+    return read(data,ctx.body.head.rawControls,item)
+  }
+  async function exportCurves(){
+    const item=current()
+    await ctx.task('Reading face curves…',async()=>{
+      const bytes=new Uint8Array(await getAsset(item.id))
+      readPerformance(bytes,ctx.body.head.rawControls,item)
+      download(bytes,slug(basename(item.name))+'.csv','text/csv')
+    })
   }
   async function exportTake(){
     const studio=ctx.stage.figure.studio
@@ -57,24 +68,39 @@ export function voiceLibrary(ctx){
     if(!await confirmHairExport(groom,studio?.asset,studio?.assetId).catch(e=>{ctx.error(e);return false}))return
     const item=current()
     ctx.motion.stop()
-    await ctx.task('Exporting voice animation…',async()=>{
+    const face=performanceSlot(key)
+    await ctx.task(face?'Exporting face animation…':'Exporting voice animation…',async()=>{
       const clip=await load()
       const {zipSync}=await import('fflate')
-      const {exportVoice}=await import('../rig/local.js')
+      const {exportVoice,exportPerformance}=await import('../rig/local.js')
       const name=slug(basename(item.name))
-      const glb=await ctx.eyes.still(()=>exportVoice(ctx,name,clip))
+      const glb=await ctx.eyes.still(()=>(face?exportPerformance:exportVoice)(ctx,name,clip))
       const ext=item.name.match(/\.(wav|mp3|m4a|ogg|flac|aac|webm|opus|aif|aiff)$/i)?.[0]||'.audio'
-      const files={[name+'.glb']:glb,[name+ext]:clip.audioBytes}
+      const files={[name+'.glb']:glb}
+      if(!face)files[name+ext]=clip.audioBytes
       includeHairNotice(files,groom,studio?.asset,studio?.assetId)
-      download(zipSync(files,{level:1}),name+'-voice.zip','application/zip')
+      download(zipSync(files,{level:1}),name+(face?'-face.zip':'-voice.zip'),'application/zip')
     })
   }
   function panel(area,api){
-    const items=Object.entries(ctx.s.attachments).filter(([slot])=>voiceSlot(slot)).reverse()
+    const items=Object.entries(ctx.s.attachments).filter(([slot])=>voiceSlot(slot)||performanceSlot(slot)).reverse()
     if(!current())key=items[0]?.[0]
     const item=current()
+    const face=performanceSlot(key)
+    const kind=face?'face performance':'voice'
+    async function save({name,bytes,meta,missed}){
+      const entry=await ctx.task('Keeping face performance…',()=>saveAsset(bytes,name,meta))
+      if(!entry||!area.isConnected)return
+      key='performance_'+entry.id
+      if(current())ctx.panel(true)
+      else ctx.edit(s=>{s.attachments[key]=entry},'commit',{scene:false,panel:true})
+      ctx.focus('head')
+      api.start(0,0)
+      ctx.notify((missed?missed+' untracked frames. ':'')+'Save the project to keep this face performance.')
+    }
+    const capture=api.beginCapture&&faceCapture(ctx,area,api,save,settings)
     async function add(file){
-      if(!file||ctx.loading||!area.isConnected)return
+      if(!file||ctx.loading||!area.isConnected||area.classList.contains('capturing'))return
       api.stop()
       const entry=await ctx.task('Reading recording…',()=>bake(ctx,file))
       if(!entry)return
@@ -92,14 +118,16 @@ export function voiceLibrary(ctx){
     area.ondragleave=e=>{if(!area.contains(e.relatedTarget))intro.classList.remove('dragging')}
     area.ondrop=e=>{
       e.stopPropagation();e.preventDefault();intro.classList.remove('dragging')
-      add(e.dataTransfer.files[0])
+      const file=e.dataTransfer.files[0]
+      if(capture&&file&&(file.type.startsWith('video/')||/\.(mp4|mov|m4v|json|zip)$/i.test(file.name)))capture(file)
+      else add(file)
     }
     if(!item)return ()=>{}
     const clock=span('motion-clock')
-    const play=tool('Play','Play voice',api.play,'forward')
-    const stop=tool('Square','Stop voice',api.stop)
+    const play=tool('Play','Play '+kind,api.play,'forward')
+    const stop=tool('Square','Stop '+kind,api.stop)
     const focus=tool('ScanFace','Focus face',()=>ctx.focus('head'))
-    const speed=select('Voice speed',[[.5,'0.5×'],[.75,'0.75×'],[1,'1×'],[1.25,'1.25×'],[1.5,'1.5×']],rate,v=>{
+    const speed=select(face?'Face speed':'Voice speed',[[.5,'0.5×'],[.75,'0.75×'],[1,'1×'],[1.25,'1.25×'],[1.5,'1.5×']],rate,v=>{
       rate=+v
       const {audio}=api.state()
       if(audio)configure(audio)
@@ -109,7 +137,7 @@ export function voiceLibrary(ctx){
       const {audio}=api.state()
       if(audio)configure(audio)
     })
-    const range=attr(h('input','motion-time'),{type:'range',min:0,max:item.duration,step:'any','aria-label':'Voice time'})
+    const range=attr(h('input','motion-time'),{type:'range',min:0,max:item.duration,step:'any','aria-label':face?'Face time':'Voice time'})
     const bars=div('voice-bars',item.peaks.map(p=>{
       const bar=h('i')
       bar.style.height=Math.max(4,p)+'%'
@@ -141,26 +169,28 @@ export function voiceLibrary(ctx){
       const remove=tool('Trash2','Remove '+take.name,()=>{
         api.stop()
         ctx.edit(s=>{delete s.attachments[slot]},'commit',{scene:false,panel:true})
-        ctx.notify('Removed recording and animation. Undo to restore.')
+        ctx.notify(performanceSlot(slot)?'Removed face performance. Undo to restore.':'Removed recording and animation. Undo to restore.')
       })
       list.append(div('voice-take',pick,remove))
     }
     area.append(div('motion-group voice-takes',h('h3','','Project recordings'),list,
-      info('Save the project to keep the original sound and baked animation together.')))
-    const exportButton=button('Export GLB and audio',exportTake,'Download','secondary fill')
+      info(items.some(([slot])=>performanceSlot(slot))?'Save the project to keep face curves and voice recordings.':'Save the project to keep the original sound and baked animation together.')))
+    const exportButton=button(face?'Export animated GLB':'Export GLB and audio',exportTake,'Download','secondary fill')
     exportButton.disabled=item.duration>180
-    area.append(div('pad stack',exportButton,info(exportButton.disabled?'GLB export supports up to 3 minutes. The full take stays in your project.':'ZIP includes the animated rig and original recording as separate files. Simulated garments are omitted.')))
+    area.append(div('pad stack',exportButton,
+      face&&button('Download face CSV',exportCurves,'Download','secondary fill'),
+      info(face?'The GLB animates the fitted face. Pair the CSV with a body clip in Creator sequences.':exportButton.disabled?'GLB export supports up to 3 minutes. The full take stays in your project.':'ZIP includes the animated rig and original recording as separate files. Simulated garments are omitted.')))
     let filled=0
     return ()=>{
       const {active,playing,loading,time,measuredRate,cached,buffering}=api.state()
-      const text=playing?'Pause voice':'Play voice'
+      const text=(playing?'Pause ':'Play ')+kind
       if(play.title!==text){
         play.replaceChildren(icon(playing?'Pause':'Play'))
         play.setAttribute('aria-label',play.title=text)
       }
-      const status=loading?'Preparing motion…':buffering?'Seeking…':playing?'Playing':cached?'Baked · Cached':'Voice take'
+      const status=loading?'Preparing motion…':buffering?'Seeking…':playing?'Playing':cached?'Baked · Cached':face?'Face · '+item.source:'Voice take'
       if(label.textContent!==status)label.textContent=status
-      const fps=playing?(measuredRate?measuredRate+' fps live':''):voiceFps+' fps face'
+      const fps=playing?(measuredRate?measuredRate+' fps live':''):(face?performanceFps:voiceFps)+' fps face'
       if(meter.textContent!==fps)meter.textContent=fps
       stop.disabled=!active&&!loading;keep.disabled=!active||loading||buffering;play.disabled=loading
       clock.textContent=timecode(time)+' / '+timecode(item.duration)
@@ -171,5 +201,6 @@ export function voiceLibrary(ctx){
       while(filled>next)bars.children[--filled].classList.remove('played')
     }
   }
-  return {panel,load,configure,get item(){return current()}}
+  return {panel,load,configure,get item(){return current()},get rate(){return rate},get loop(){return loop},
+    get fps(){return performanceSlot(key)?performanceFps:voiceFps}}
 }

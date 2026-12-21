@@ -27,10 +27,24 @@ export async function run(ctx,name,args,{signal,progress}){
         throw new CommandError('The active project changed. Nothing was saved. Verify the working copy with humanoit_list_projects.')
       if(!args.name&&(!current()?.endsWith('.humanoit')||!ctx.origin.version))
         throw new CommandError('Supply a new name to save this document as a .humanoit project.')
-      progress('Saving project…')
-      try{await ctx.files.saveProject(args.name,signal)}
+      if(args.mode&&(!args.expectedFile?.endsWith('.humanoit')||!ctx.origin.version||
+        (args.mode==='checkpoint')!==!!args.name))throw new CommandError('Verify the active working file and save mode.')
+      progress(args.mode==='autosave'?'Checking project recovery…':'Saving project…')
+      try{
+        if(args.mode==='autosave'){
+          const status=await ctx.files.queueSave(signal)
+          return {file:args.expectedFile,status}
+        }
+        if(args.mode==='checkpoint'){
+          await ctx.files.checkpoint(args.name,signal)
+          return {file:args.name+'.humanoit',status:'saved'}
+        }
+        await ctx.files.saveProject(args.name,signal)
+        if(args.mode==='flush')return {file:args.expectedFile,status:'saved'}
+      }
       catch(e){
         if(e.status===409)throw new CommandError('That name is taken or the file changed on disk. Save As with a new name.')
+        if(args.mode==='autosave')throw new CommandError('Autosave could not be verified. Check the working file and flush before continuing.')
         throw new CommandError('Could not save. Check folder permissions and editor warnings.')
       }
       return {file:current()}

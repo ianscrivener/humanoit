@@ -3,14 +3,52 @@ import './panel.css'
 import {download} from '../app/download.js'
 import {skinValues,readSkinFile} from './file.js'
 export {skinValues}
+import {accents} from './identity.js'
+import {skinMotionControls} from './motion-panel.js'
+import {tonePicker} from './tone.js'
 import {inspectCheek} from './focus.js'
 import {skinGroups,skinDefaults,skinLibrary,tones,finishes,views,applyFinish} from './parameters.js'
 
+function panelGroups(epic,fidelity){
+  const groups=skinGroups.filter(g=>(epic||g.name!=='Body detail')&&!g.fidelity)
+  if(!fidelity)return groups
+  const [identity,local,specks]=skinGroups.filter(g=>g.fidelity)
+  const [spots]=groups.splice(groups.findIndex(g=>g.name==='Freckles & spots'),1)
+  return [identity,local,{...spots,controls:[...spots.controls,...specks.controls]},...groups]
+}
+function field(c){
+  const reset=`<button aria-label="Reset ${c.label}" title="Reset ${c.label}">↺</button>`
+  if(c.choices)return `<div class="sk-choice read-row" data-control="${c.id}" title="${c.tip}">
+    <label for="sk-${c.id}">${c.label}</label>
+    <select id="sk-${c.id}">${c.choices.map((label,i)=>`<option value="${i}">${label}</option>`).join('')}</select>${reset}
+  </div>`
+  return `<div class="sk-row" data-control="${c.id}" title="${c.tip}">
+    <div><label for="sk-${c.id}">${c.label}</label><input type="number" aria-label="${c.label} value" step="${c.step}" min="${c.min}" max="${c.max}"><span>${c.unit}</span>${reset}</div>
+    <input id="sk-${c.id}" type="range" aria-label="${c.label}" min="${c.min}" max="${c.max}" step="${c.step}">
+  </div>`
+}
+function localRegions(box){
+  const label=document.createElement('label')
+  label.className='sk-view sk-regions'
+  label.textContent='Area'
+  const menu=document.createElement('select')
+  for(const [key,name] of accents)menu.add(new Option(name,key))
+  label.append(menu)
+  box.querySelector('summary').after(label)
+  menu.onchange=()=>{
+    for(const row of box.querySelectorAll('.sk-row')){
+      row.classList.toggle('sk-other-region',!row.dataset.control.startsWith('skinLocal'+menu.value))
+    }
+  }
+  menu.onchange()
+}
+
 // Inspector state is local. Diagnostic channels never go into a saved look.
-export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,onMacro,packages,open=new Map()}){
+export function skinPanel({ctx,read,change,base,saved,resetLabel,focus,stage,view,onMacro,packages,open=new Map()}){
   const root=document.createElement('div')
   const epic=stage.figure.body.engine==='epic'
-  const groups=skinGroups.filter(g=>epic||g.name!=='Body detail')
+  const fidelity=read().faceFidelity===true
+  const groups=panelGroups(epic,fidelity)
   root.className='skin-panel'
   root.innerHTML=`
     <div class="sk-intro">
@@ -23,13 +61,10 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
       <div class="sk-colors">${tones.map(t=>`<button aria-label="Skin tone ${t}" title="${t}" style="background:${t}"></button>`).join('')}</div>
       <label class="sk-view">Finish<select aria-label="Skin finish">${Object.keys(finishes).map(v=>'<option>'+v+'</option>').join('')}<option disabled>Custom</option></select></label>
     </div>
-    ${groups.map(({name,controls})=>`<details ${name==='Library detail'?'class="sk-library"':''} ${(open.get(name)??['Library detail','Body detail','Pigment'].includes(name))?'open':''}>
+    ${groups.map(({name,controls})=>`<details ${name==='Library detail'?'class="sk-library"':''} ${(open.get(name)??['Skin identity','Library detail','Body detail','Pigment'].includes(name))?'open':''}>
       <summary>${name}</summary>
       ${name==='Photo detail'?'<div class="sk-actions"><button class="sk-map">Remove photo detail</button></div>':''}
-      ${controls.map(c=>`<div class="sk-row" data-control="${c.id}" title="${c.tip}">
-        <div><label for="sk-${c.id}">${c.label}</label><input type="number" aria-label="${c.label} value" step="${c.step}" min="${c.min}" max="${c.max}"><span>${c.unit}</span><button aria-label="Reset ${c.label}" title="Reset ${c.label}">↺</button></div>
-        <input id="sk-${c.id}" type="range" aria-label="${c.label}" min="${c.min}" max="${c.max}" step="${c.step}">
-      </div>`).join('')}
+      ${controls.map(field).join('')}
     </details>`).join('')}
     <div class="sk-files"><button>Import skin</button><button>Save skin</button><input type="file" accept=".json" hidden></div>
     <p role="status"></p>`
@@ -40,6 +75,8 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
   const openPackages=one('.sk-packages')
   if(packages)openPackages.onclick=packages
   const rows=[]
+  const picker=fidelity?tonePicker(edit):null
+  if(picker)one('.sk-tone').after(picker.root)
   const material=stage.figure.surface.material
   const textureStatus=document.createElement('p')
   const textureChanged=()=>{
@@ -64,21 +101,23 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
     remove.disabled=!look.faceMap
     remove.textContent=look.faceMap?'Remove photo detail':'No photo detail yet'
     color.value=s.skin||base()
-    one('output').textContent=color.value.toUpperCase()
+    one('.sk-tone output').textContent=color.value.toUpperCase()
+    picker?.refresh(color.value,s)
     chips.forEach((b,i)=>b.setAttribute('aria-pressed',tones[i]===color.value))
     for(const {c,bar,num,button,row} of rows){
       const v=s[c.id]
-      if(document.activeElement!==num)num.value=v
+      if(num&&document.activeElement!==num)num.value=v
       bar.value=v
       row.style.setProperty('--amount',((v-c.min)/(c.max-c.min))*100+'%')
       button.disabled=v===initial[c.id]
       if(saved){
-        button.title='Reset '+c.label+' to '+resetLabel()+' · '+initial[c.id]+c.unit
+        button.title='Reset '+c.label+' to '+resetLabel()+' · '+(c.choices?.[initial[c.id]]??initial[c.id]+c.unit)
         row.classList.toggle('changed',!button.disabled)
       }
     }
     finish.value=matches.find(([,values])=>values.every(([id,v])=>v===s[id]))?.[0]||'Custom'
     inspect.selectedIndex=stage.figure.surface.uniforms.skinLight.value.z
+    motion?.refresh()
   }
   function edit(fn,phase='commit'){
     status.textContent=''
@@ -86,6 +125,10 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
     refresh()
   }
   function diagnostic(i){
+    if(i&&motion){
+      stage.figure.surface.uniforms.skinMotionView.value=0
+      motion.refresh()
+    }
     stage.figure.surface.uniforms.skinLight.value.z=i
     inspect.selectedIndex=i
     stage.render()
@@ -108,7 +151,17 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
   chips.forEach((b,i)=>b.onclick=()=>edit(look=>look.skin=tones[i]))
   finish.onchange=()=>{const key=finish.value;edit(look=>applyFinish(look,key))}
   one('.sk-map').onclick=()=>edit(look=>{delete look.faceMap})
-  one('.sk-reset').onclick=()=>{diagnostic(0);edit(look=>Object.assign(look,saved?skinValues(saved()):{...skinDefaults,skinLibrary:'procedural',skin:base(),faceMap:null}))}
+  one('.sk-reset').onclick=()=>{
+    diagnostic(0)
+    if(motion)stage.figure.surface.uniforms.skinMotionView.value=0
+    edit(look=>{
+      const initial=saved?skinValues(saved()):{...skinDefaults,skinLibrary:'procedural',skin:base(),faceMap:null}
+      for(const key of ['skinMotion','skinMotionProcedural','skinMotionColor','skinMotionRelief']){
+        if(!(key in initial))delete look[key]
+      }
+      Object.assign(look,initial)
+    })
+  }
   all('details').forEach((box,i)=>{
     const {name,controls}=groups[i]
     if(name==='Body detail'&&!stage.figure.surface.uniforms.bodyDetailMap.value){
@@ -131,18 +184,25 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
       box.append(textureStatus)
     }
     box.ontoggle=()=>{if(box.isConnected&&!box.hasAttribute('data-filter'))open.set(name,box.open)}
-    box.querySelectorAll('.sk-row').forEach((row,j)=>{
+    if(name==='Local accents')localRegions(box)
+    box.querySelectorAll('.sk-row,.sk-choice').forEach((row,j)=>{
       const c=controls[j],[num,bar]=row.querySelectorAll('input'),button=row.querySelector('button')
-      if(c.id==='skinBodyTexture'){
-        // Fetch only the final selection when dragging across the nine sets.
-        bar.oninput=()=>{num.value=bar.value}
-        bar.onchange=()=>edit(look=>look[c.id]=+bar.value)
-      }else bind(bar,look=>look[c.id]=+bar.value)
       button.onclick=()=>edit(look=>look[c.id]=saved?skinValues(saved())[c.id]:c.default)
       if(saved){
         button.classList.add('reset-value')
         row.querySelector('label').ondblclick=()=>button.click()
       }
+      if(c.choices){
+        const select=row.querySelector('select')
+        select.onchange=()=>edit(look=>look[c.id]=+select.value)
+        rows.push({c,bar:select,button,row})
+        return
+      }
+      if(c.id==='skinBodyTexture'){
+        // Fetch only the final selection when dragging across the nine sets.
+        bar.oninput=()=>{num.value=bar.value}
+        bar.onchange=()=>edit(look=>look[c.id]=+bar.value)
+      }else bind(bar,look=>look[c.id]=+bar.value)
       num.onkeydown=e=>{
         if(e.key==='Escape'){num.value=bar.value;e.stopPropagation();num.blur()}
         if(e.key==='Enter')num.blur()
@@ -156,7 +216,9 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
       rows.push({c,bar,num,button,row})
     })
   })
-  const file=one('[type=file]'),[load,save]=all('.sk-files button')
+  const motion=fidelity?skinMotionControls({ctx,read,edit,stage,open,diagnostic}):null
+  if(motion)one('details').after(motion.root)
+  const file=one('.sk-files [type=file]'),[load,save]=all('.sk-files button')
   load.onclick=()=>file.click()
   file.onchange=async()=>{
     const item=file.files[0]
@@ -176,6 +238,7 @@ export function skinPanel({read,change,base,saved,resetLabel,focus,stage,view,on
   refresh()
   return {root,refresh,clearView:()=>{
     material.removeEventListener('bodytexture',textureChanged)
+    motion?.clearView()
     if(inspect.selectedIndex&&stage.renderer.domElement.isConnected)diagnostic(0)
   }}
 }

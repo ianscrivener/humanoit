@@ -1,3 +1,4 @@
+import {performanceSettings} from '../head/performance.js'
 import {previewBody} from './preview-body.js'
 import {eyePreview} from '../portrait/eye-preview.js'
 import * as T from 'three'
@@ -6,6 +7,7 @@ import {readEpic} from '../epic/archive.js'
 import {loadHead} from '../head/index.js'
 import {createSurface,studioLook} from '../studio/fabric.js'
 import {createPortrait} from '../portrait/index.js'
+import {fiberShadows} from '../portrait/fiber-shadow.js'
 import {makeLight} from '../studio/rig-light.js'
 
 export function portraitLighting(lights,look){
@@ -36,7 +38,7 @@ export async function createViewport(host){
   // This welded preview has no texture tiles. Leave room for the
   // scatter pass on WebGL devices with 16 fragment texture units.
   surface.material.defines.FACE_LAB=1
-  const portrait=createPortrait(data,surface.uniforms.eyeClosure.value)
+  const portrait=createPortrait(data,surface.uniforms.eyeClosure.value,surface.uniforms.lashShadow)
   const ids=[]
   for(let j=0;j<triangles.length;j+=3){
     const [a,b,c]=triangles.subarray(j,j+3)
@@ -65,21 +67,24 @@ export async function createViewport(host){
   const ray=new T.Raycaster(),pos=geometry.attributes.position
   const view={yaw:0,pitch:0,roll:0,height:283,x:0,y:0}
   const scatter=createScatter(gl,mesh,portrait.group)
+  fiberShadows(mesh,portrait)
   let scatterAmount=0
   let fitted,previewPose,current
   function animateEyes(sample){
     if(!fitted||fitted.head?.inspectTeeth)return false
     if(sample){
       previewPose??=eyePreview({head,anchor},geometry,portrait,fitted,current)
-      previewPose.update(sample)
+      surface.motion.frame(previewPose.update(sample))
     }else{
       if(!previewPose)return false
       previewPose.restore();previewPose=null
+      surface.motion.frame(fitted.head?.raw)
     }
     return true
   }
   function fit(state,preview='',clay=false){
-    const settings=preview?{...state.head,expression:preview,rawExpression:{}}:state.head
+    const face=performanceSettings(state)
+    const settings=preview?{...face,expression:preview,rawExpression:{}}:face
     current=settings
     previewPose=null
     const positions=state.previewBody==='asian'?asian:anchor
@@ -91,7 +96,7 @@ export async function createViewport(host){
     const look={...studioLook,...state.look,shade:clay?'clay':'studio'}
     scatterAmount=clay?0:look.portraitScatter
     portrait.update(fitted,{...look,skin:new T.Color(look.skin),hairColor:new T.Color(look.hairColor),mode:look.shade})
-    surface.update(look,portrait.tint)
+    surface.update(look,portrait.tint,false,fitted.head??null,head.rawControls)
     portraitLighting(lights,look)
   }
   function render(){

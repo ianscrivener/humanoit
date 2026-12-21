@@ -12,6 +12,7 @@ import {pairedEditor} from '../../mcp/paired-editor.mjs'
 import {mcpPorts} from '../../companion/ports.mjs'
 import {endpoint,sign,signingKey,editorSuspend} from '../../src/automation/protocol.js'
 import {editorSession} from '../../src/automation/session.js'
+import {pairedTab} from './paired-tab.mjs'
 
 const origin='http://127.0.0.1:5850'
 const inspect='humanoit_inspect',poll='humanoit_wizard_poll'
@@ -242,29 +243,7 @@ test('a tool result from an incompatible version is rejected without losing the 
 })
 
 test('a newer tool cannot switch off MCP, and renewal keeps an authorized scan revocable',async t=>{
-  t.mock.timers.enable({apis:['setTimeout']})
-  let socket
-  class TabSocket{
-    static OPEN=1
-    readyState=1
-    constructor(){socket=this}
-    send(data){this.last=JSON.parse(data)}
-  }
-  const prefs=new Map()
-  const localStorage={getItem:key=>prefs.get(key),setItem:(key,value)=>prefs.set(key,value)}
-  for(const [key,value] of Object.entries({WebSocket:TabSocket,window:new EventTarget(),location:{origin},localStorage})){
-    const original=Object.getOwnPropertyDescriptor(globalThis,key)
-    Object.defineProperty(globalThis,key,{value,configurable:true})
-    t.after(()=>original?Object.defineProperty(globalThis,key,original):delete globalThis[key])
-  }
-  const assistant=editorSession({files:{folderId:'fixture'},origin:{id:'fixture'}})
-  assistant.enable(true,null,{capture:true,files:true})
-  const first=await assistant.pairingLine()
-  const code=first.match(/with code ([a-f0-9-]+)/)[1]
-  t.mock.timers.tick(2000)
-  socket.onopen()
-  const signature=await sign(code,socket.last.nonce,'bridge')
-  await socket.onmessage({data:JSON.stringify({signature})})
+  const {assistant,socket,code}=await pairedTab(t,editorSession,{files:{folderId:'fixture'},origin:{id:'fixture'}})
   const scan=assistant.scanSignal
   assert.equal(scan.aborted,false)
   const id=crypto.randomUUID()

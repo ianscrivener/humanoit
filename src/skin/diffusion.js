@@ -46,11 +46,27 @@ export function diffusionMap(){
   return texture
 }
 
+// Treat the analytical lobe as the unresolved part of the coat. At
+// glancing angles a strand covers more of the projected skin. Bound the
+// path at the silhouette and give the lobe back as the ribbons fade into
+// the distant diffuse film, which has no strand reflection of its own.
+export const fuzzGLSL=`
+float unresolvedFuzz(float amount,float facing,float area,float fade){
+  float path=area/max(.05,facing);
+  float remaining=exp(-path/max(.001,amount));
+  return amount*mix(remaining,1.,fade);
+}
+`
+
 export const diffusionGLSL=`
+${fuzzGLSL}
+#ifdef FACIAL_FIBERS
+uniform float fiberBlend;
+#endif
 uniform sampler2D skinDiffusion;
 uniform vec2 skinRenderFlags;
 uniform vec4 skinSpread,skinBack,skinLight;
-float skinExposure,skinWeight,skinOilWeight,skinFilmWidth,skinCurvature;
+float skinExposure,skinWeight,skinOilWeight,skinFilmWidth,skinCurvature,skinFuzzWeight,earRecess;
 vec3 skinMacroNormal,skinEnergy;
 vec3 diffuseProfile(float cosine,vec3 curvature){
   vec3 uv=(sqrt(clamp(curvature/1.5,0.,1.))*64.+.5)/65.;
@@ -86,6 +102,13 @@ void RE_Direct_Dermal(const in IncidentLight light, const in vec3 pos, const in 
     float amount=film*cosmetics.y;
     sheen=mix(sheen*(1.-fresnel*amount),BRDF_GGX(L,V,N,coat),amount);
   }
+  // A grazing light behind the ear cannot reach the floor of the bowl
+  // through its outer wall. Preserve the reflection from frontal lamps
+  // and the diffuse return transmitted through thin cartilage.
+  if(earRecess>0.){
+    float rim=(1.-smoothstep(-.48,.08,dot(L,V)))*(1.-smoothstep(.49,.81,t));
+    sheen*=1.-.998*earRecess*rim;
+  }
   sum.directSpecular+=nl*light.color*sheen;
 
   vec3 scatter=skinSpread.rgb*skinCurvature;
@@ -116,7 +139,7 @@ void RE_Direct_Dermal(const in IncidentLight light, const in vec3 pos, const in 
   skinEnergy+=lit*(abs(delta)+trans);
 
   float fuzz=pow(1.-saturate(dot(skinMacroNormal,V)),3.)*(.14+.86*max(t,0.));
-  sum.directSpecular+=light.color*fuzz*skinLight.y*.19*skinWeight;
+  sum.directSpecular+=light.color*fuzz*skinFuzzWeight*.19*skinWeight;
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Dermal
@@ -136,6 +159,21 @@ float ky=length(dFdy(skinMacroNormal))/max(1.e-5,1000.*length(dy));
 skinCurvature=mix(vOptics.x,max(vOptics.x,min(1.5,max(kx,ky))),outerLip);
 skinWeight=max(skinWeight,skinExposure*outerLip);
 skinEnergy=vec3(0.);
+earRecess=0.;
+float earX=abs(vForm.x);
+if(skinPoreOffset.w>0.&&earX>.065){
+  vec3 bowl=abs(vec3(earX,vForm.yz)-vec3(.076,1.575,.013));
+  vec3 hollow=1.-smoothstep(vec3(.006,.010,.011),vec3(.011,.022,.022),bowl);
+  earRecess=hollow.x*hollow.y*hollow.z*(1.-smoothstep(.92,.995,vShade.x));
+}
+skinFuzzWeight=skinLight.y;
+#ifdef FACIAL_FIBERS
+// Use rest coordinates so a hand brought up to the cheek keeps its own finish.
+if(vFiberLight.z>0.&&vForm.y>1.46&&vForm.z>.018){
+  float viewCos=isOrthographic?skinMacroNormal.z:dot(skinMacroNormal,facingView);
+  skinFuzzWeight=unresolvedFuzz(skinLight.y,viewCos,vFiberLight.z,fiberBlend);
+}
+#endif
 skinOilWeight=surface.oil;
 skinFilmWidth=clamp(.49-.214*skinOil.y-.04*surface.sweat+2.8*surface.relief.variance,.245,.55);
 `

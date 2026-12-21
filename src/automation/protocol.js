@@ -5,6 +5,7 @@ import {commands as design} from './design-protocol.js'
 import {commands as files} from './files-protocol.js'
 import {commands as wizard} from './wizard-protocol.js'
 import {commands as outfit} from './outfit-protocol.js'
+import {commands as faceGroom} from './face-groom-protocol.js'
 import {commands as groom} from './groom-protocol.js'
 import {commands as garmentMaps} from './garment-maps-protocol.js'
 import {commands as garmentFit} from './garment-fit-protocol.js'
@@ -35,7 +36,7 @@ export const commands={
   ...group('garmentCapture',garmentCapture),...group('outfit',sewing),
   ...group('garmentImport',garmentImport),...group('garmentBake',garmentBake),
   ...group('wizard',wizard),...group('outfit',outfit),...group('groom',groom),
-  ...group('design',design),
+  ...group('design',design),...group('faceGroom',faceGroom),
   humanoit_inspect:{
     description:'Check access, active panel, hair and garment IDs and colors. No filenames or images.',
     inputSchema:z.strictObject({}),readOnly:true
@@ -54,6 +55,13 @@ export const commands={
   }
 }
 
+// These wizard jobs need file access until completion, even after the
+// scheduling command has returned its receipt.
+export function wizardNeedsFiles(name,args){
+  const event=name==='humanoit_wizard_update'&&args?.event
+  return event?.type==='scan'||event?.type==='fitPhotos'&&event.refitOnCopy===true
+}
+
 export function permission(name,args){
   if(Object.hasOwn(design,name))return 'files'
   if(name==='humanoit_inspect')return 'inspect'
@@ -62,6 +70,7 @@ export function permission(name,args){
   if(Object.hasOwn(wizard,name))return 'capture'
   if((name==='humanoit_read_pattern'||name==='humanoit_set_pattern')&&args?.id)return 'files'
   if(Object.hasOwn(groom,name)||Object.hasOwn(headfit,name))return 'files'
+  if(name==='humanoit_paint_face_hair')return 'capture'
   if(name==='humanoit_check_garment_motion'||name==='humanoit_capture'||name==='humanoit_smooth_face'&&args?.point)return 'capture'
   if(Object.hasOwn(files,name)||Object.hasOwn(fit,name))return 'files'
   return 'control'

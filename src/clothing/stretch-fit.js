@@ -7,7 +7,7 @@ import {sandTop} from './sand-top.js'
 import {sandShorts} from './sand-shorts.js'
 
 export const stretchCuts={
-  projectShoes:[cutProjectGeometry],projectProp:[cutProjectGeometry],
+  projectShoes:[cutProjectGeometry],projectProp:[cutProjectGeometry],projectGarment:[cutProjectGeometry],
   sandTop:[sandTop],sandShorts:[sandShorts],
   ...Object.fromEntries(Object.entries(nightDesigns).map(([type,design])=>[type,[design.cut]]))
 }

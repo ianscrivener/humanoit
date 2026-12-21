@@ -1,3 +1,4 @@
+import {performanceSettings} from '../head/performance.js'
 import {footMotionInputs} from './foot-material.js'
 import {motionPadInputs} from '../dynamics/plantar.js'
 import {motionToeInputs} from '../dynamics/air-toes.js'
@@ -42,7 +43,7 @@ export function previewInput(ctx,template,faceOnly=false){
   const model={positions,joints,rotations,values,skin,restPositions,restJoints,restRotations,rest,head,
     stature:m.stature,samples:{4:m.samples?.[4]}}
   const {correctives,detail,custom,dynamics}=s
-  const state={correctives,detail,custom,dynamics,head:s.head}
+  const state={correctives,detail,custom,dynamics,head:performanceSettings(s)}
   if(packVersion)state.packVersion=packVersion
   if(template==='Take'){
     model.skinMatrices=m.skinMatrices
@@ -60,7 +61,7 @@ export function previewInput(ctx,template,faceOnly=false){
     const digits=motionPadInputs(s.digits,motionToeInputs(s.digits,template!=='Take'))
     if(digits)state.digits=model.digits=digits
   }
-  const fit=root.head.previewState(s.head)
+  const fit=root.head.previewState(state.head)
   if(faceOnly)return {model,state,fit}
   // The retargeter builds its source skeleton from these two small arrays.
   body.jointBase=root.jointBase.slice()

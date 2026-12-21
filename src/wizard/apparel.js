@@ -232,7 +232,7 @@ export function updateApparel(nodes,node,event,revision){
       review(node,event,revision)
     }
   }
-  node.reportedAt=event.time??Date.now()
+  if(!node.agents.length)node.reportedAt=event.time??Date.now()
 }
 
 export function apparelDecision(nodes,node,event,revision){
@@ -252,5 +252,6 @@ export function apparelDecision(nodes,node,event,revision){
     node.agents=[]
   }
   node.apparel={...a,draft,exceptions,decisions:[...a.decisions,{revision,decision,exceptions}]}
+  if(!draft&&!reject&&event.fitStamp)node.apparel.fitStamp=event.fitStamp
   if(reject)defect(node,revision,'REWORK',event.text?.trim()||node.messages.findLast(m=>m.role==='user')?.text||'Artist requested changes.')
 }

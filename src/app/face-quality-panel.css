@@ -1,0 +1,27 @@
+.face-snapshot-actions{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.face-snapshot-actions button.secondary{justify-content:center;font-size:11px;padding:0 4px}
+.face-readings{margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:5px 9px;font-size:11px;color:var(--sub);overflow-wrap:anywhere}
+.face-readings dd{margin:0;color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+.window.face-review{width:min(96vw,1450px);max-height:96dvh}
+.face-review .modal-main{grid-template-columns:minmax(0,1fr);padding:12px}
+.face-pictures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.face-pictures figure{margin:0;display:grid;justify-items:center;gap:6px}
+.face-pictures canvas{display:block;width:100%;height:auto;object-fit:contain;max-height:calc(96dvh - 220px)}
+.face-pictures figcaption{font-size:12px;overflow-wrap:anywhere;max-width:100%}
+@media(max-width:660px){.face-pictures{grid-template-columns:minmax(0,1fr)}.face-pictures canvas{max-height:36dvh}}
+.face-frames,.face-review-tools,.face-fade{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
+.face-frames button.link{font-size:11px;padding:4px 0}
+.face-report{display:grid;gap:9px;font-size:12px;line-height:1.4}
+.face-report div{display:grid;grid-template-columns:54px minmax(0,1fr);gap:6px}
+.face-report strong{font-weight:500;color:var(--sub)}
+.face-fade{justify-content:center}
+.face-fade[hidden]{display:none}
+.face-fade .track{width:min(60vw,420px)}
+.face-pictures.overlay-pair{grid-template-columns:minmax(0,1fr)}
+.face-pictures.overlay-pair figure{grid-area:1/1;grid-template-rows:auto auto;width:100%;align-content:start}
+.face-pictures.overlay-pair figure:last-child canvas{opacity:var(--fade,.5)}
+.face-pictures.overlay-pair figcaption{max-width:49%;justify-self:start}
+.face-pictures.overlay-pair figure:last-child figcaption{justify-self:end}
+.face-review-tools .select{flex:0 1 155px}
+.face-review-tools .choose{flex:0 1 180px}
+.face-fade .track{accent-color:var(--accent)}

@@ -2,7 +2,7 @@
 // Slider normalization, validation and legacy project reads share these limits.
 export const eyeLimits={
   Iris:{
-    IrisRotation:[0,1],PrimaryColorU:[0,1],PrimaryColorV:[0,1],
+    Relief:[0,2],IrisRotation:[0,1],PrimaryColorU:[0,1],PrimaryColorV:[0,1],
     SecondaryColorU:[0,1],SecondaryColorV:[0,1],
     ColorBlend:[0,1],ColorBlendSoftness:[0,1],ShadowDetails:[0,1],
     LimbalRingSize:[.6,.85],LimbalRingSoftness:[.02,.15],GlobalSaturation:[0,4]
@@ -25,7 +25,7 @@ export const materialConstants={
 function study(pattern,core,rim,blend,saturation,detail,width=.29,vascularity=.2){
   return {
     Iris:{
-      IrisRotation:0,
+      Relief:1,IrisRotation:0,
       PrimaryColorU:core[0],PrimaryColorV:core[1],SecondaryColorU:rim[0],SecondaryColorV:rim[1],
       ColorBlend:blend,ColorBlendSoftness:width,ShadowDetails:detail,
       LimbalRingSize:.716,LimbalRingSoftness:.12,GlobalSaturation:saturation,

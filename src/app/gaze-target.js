@@ -1,18 +1,22 @@
 import {Vector3} from 'three'
-import {gazeFrame,gazeAt} from '../posing/gaze-target.js'
-import {setGaze} from './gaze.js'
+import {gazeFrame,gazeAt,binocularGaze,writeGaze} from '../posing/gaze-target.js'
+import {activePipeline} from '../studio/preview-pipelines.js'
 import {attr,button,div,h,info,section} from './ui.js'
 
-// A temporary editing aid. Only the ordinary expression goes into
-// the undo checkpoint, saved project and exports.
+function targetGaze(model,point,look){
+  return look.faceFidelity===true&&!(look.animeFace&&activePipeline(look).id==='anime')?
+    binocularGaze(model,point):gazeAt(gazeFrame(model),point)
+}
+
+// A temporary editing aid. Only the resulting pose goes into the undo
+// checkpoint, saved project and exports.
 export function aimAtTarget(ctx){
   const goal=ctx.gazeGoal
   if(!goal||ctx.motion.active||ctx.motion.dynamic)return
-  const eyes=gazeFrame(ctx.fitIdentity(false,ctx.s))
-  const gaze=gazeAt(eyes,goal.point)
+  const gaze=targetGaze(ctx.fitIdentity(false,ctx.s),goal.point,ctx.s.look)
   goal.status=!gaze?'Target out of view. Kept the last gaze.':
-    gaze.limited?'Held at the eye travel limit.':'Holding a fixed point.'
-  if(gaze)setGaze(ctx.s.head,gaze.x,gaze.y)
+    gaze.limited?'Held at the eye travel limit.':gaze.left?'Aiming each eye at the target.':'Holding a fixed point.'
+  if(gaze)writeGaze(ctx.s.head,gaze)
 }
 
 export function worldTarget(ctx){
@@ -29,7 +33,7 @@ export function worldTarget(ctx){
     if(!values.every(Number.isFinite))return ctx.notify('Enter all three coordinates.',true)
     if(ctx.motion.active||ctx.motion.dynamic)return ctx.notify('Stop playback to set a static gaze.')
     const point=new Vector3().fromArray(values).multiplyScalar(.01)
-    if(!gazeAt(gazeFrame(ctx.model),point))return ctx.notify('Choose a point in front of the face.')
+    if(!targetGaze(ctx.model,point,ctx.s.look))return ctx.notify('Choose a point in front of the face.')
     ctx.eyes.set('off')
     ctx.edit(()=>{
       ctx.gazeGoal={point}

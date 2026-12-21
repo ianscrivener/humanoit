@@ -1,5 +1,6 @@
 import {fitReferences,fitSources,isFittingBranch,previewSlots} from './model.js'
-import {isApparel} from './apparel.js'
+import {isApparel,isPiece} from './apparel.js'
+import {piecePreview} from './piece-preview.js'
 
 const fitIds=Object.keys(fitSources)
 const primary=['front','side','left','back','dressed-front','dressed-side','dressed-back','final','master']
@@ -35,6 +36,13 @@ export function overviewContent(nodes,node,pieces){
   if(status==='locked')return {kind:'empty'}
   if(isFittingBranch(id)){
     const slot=outputs['fit-preview']?'fit-preview':'review-sheet'
+    if(isPiece(id)){
+      const piece=piecePreview(nodes,node)
+      if(!piece)return {kind:'empty'}
+      const caption=piece.kind==='reference'?'Ref only':outputs['fit-preview']?'Draft':
+        node.decision==='rejected'?'Previous':undefined
+      return {kind:'piece',piece,caption}
+    }
     if(outputs[slot]){
       const caption=slot==='review-sheet'&&node.decision==='rejected'?'Previous':
         slot==='fit-preview'&&isApparel(id)?'Draft':undefined
@@ -48,7 +56,6 @@ export function overviewContent(nodes,node,pieces){
       return {kind:'garments',caption:count+'/'+rows.length,
         rows:rows.slice(0,4).map(row=>({...row,image:row.outputs['fit-preview']||row.outputs['review-sheet']||captures(row)[0]?.id}))}
     }
-    if(id.startsWith('apparel-'))return gallery(captures(node))
     if(id==='head'){
       const face=['triptych','eyes','lips','scan-orbit','scan-view'].filter(slot=>outputs[slot])
       if(face.length)return gallery(face.map(slot=>image(slot,outputs[slot])))

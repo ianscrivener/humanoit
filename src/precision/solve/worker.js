@@ -1,6 +1,6 @@
 import {readGLB,readOBJ} from '../../conform/geometry.js'
 import {readEpic} from '../../epic/archive.js'
-import {prepare,register,targetSurface} from './surface.js'
+import {headOffset,inHeadFrame,prepare,register,targetSurface} from './surface.js'
 import {fitSurface} from './fit.js'
 import {reviewHeadFit} from './head-review.js'
 import {headOrbit} from './head-orbit.js'
@@ -35,12 +35,16 @@ onmessage=async({data:{file,base,points,doc,turn,direct,fitBite,review,verify,fr
     if(!head.hasIdentity(doc.head.preset))throw Error('Select a built-in identity before fitting.')
     if(direct)await head.enableCreator()
     const positions=doc.restPositions??(doc.previewBody==='asian'?await previewBody(data):data.anchor)
-    const pose=settings=>head.apply({positions},settings).positions
+    const offset=frozen?.offset??headOffset(positions,data.anchor)
+    const fidelity=doc.look?.faceFidelity===true
+    // Measurements must include the current relief. A new fit starts clean.
+    if(fidelity&&!verify)doc.head={...doc.head,hfVariant:0}
+    const pose=settings=>inHeadFrame(head.apply({positions},fidelity?{...settings,faceFidelity:true}:settings).positions,offset)
     // Registration is read-only. Keep the decoded mesh available for a
     // corrected mark. Once targetSurface runs the original is consumed.
     const current=pose(doc.head)
     let registration
-    try{registration=frozen??await register(g,current,points)}
+    try{registration=frozen??{...await register(g,current,points),offset}}
     catch(error){postMessage({markError:error.message});return}
     say('Indexing the aligned face…')
     if(verify){

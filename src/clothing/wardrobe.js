@@ -1,7 +1,7 @@
 // Serializable design state includes explicit bakes. Live test pins and damage belong
 // to the preview. A missing wardrobe keeps the original Style project intact.
 import {nightDesigns} from './night.js'
-import {meshRegions,readProjectGeometry} from './project-geometry.js'
+import {checkRigidObject,meshRegions,readProjectGeometry} from './project-geometry.js'
 import {normalizeDrape} from './drape.js'
 import {createPattern,normalizePattern,validateGathers} from './pattern.js'
 import {isTextile,materialFields,normalizeMaterial,shaderDefaults} from './shader-settings.js'
@@ -76,7 +76,7 @@ function region(name,fabric,{color,opacity,fit={},contact={},damage={}}={}){
 function baseRegions(type,design){
   const {fabric,color}=templates[type]
   if(templates[type].geometry){
-    const fit=type==='projectShoes'?{scale:100,ease:0,length:100}:{scale:100,turn:0}
+    const fit=type==='projectGarment'?{}:type==='projectShoes'?{scale:100,ease:0,length:100}:{scale:100,turn:0}
     const whole=region('Whole',fabric,{fit,color:'#3c3230'})
     const regions={whole}
     for(const id of meshRegions(design)){
@@ -246,7 +246,7 @@ function copyDamage(item,{damageProfile,damageBake}){
   if(damageBake!==undefined)item.damageBake=normalizeDamageBake(damageBake)
 }
 export function setBaseCoverage(item,value){
-  if(!item.pattern||!['none','top','bottom','both'].includes(value))throw Error('Invalid sewn garment base coverage.')
+  if(!item.pattern&&item.type!=='projectGarment'||!['none','top','bottom','both'].includes(value))throw Error('Invalid garment base coverage.')
   // Keep legacy archives unchanged and make clearing the override reversible.
   if(value==='none')delete item.baseCoverage
   else item.baseCoverage=value
@@ -328,7 +328,9 @@ function insert(wardrobe,item,index){
 }
 // Items are stored from outermost to innermost, as shown in the inspector.
 export function addGarment(wardrobe,type,options={}){
-  const added=insert(wardrobe,createGarment(type,options),0)
+  const item=createGarment(type,options)
+  if(type==='projectProp')checkRigidObject(item)
+  const added=insert(wardrobe,item,0)
   if(added.geometry&&added.visible){
     for(const other of wardrobe.items)if(other!==added&&conflicts(added.type,other.type))other.visible=false
   }

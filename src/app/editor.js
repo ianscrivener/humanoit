@@ -1,9 +1,13 @@
+import {groomMismatch,recordGroomEdit} from '../portrait/fiber-recipe.js'
+import {copyForHistory,meshComparison,restoreHistory,sameComparison} from '../clothing/mesh-snapshot.js'
+import {moduleFailure} from '../platform/module-errors.js'
 import {prepareAtlas} from '../head/tissue/atlas/index.js'
 import {directLibrary} from '../platform/library-cache.js'
 import {addGarmentPreset} from '../clothing/atelier.js'
 import {starter} from '../content/starter.js'
 import {hasClothing} from '../clothing/visibility.js'
 import {skinLibrary} from '../skin/parameters.js'
+import {faceFidelityStudy} from '../content/face-fidelity.js'
 import {crossedHands} from '../content/crossed-hands.js'
 import {definitionPreview} from '../epic/definition.js'
 import {torsoPreview} from '../epic/torso.js'
@@ -78,8 +82,8 @@ const ctx={
   updateView(){if(ctx.view&&ctx.model)ctx.dom.updateView()},
   panel(keep=false){ctx.dom.panel(keep)},
   hoverTape(id){ctx.guides.hover(id)},
-  snapshot(includeView=false){
-    const s=clone(ctx.s)
+  snapshot(includeView=false,history=false){
+    const s=history?copyForHistory(ctx.s):clone(ctx.s)
     if(includeView&&ctx.view&&!ctx.comparing)s.viewpoint=ctx.view.save(ctx.crop,ctx.crop==='eyes'?ctx.eyeSelection||'both':ctx.side)
     if(s.engine==='epic'&&ctx.model?.raw&&Object.keys(s.targets).length)s.solved=Array.from(ctx.model.raw)
     return s
@@ -153,7 +157,7 @@ const ctx={
     ctx.redo.length=0
     ctx.files.recovery.changed()
   },
-  checkpoint(){return {s:ctx.snapshot(),origin:ctx.origin}},
+  checkpoint(){return {s:ctx.snapshot(false,true),origin:ctx.origin}},
   editPolish(write,phase){
     // Switching out of clay/wire still requires a scene update. Color alone
     // leaves the body, floor shadows, wardrobe and plate geometry intact.
@@ -175,10 +179,11 @@ const ctx={
     try{
       const goal=ctx.gazeGoal
       write(ctx.s)
+      if(end&&ctx.s.engine==='epic')recordGroomEdit(ctx.s,ctx.pending.s,ctx.body)
       // Gaze edits can come from Eyes, Expression, Precision or the raw rig.
       if(goal&&goal===ctx.gazeGoal&&gazeChanged(ctx.pending.s.head,ctx.s.head))ctx.gazeGoal=null
       if(isRigged(ctx.pending.s)&&identityKey(ctx.s)!==identityKey(ctx.pending.s)){
-        ctx.s=ctx.pending.s;ctx.pending=null
+        ctx.s=restoreHistory(ctx.pending.s);ctx.pending=null
         ctx.panel(true);ctx.repaint();ctx.notify(lockMessage)
         return
       }
@@ -251,7 +256,7 @@ const ctx={
       }
       if(end){
         ctx.rebounds=false
-        if(JSON.stringify(ctx.pending.s)!==JSON.stringify(ctx.snapshot()))ctx.remember(ctx.pending)
+        if(!sameComparison(meshComparison(ctx.pending.s),meshComparison(ctx.snapshot(false,true))))ctx.remember(ctx.pending)
         ctx.pending=null
         if(panel)ctx.panel(true)
       }
@@ -264,7 +269,7 @@ const ctx={
   abortEdit(err){
     ctx.bodyPreview=null;ctx.measurements.cancel()
     const snapshot=ctx.pending;ctx.pending=null
-    if(snapshot){ctx.s=snapshot.s;ctx.draw(false,false,true);ctx.panel(true);ctx.repaint()}
+    if(snapshot){ctx.s=restoreHistory(snapshot.s);ctx.draw(false,false,true);ctx.panel(true);ctx.repaint()}
     ctx.error(err)
   },
   async setup(state,{fit=true,restore=false,id,origin,tab,sub,keep=false,newProject=false,fresh=false,assistantSignal}={}){
@@ -361,6 +366,8 @@ const ctx={
     }
     if(resume!=null)await ctx.motion.startRoutine(resume)
     if(newProject&&!assistantSignal)ctx.assistant.restore()
+    const mismatch=state.engine==='epic'&&groomMismatch(state.look,ctx.body)
+    if(mismatch)ctx.notify(mismatch+' Rebind in Hair → Brows & lashes to restore brush and photo edits.',true)
   },
   async replace(state,options={}){
     if(options.newProject)return ctx.files.activate({state,...options})
@@ -377,7 +384,7 @@ const ctx={
       return true
     }catch(e){
       restoreTests()
-      await ctx.setup(prev.s,{origin:prev.origin,fit:false,restore:true})
+      await ctx.setup(restoreHistory(prev.s),{origin:prev.origin,fit:false,restore:true})
       throw e
     }
   },
@@ -391,7 +398,7 @@ const ctx={
       const fit=last.s.preset!==next.s.preset||ctx.comparing
       const restoreTests=ctx.clothing.clearTests(next.s.wardrobe)
       try{
-        await ctx.setup(clone(next.s),{fit,origin:next.origin,restore:true})
+        await ctx.setup(restoreHistory(next.s),{fit,origin:next.origin,restore:true})
         to.push(last);from.pop()
         if(last.origin!==ctx.origin)ctx.rememberSelection()
         ctx.files.recovery.changed()
@@ -399,7 +406,7 @@ const ctx={
         ctx.dom.toast.classList.remove('show')
       }catch(e){
         restoreTests()
-        await ctx.setup(last.s,{fit:false,origin:last.origin,restore:true})
+        await ctx.setup(restoreHistory(last.s),{fit:false,origin:last.origin,restore:true})
         throw e
       }
     })
@@ -848,7 +855,10 @@ export async function start(choice){
       try{await (await import('./footsie-profile.js')).footsieStudy(state)}
       catch{warning=directLibrary?'Could not download Footsie 2. Reopen the study to retry.':'Download both Footsie 2 packages in Settings → Integrations → Packages.'}
     }
-    const tryOn=!footStudy&&!study&&!choice&&!requestedFile&&engine==='epic'&&
+    const portraitStudy=engine==='epic'&&(key||draft?.preset)==='neutral'&&!choice&&!requestedFile&&
+      (params.has('preset')?params.get('study'):preview?.study??draft?.study)==='face-fidelity'
+    if(portraitStudy)faceFidelityStudy(state,data.root)
+    const tryOn=!portraitStudy&&!footStudy&&!study&&!choice&&!requestedFile&&engine==='epic'&&
       starter.bodies.some(body=>body.id===key)&&starter.garments.some(g=>g.id===garment)
     if(tryOn)addGarmentPreset(state,garment)
     params.delete('garment')
@@ -912,7 +922,7 @@ export async function start(choice){
     // Keep the loader mounted outside the shell while it replaces the preview.
     document.body.append(loading)
     ctx.newHuman=()=>import('../wizard/Wizard.jsx').then(({showWizard})=>showWizard(ctx))
-      .catch(error=>ctx.notify(error.message,true))
+      .catch(error=>ctx.notify(moduleFailure(error)??error.message,true))
     ctx.dom=shell(ctx)
     ctx.dom.root.inert=true
     // Legacy Studio links open the library without fitting a demo cut.
@@ -922,6 +932,7 @@ export async function start(choice){
     const oldClothing=params.get('tab')==='Style'&&params.get('tool')==='Clothing'
     const page=oldHair?{tab:'Hair'}:oldEyes?{tab:'Eyes',sub:'Iris'}:
       oldClothing?{tab:'Clothing'}:{tab:params.get('tab')||(study?'Hands':footStudy?'Feet':null),sub:params.get('tool')}
+    if(portraitStudy&&!page.tab)Object.assign(page,{tab:'Hair',sub:'Brows & lashes'})
     let recovered,copy,notice
     if(recover&&!warning){
       try{
@@ -947,6 +958,7 @@ export async function start(choice){
       await ctx.setup(stateFor(undefined,'epic'))
     }
     if(footStudy&&!warning)ctx.origin.study='footsie'
+    if(portraitStudy&&!warning)ctx.origin.study='face-fidelity'
     advance(95,'Finishing setup…')
     if(params.has('view'))ctx.view.orient(params.get('view'),false)
     const compare=params.get('compare')
@@ -958,6 +970,7 @@ export async function start(choice){
     if(params.get('focus')==='ring'&&ctx.tab==='Dynamics'&&ctx.sub==='Ring'){
       ctx.focus('legs',false);ctx.view.orient('front',false);ctx.view.rotate(0,16);ctx.dynamics.focusRing()
     }else if(params.has('focus'))ctx.focus(params.get('focus'),false)
+    else if(portraitStudy&&!recovered)ctx.focus('head',false)
     else if(ctx.tab==='Eyes'&&ctx.crop!=='eyes')ctx.focus('eyes',false)
     if(params.get('balance')==='guides'){
       ctx.balance?.open()
@@ -991,6 +1004,7 @@ export async function start(choice){
     if(tryOn)linkedPreset.garment=garment
     if(study)linkedPreset.study='crossed-hands'
     if(footStudy)linkedPreset.study='footsie'
+    if(portraitStudy)linkedPreset.study='face-fidelity'
     const entry=linked?{presetPreview:linkedPreset}:restoreWorkspace&&workspace&&!choice?{workspace}:null
     history.replaceState(recovered||copy?{...entry,assistantRecovery:recover}:entry,'',location.pathname+(params.size?'?'+params:'')+location.hash)
     const converting=ctx.origin.migration

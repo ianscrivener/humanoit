@@ -12,6 +12,7 @@ const contents=new Map([
   ['faceState','This face record contains adjustments for the Epic face.'],
   ['maps','These maps can include Epic face and body textures.'],
   ['faceMaps','These maps can include Epic face textures.'],
+  ['faceCurves','These curves include bindings to the fitted character and can include Epic eyelash data.'],
   ['assembly','This assembly includes Epic geometry, rig data and editing records.']
 ])
 export function createExportConsent(){

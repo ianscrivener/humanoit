@@ -6,8 +6,8 @@ import {previewAttachments} from '../head/weld.js'
 // transforms. A standalone Face Studio fit already lives in its rest frame.
 export function facePlayer(b,m,settings,bodyMoves=false){
   const head=b.head,base=m.head
-  if(!head||!base||!head.previewPose)return null
-  const deform=head.previewPose(settings)
+  if(!head||!base?.raw?.length||!head.previewPose)return null
+  const deform=head.previewPose(base.faceFidelity===true?{...settings,faceFidelity:true}:settings)
   const first=deform(base.raw),vertices=first.slice()
   const offsets=[['anchor',0],['teeth',HEAD],['eyeLeft',LEFT],['eyeRight',RIGHT],['lashes',LIDS]]
   const frames=[0,1].map(()=>{
@@ -28,10 +28,10 @@ export function facePlayer(b,m,settings,bodyMoves=false){
   // A still A-pose may be grounded without a skin palette. Its vertical
   // translation is outside the reference attachment frame too.
   const unposed=detached&&!bodyMoves?new Float32Array(HEAD*3):posed
-  return function apply(raw){
+  return function apply(raw,seal){
     const frame=frames[index^=1]
     frame.raw=raw
-    deform(raw,vertices)
+    deform(raw,vertices,seal)
     for(const [key,offset] of offsets){
       if(detached&&offset>0&&offset<LIDS)continue
       const out=frame[key],ref=base[key]

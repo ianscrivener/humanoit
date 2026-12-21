@@ -28,7 +28,7 @@ export function unpackLipMap(value){
 
 export function validateLipLook(look){
   if(look.lipMap!=null)unpackLipMap(look.lipMap)
-  for(const key of ['lipMapStrength','lipLowerMix','lipScattering','lipDefinition']){
+  for(const key of ['lipMapStrength','lipLowerMix','lipScattering','lipDefinition','lipWetness']){
     const n=look[key]
     if(n!==undefined&&(!Number.isFinite(n)||n<0||n>100))throw Error('Invalid lip material value')
   }

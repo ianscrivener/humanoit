@@ -1,18 +1,23 @@
 import {facePlacement,slot} from '../app/reference-data.js'
 
-export async function fitPhotos({ctx,state,nodeId,imageUrl,signal,onProgress}){
+export async function fitPhotos({ctx,state,nodeId,imageUrl,signal,onProgress,onBodySolved,refitOnCopy=false,checkCopy}){
   const face=nodeId==='head'
+  if(typeof refitOnCopy!=='boolean'||face&&refitOnCopy)throw Error('Only Body accepts refitOnCopy:true.')
+  if(refitOnCopy&&!checkCopy)throw Error('Poll Body and verify the saved working copy before refitting.')
+  checkCopy?.()
   const {previews}=state.nodes
   if(!['body','head'].includes(nodeId)||!state.started||state.paused||
     !['working','ready','error'].includes(state.nodes[nodeId].status)||
     !['done','approved'].includes(previews.status))throw Error('Finish the previews and resume fitting first.')
   const {s,origin}=ctx
   if(s.engine!=='epic'||s.rig||!face&&ctx.fixed)throw Error('Open an editable, unrigged character project.')
-  if(ctx.pending||ctx.loading||ctx.motion.active||ctx.motion.dynamic)throw Error('Stop motion and finish the current edit before fitting.')
+  if(!face&&ctx.supports?.size)throw Error('Release hand and foot support locks before fitting Body.')
+  const busy=()=>ctx.pending||ctx.motion.active||ctx.motion.dynamic||ctx.motion.baking||ctx.motion.loading
+  if(ctx.loading||busy())throw Error('Stop motion and finish the current edit before fitting.')
   const baseline=JSON.stringify(s)
   function guard(){
     signal.throwIfAborted()
-    if(ctx.s!==s||ctx.origin!==origin||ctx.pending||ctx.motion.active||ctx.motion.dynamic)
+    if(ctx.s!==s||ctx.origin!==origin||busy()||!face&&(ctx.fixed||ctx.supports?.size))
       throw Error('The character changed. Check the current project before fitting again.')
   }
   guard()
@@ -34,12 +39,13 @@ export async function fitPhotos({ctx,state,nodeId,imageUrl,signal,onProgress}){
   }))
   function unchanged(){
     guard()
+    checkCopy?.()
     if(ctx.loading||JSON.stringify(s)!==baseline)throw Error('The project changed during fitting. Inspect it before retrying.')
   }
   unchanged()
   let last=0
-  const result=await autoAlign(ctx,pairs,face,face?'face':'both',undefined,{
-    temporaryPhotos:true,
+  const result=await autoAlign(ctx,pairs,face,face?'face':'body',undefined,{
+    temporaryPhotos:true,refitOnCopy,
     // The editor task owns the live rig during the iterative solve.
     guard,beforeCommit:unchanged,
     async onProgress(text){
@@ -50,5 +56,6 @@ export async function fitPhotos({ctx,state,nodeId,imageUrl,signal,onProgress}){
   })
   signal.throwIfAborted()
   if(!result?.message)throw Error('Auto Align could not finish. Check the reference images and the editor warnings.')
+  if(!face)onBodySolved?.({applied:!!result.applied})
   return result.message.slice(0,500)
 }

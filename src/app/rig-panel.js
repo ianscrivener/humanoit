@@ -1,7 +1,10 @@
 import {rigTypes,isRigged,rigSlots} from '../rig/schema.js'
-import {mappedPoses} from '../rig/morphs.js'
+import {mappedPoses,loadRigShapes,requiresRefit} from '../rig/morphs.js'
+import {combinedChannels,compareRigPoses,buildPoseGrid} from '../rig/pose-review.js'
+import {performanceSettings} from '../head/performance.js'
 import {clips,labelOfClip} from '../motion/clip.js'
 import {h,div,span,button,icon,tool,info,titleRow,section,select,toggle,attr,slider,download,clamp} from './ui.js'
+import {poseMixer} from './pose-mixer.js'
 import './rig-panel.css'
 
 const remove=ctx=>ctx.task('Removing the local rig…',async()=>{
@@ -19,10 +22,45 @@ export function lockedPanel(ctx){
     button('Remove rig',()=>remove(ctx),'LockKeyholeOpen','secondary fill'))
 }
 function preview(ctx){
-  const poses=mappedPoses(ctx.runtime.root.head)
-  const entry=()=>poses.find(p=>p.name===ctx.rigExpression)||poses.find(p=>p.name==='jawOpen')
+  const head=ctx.runtime.root.head,fidelity=ctx.s.look.faceFidelity===true
+  let poses
+  try{poses=mappedPoses(head)}
+  catch(error){return info(error.message)}
+  if(!poses?.length)return info('This rig has no mapped expressions.')
+  const selection=fidelity&&ctx.s.rig.options?.poseSamples
+  if(selection&&!ctx.rigExpression)[ctx.rigExpression,ctx.rigSecond]=selection
+  const entry=()=>poses.find(p=>p.name===ctx.rigExpression)||poses.find(p=>p.name==='jawOpen')||poses[0]
+  const entries=()=>[entry(),fidelity&&poses.find(p=>p.name===ctx.rigSecond&&p!==entry())].filter(Boolean)
+  const channels=()=>combinedChannels(entries())
+  const results=attr(div('stack'),{'aria-live':'polite'})
+  const selected=()=>entries().map(p=>p.name)
+  const matches=()=>selection&&selection.join()===selected().join()
+  const sample=fidelity&&ctx.s.rig.mode==='shapes'&&button('Sample selection for export',()=>ctx.edit(s=>{
+    s.rig.options={...s.rig.options,poseSamples:selected()}
+  },'commit',{scene:false,panel:true}),'Plus','secondary fill')
+  if(sample)ctx.watch(()=>sample.disabled=!!matches())
+  const compare=()=>ctx.task('Comparing fitted poses…',async()=>{
+    const saved=ctx.s.attachments.rigShapes
+    let shapes
+    if(saved){
+      const {getAsset}=await import('./storage.js')
+      shapes=await loadRigShapes(head,ctx.s,getAsset)
+    }
+    const settings=performanceSettings(ctx.s)
+    const grid=shapes&&matches()?buildPoseGrid(head,settings,entries(),shapes):null
+    const rows=compareRigPoses(head,settings,entries(),shapes,grid,grid?[.25,.5,.75,1]:undefined)
+    const stats=(label,key)=>div('stack',titleRow(label),rows.map(row=>{
+      const {rmsMm,peakMm}=row[key]
+      return div('rig-duration',span('',row.weight*100+'%'),span('',rmsMm.toFixed(3)+' mm RMS · '+peakMm.toFixed(3)+' mm peak'))
+    }))
+    results.replaceChildren(stats('Preview vs. joint skinning','joints'))
+    if(saved)results.append(stats(requiresRefit(ctx.s)?'Preview vs. refitted shapes':'Preview vs. saved shapes','shapes'))
+    if(grid)results.append(stats('Preview vs. sampled export','sampled'))
+    results.append(info('Distances cover the local face, eyes, teeth and lashes before export. Joint skinning includes pose-space joint corrections.'))
+    results.scrollIntoView({block:'nearest'})
+  })
   const amount=(s=ctx.s)=>{
-    const values=Object.entries(entry().channels).sort((a,b)=>b[1]-a[1])
+    const values=Object.entries(channels()).sort((a,b)=>b[1]-a[1])
     const [name,peak]=values[0]
     const raw=s.head.rawExpression||{}
     const strength=peak&&raw[name]/peak
@@ -31,20 +69,36 @@ function preview(ctx){
   }
   const show=(v,phase)=>ctx.edit(s=>{
     s.head.expression={}
-    s.head.rawExpression=v>0?Object.fromEntries(Object.entries(entry().channels).map(([id,x])=>[id,x*v/100])):{}
+    s.head.rawExpression=v>0?Object.fromEntries(Object.entries(channels()).map(([id,x])=>[id,x*v/100])):{}
   },phase)
-  const list=select('Mapped expression',poses.map(p=>[p.name,friendly(p.name)]),entry().name,id=>{
-    ctx.rigExpression=id;show(100,'commit')
+  const options=poses.map(p=>[p.name,friendly(p.name)])
+  const list=select('Mapped expression',options,entry().name,id=>{
+    ctx.rigExpression=id
+    if(ctx.rigSecond===id)ctx.rigSecond=''
+    show(100,'commit')
+    if(fidelity)ctx.panel(true)
   },'fill')
+  const second=fidelity&&select('Combine with',[['','Single expression'],...options.filter(([id])=>id!==entry().name)],
+    entries()[1]?.name??'',id=>{
+      ctx.rigSecond=id
+      results.replaceChildren()
+      show(100,'commit')
+    },'fill')
   return div('stack',titleRow('Mapped expression',tool('Focus','Frame expression',()=>ctx.focus('head'))),
-    list,slider(ctx,{label:'Strength',min:0,max:100,step:1,unit:'%'},amount,show,{
+    list,second,slider(ctx,{label:'Strength',min:0,max:100,step:1,unit:'%'},amount,show,{
       saved:amount,restore:base=>ctx.edit(s=>{
         s.head.expression=structuredClone(base.head.expression)
         s.head.rawExpression=structuredClone(base.head.rawExpression)
       })
     }),
     div('rig-actions',button('Apply pose',()=>show(100,'commit'),'Smile','secondary'),
-      button('Neutral',()=>show(0,'commit'),'RotateCcw','secondary')))
+      button('Neutral',()=>show(0,'commit'),'RotateCcw','secondary')),
+    fidelity&&div('stack',
+      button('Half pose',()=>show(50,'commit'),'Activity','secondary fill'),
+      info(ctx.s.rig.mode==='shapes'?'The editor evaluates combinations on the fitted rig. Linear shape blends can differ between endpoints.':'This rig exports joints only. The editor also solves local lid, cheek and lip contact.'),
+      sample,
+      sample&&!selection&&info('Sampling adds one extra target for a single pose or six for a pair. The original shapes stay intact.'),
+      button('Compare half and full poses',compare,'Ruler','secondary fill'),results))
 }
 function animationOptions(ctx,shapes){
   const settings=ctx.s.rig.options||{}
@@ -82,6 +136,16 @@ function animationOptions(ctx,shapes){
     }
   }
   if(shapes)content.append(toggle('Include expression review clip',!!settings.reel,v=>assign({reel:v},false)))
+  if(shapes&&ctx.s.look.faceFidelity===true&&settings.poseSamples){
+    const names=settings.poseSamples.map(friendly).join(' + ')
+    content.append(titleRow('Export samples',tool('X','Remove expression samples',()=>assign({poseSamples:undefined}))),
+      info(names+' · '+(settings.poseSamples.length===1?'1 extra target':'6 extra targets')),
+      info('Use the review clip for playback or the Three.js helper for live controls. Comparison also checks interpolation at 25% and 75%.'),
+      button('Download sample helper',()=>ctx.task('Reading sample helper…',async()=>{
+        const {default:source}=await import('../rig/pose-grid.js?raw')
+        download(source,'pose-grid.js','text/javascript')
+      }),'FileDown','secondary fill'))
+  }
   content.append(button('Export animation rig',()=>ctx.task('Preparing animation rig…',async()=>{
     const {exportAsset}=await import('./export.js')
     await exportAsset(ctx,'animation')
@@ -114,8 +178,13 @@ export function rigPanel(ctx){
     const bytes=rigSlots.reduce((v,k)=>v+(s.attachments[k]?.bytes||0),0)
     panel.append(div('pad stack',status('Rigged · 1,185 joints',true),
       div('rig-duration',span('',shapes?'51 shapes':'Joints only'),span('',bytes?size(bytes):'Built from project')),
+      requiresRefit(s)&&info('Face fidelity has changed since the rig was built. Comparison and export refit expressions temporarily. Saved data stays intact.'),
       animationOptions(ctx,shapes),
       button('Remove rig',()=>remove(ctx),'LockKeyholeOpen','secondary fill')))
+    if(ctx.s.look.faceFidelity===true){
+      const mixer=poseMixer(ctx,friendly)
+      if(mixer)panel.append(mixer)
+    }
     panel.append(section(ctx,'Test expressions',preview(ctx),true))
   }
   panel.append(section(ctx,'About this rig',div('stack',

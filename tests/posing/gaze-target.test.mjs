@@ -47,3 +47,29 @@ test('manual gaze changes release the target without treating a blink as a chang
     assert.equal(gazeChanged(raw,head),true)
   }
 })
+
+test('binocular targets use separate centers and restore a shared gaze without losing unrelated channels',async()=>{
+  const {binocularGaze,writeGaze}=await import('../../src/posing/gaze-target.js')
+  const face=new Float32Array(3*15955)
+  for(const [i,p] of [[9958,[.04,1.5,0]],[15954,[-.04,1.5,0]],[2949,[0,1.6,0]],[2970,[0,1.5,0]]])face.set(p,3*i)
+  const head={anchor:face,eyeLeft:[.03,1.6,.08],eyeRight:[-.03,1.6,.08]}
+  const model={head,positions:face}
+  const point=new Vector3(0,1.6,.38)
+  const aim=binocularGaze(model,point)
+  close(aim.x,0)
+  close(aim.left.x,Math.atan(.1)*180/Math.PI/40)
+  close(aim.right.x,-aim.left.x)
+  assert.ok(binocularGaze(model,new Vector3(0,1.6,3)).left.x<aim.left.x)
+  assert.equal(binocularGaze(model,new Vector3(0,1.6,.085)).limited,true)
+  assert.equal(binocularGaze(model,new Vector3(0,1.6,0)),null)
+  const rawExpression={'CTRL_expressions.eyeLookLeftL':.4,eyeBlinkL:.23}
+  const settings={expression:{smile:.3},rawExpression}
+  writeGaze(settings,aim)
+  close(rawExpression.eyeLookRightL,aim.left.x)
+  close(rawExpression.eyeLookLeftR,-aim.right.x)
+  close(rawExpression.eyeLookRightR,0)
+  assert.equal(settings.expression.smile,.3)
+  writeGaze(settings,{x:-.2,y:.41})
+  assert.deepEqual(rawExpression,{eyeBlinkL:.23})
+  assert.deepEqual(settings.expression,{smile:.3,lookX:-.2,lookY:.41})
+})

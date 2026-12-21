@@ -1,3 +1,4 @@
+import {performanceSettings} from '../head/performance.js'
 import {faceSettings} from '../head/catalog.js'
 export {faceSettings}
 import {activeDetail} from '../epic/breasts.js'
@@ -70,7 +71,7 @@ function evaluate(body,s,extra) {
     surfaceRelief:s.pose==='study'&&s.custom&&s.detail?.survey?true:undefined,
     fittedArms:s.fittedArms===true&&s.pose==='relaxed'&&s.detail?.proportionVersion===2,
     reference:s.reference,creatorFit:s.ranges?.creatorFit===true,source:s.preset,blend:s.blend,detail:activeDetail(s),prior:s.prior,
-    clean:s.custom!==false&&s.clean,bodyDelta:s.bodyDelta??1,sourceRaw:s.sourceRaw,solved:s.solved,digits:s.digits,head:s.head,...extra,
+    clean:s.custom!==false&&s.clean,bodyDelta:s.bodyDelta??1,sourceRaw:s.sourceRaw,solved:s.solved,digits:s.digits,head:performanceSettings(s),...extra,
     ground:!(s.poseOffsets&&s.keepRootHeight===true),footContact:s.footContact,
     correctives:s.correctives,amount:s.amount/100,poseOffsets:s.poseOffsets,translations:s.translations,
     angles:Object.keys(s.angles).length?s.angles:undefined

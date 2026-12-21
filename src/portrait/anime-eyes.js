@@ -1,3 +1,4 @@
+import {lashColor} from './lash-color.js'
 import * as T from 'three'
 import {lerp,sat} from './surface.js'
 
@@ -126,13 +127,18 @@ function eye(group,side,depth,inks){
   const flick=line('outer lash',inks.lash,.0056)
   const fold=line('lid crease',inks.crease,.003)
   const brow=line('brow',inks.brow,.003,.037)
-  let lastBlink,lastRaise,lastSmile
-  return channels=>{
+  let lastBlink,lastRaise,lastSmile,lastStyle
+  return (channels,style)=>{
+    const density=(style.browDensity??68)/68,length=(style.browLength??0)*.01
+    const lashes=style.creatorLashes,upper=style.lashStyle==='none'?0:.5+(lashes?.UpperLength??.5)
+    const thickness=upper>0?.5+(lashes?.FibreWidth??.5):0
+    const key=[density,length,upper,thickness].join('/')
     const blink=sat(channels['blink'+label]??0)
     const raise=sat(channels['brow'+label]??0),smile=sat(channels.smile??0)
     const gaze=material.uniforms.gaze.value
     gaze.set(side*T.MathUtils.clamp(channels.lookX??0,-1,1)*.38,T.MathUtils.clamp(channels.lookY??0,-1,1)*.31)
-    if(lastBlink===blink&&lastRaise===raise&&lastSmile===smile)return
+    if(lastBlink===blink&&lastRaise===raise&&lastSmile===smile&&lastStyle===key)return
+    lastStyle=key
     lastBlink=blink;lastRaise=raise;lastSmile=smile
     const arch=t=>Math.pow(Math.sin(Math.PI*t),.645)
     const corner=t=>(.16-.01*t)*(1-arch(t))
@@ -164,12 +170,12 @@ function eye(group,side,depth,inks){
       return [2*t-1,top(t)+width*.28*(1-t*t*t),width]
     })
     const wingBase=top(.912)
-    wing(t=>[.824+.483*t,wingBase+.014-.264*t+.126*t*t,.216*(1-t)*(1-.35*blink)])
+    wing(t=>[.824+.483*t*upper,wingBase+.014-.264*t+.126*t*t,.216*thickness*(1-t)*(1-.35*blink)])
     const flickBase=top(.801)
-    flick(t=>[.602+.461*t,flickBase+.012+.158*t*t,.21*(1-t)])
+    flick(t=>[.602+.461*t*upper,flickBase+.012+.158*t*t,.21*thickness*(1-t)])
     fold(t=>[1.21*t-.918,.768+.316*t-.241*t*t+.142*Math.sin(Math.PI*t)-.29*blink,.059*arch(t)])
-    brow(t=>[-1.072+t*2.26,1.444+.242*Math.pow(Math.sin(Math.PI*t),.825)+raise*(.27-.08*t),
-      .161*arch(t)*(1.42-1.108*t)])
+    brow(t=>[-1.072+t*(2.26+.23*length),1.444+.242*Math.pow(Math.sin(Math.PI*t),.825)+raise*(.27-.08*t),
+      .161*density*arch(t)*(1.42-1.108*t)])
   }
 }
 
@@ -179,8 +185,11 @@ export function createAnimeEyes(depth){
   const ink=color=>new T.MeshBasicMaterial({color,side:T.DoubleSide,toneMapped:false})
   const inks={lash:ink(0x43252a),crease:ink(0xbd9282),brow:ink(0x674539)}
   const eyes=[eye(group,1,depth,inks),eye(group,-1,depth,inks)]
-  function update(channels={}){
-    for(const apply of eyes)apply(channels)
+  function update(channels={},style={}){
+    inks.brow.color.set(style.browColor??0x674539)
+    if(style.creatorLashes)inks.lash.color.fromArray(lashColor(style.creatorLashes))
+    else inks.lash.color.set(0x43252a)
+    for(const apply of eyes)apply(channels,style)
   }
   function dispose(){
     const materials=new Set()

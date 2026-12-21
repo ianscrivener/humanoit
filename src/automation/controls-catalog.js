@@ -1,3 +1,4 @@
+import {forgetEstimate} from '../app/fit-targets.js'
 import {sculptOffsets} from '../app/sculpt-offsets.js'
 import {proportions,editProportions} from '../epic/proportions.js'
 import {contourControls} from '../epic/contour.js'
@@ -12,9 +13,15 @@ import {neckFitControls} from '../survey/neck.js'
 import {smoothRegions} from '../head/smoothing.js'
 import {anatomy} from '../head/anatomy.js'
 import {allPresets} from '../head/catalog.js'
-import {crownControls,smileControls} from '../head/dental-identity.js'
+import {gazeKey} from '../posing/gaze-target.js'
+import {dentalDefaults,oralDefaults} from '../portrait/head-properties.js'
+import {crownControls,smileControls,enamelControls,plaqueControl,oralControls} from '../head/dental-identity.js'
+import {lashControls} from './portrait-controls.js'
 import {Color} from 'three'
+import {fidelityControls} from '../portrait/fidelity-settings.js'
+import {performanceControls} from '../head/performance.js'
 import {appearanceControls} from '../portrait/complexion.js'
+import {accents} from '../portrait/accents.js'
 import {creatorEyesOn,editedPair,eyeLimits,eyeSide} from '../portrait/creator-eyes.js'
 import {eyeFields,eyeLook,paintEye} from '../portrait/eye-settings.js'
 import {skinGroups} from '../skin/parameters.js'
@@ -33,7 +40,7 @@ const headFields=[
 
 // Use the same sRGB values as the color pickers. The temporary hex string
 // belongs to this batch so one channel cannot overwrite an earlier edit.
-function materialColors(add,look,face){
+function materialColors(add,look,face,fidelity){
   function rgb(prefix,group,label,hex,paint){
     if(!/^#[0-9a-f]{6}$/i.test(hex))return
     for(const [index,name] of ['red','green','blue'].entries()){
@@ -48,12 +55,51 @@ function materialColors(add,look,face){
   }
   rgb('skin.baseColor','Skin','Base color',look.skin,hex=>look.skin=hex)
   if(!face)return
+  const dental={...dentalDefaults,...oralDefaults,...look.creatorDental}
+  function dentalEdit(id,value){
+    look.creatorDental={...(look.creatorDental??dentalDefaults),[id]:value}
+    look.shade='studio'
+  }
+  const sliders=[...enamelControls,plaqueControl]
+  const tints=[['TeethColor','Teeth color'],['GumColor','Gum color'],['PlaqueColor','Plaque color']]
+  if(fidelity){
+    sliders.push(...oralControls)
+    tints.push(['TongueColor','Tongue tint'])
+  }
+  for(const field of sliders)add('dental','Teeth material',field,
+    dental[field.id]??0,v=>dentalEdit(field.id,v),false)
+  for(const [key,label] of tints){
+    const color=new Color().fromArray(dental[key])
+    rgb('dental.'+key,'Teeth material',label,'#'+color.getHexString(),(hex,index)=>{
+      const values=[...(look.creatorDental?.[key]??dental[key])]
+      values[index]=new Color(hex).toArray()[index]
+      dentalEdit(key,values)
+    })
+  }
   for(const {id,label,group,type,default:initial} of appearanceControls){
-    if(type==='color'&&(group==='Brows'||group==='Lips'))
+    if(type==='color'&&(group==='Brows'||group==='Lips'||group==='Beard'))
       rgb('appearance.'+id,group,label,look[id]??initial,hex=>look[id]=hex)
+  }
+  for(const c of fidelityControls){
+    const {id,group,type,options}=c
+    const value=look[id]??c.default
+    const write=v=>{look[id]=v;look.shade='studio'}
+    if(type==='color')rgb('appearance.'+id,group,c.label,value,write)
+    else if(type==='boolean')add('appearance',group,{...c,min:0,max:1},+value,v=>write(!!v),false)
+    else if(type==='choice'){
+      const label=c.label+' · '+options.map((key,i)=>i+' '+key).join(', ')
+      add('appearance',group,{id,label,min:0,max:options.length-1},options.indexOf(value),v=>write(options[v]),false)
+    }else add('appearance',group,c,value,write,false)
   }
   for(const side of sides){
     const prefix='iris.'+side
+    if(fidelity){
+      const field=eyeFields.eyePupilResponse,value=eyeLook(look,side)[field.id]??field.default
+      add(prefix,'Optics · '+side,{...field,id:'pupilResponse',unit:'%'},value,v=>{
+        paintEye(look,side,field.id,v)
+        look.shade='studio'
+      },false)
+    }
     if(!creatorEyesOn(look)){
       const group='Procedural iris · '+side,eye=eyeLook(look,side)
       for(const [id,key] of [['color','eyeColor'],['innerColor','eyeInnerColor']]){
@@ -70,25 +116,37 @@ function materialColors(add,look,face){
 
     // Creator colors live in its existing palette and linear tint vectors.
     // Keep the active pattern, independent eye settings and prepared maps.
-    const group='Creator iris · '+side
-    const iris=()=>look.creatorEyes[eyeSide(side)].Iris
-    function set(key,value){
-      look.creatorEyes=editedPair(look.creatorEyes,side,'Iris',{[key]:value})
-      look.shade='studio'
+    const legacy=['PrimaryColorU','PrimaryColorV','SecondaryColorU','SecondaryColorV',
+      'ColorBlend','ColorBlendSoftness','GlobalSaturation']
+    const colors={
+      Iris:[['tint','GlobalTint','Iris tint'],['ringColor','LimbalRingColor','Ring color']],
+      Cornea:[['limbusColor','LimbusColor','Limbus color']],
+      Sclera:[['tint','Tint','Custom sclera tint'],['transmissionColor','TransmissionColor','Transmission color']]
     }
-    for(const id of ['PrimaryColorU','PrimaryColorV','SecondaryColorU','SecondaryColorV',
-      'ColorBlend','ColorBlendSoftness','GlobalSaturation']){
-      const [min,max]=eyeLimits.Iris[id]
-      const label=id.replace(/([a-z])([A-Z])/g,'$1 $2')
-      add(prefix,group,{id,label,min,max,step:.001},iris()[id],value=>set(id,value),false)
-    }
-    for(const [id,key,label] of [['tint','GlobalTint','Iris tint'],['ringColor','LimbalRingColor','Ring color']]){
-      const hex='#'+new Color().fromArray(iris()[key]).getHexString()
-      rgb(prefix+'.'+id,group,label,hex,(color,index)=>{
-        const vector=[...iris()[key]]
-        vector[index]=new Color(color).toArray()[index]
-        set(key,vector)
-      })
+    for(const part of fidelity?Object.keys(eyeLimits):['Iris']){
+      const key=part.toLowerCase()+'.'+side,group='Creator '+part.toLowerCase()+' · '+side
+      const read=()=>look.creatorEyes[eyeSide(side)][part]
+      function set(field,value){
+        look.creatorEyes=editedPair(look.creatorEyes,side,part,{[field]:value})
+        look.shade='studio'
+      }
+      for(const id of fidelity?Object.keys(eyeLimits[part]):legacy){
+        const [min,max]=eyeLimits[part][id]
+        const label=id.replace(/([a-z])([A-Z])/g,'$1 $2')
+        add(key,group,{id,label,min,max,step:.001},read()[id]??1,value=>set(id,value),false)
+      }
+      for(const [id,field,label] of colors[part]??[]){
+        const hex='#'+new Color().fromArray(read()[field]).getHexString()
+        rgb(key+'.'+id,group,label,hex,(color,index)=>{
+          const vector=[...read()[field]]
+          vector[index]=new Color(color).toArray()[index]
+          set(field,vector)
+        })
+      }
+      if(fidelity&&part==='Iris')add(key,group,{id:'structural',label:'Structural pigment blend',min:0,max:1},
+        +(read().BlendMethod==='Structural'),v=>set('BlendMethod',v?'Structural':'Radial'),false)
+      if(part==='Sclera')add(key,group,{id:'customTint',label:'Use custom sclera tint',min:0,max:1},
+        +read().bUseCustomTint,v=>set('bUseCustomTint',!!v),false)
     }
   }
 }
@@ -97,6 +155,7 @@ function materialColors(add,look,face){
 // is an opaque Map key, never a user-supplied path into a project.
 export function controlCatalog(ctx,changes=[]){
   const {s,body:b,model:m,bounds}=ctx,locked=isRigged(s)
+  const fidelity=changes.find(c=>c.id==='appearance.faceFidelity')?.value??+!!s.look.faceFidelity
   const entries=new Map()
   function add(prefix,group,c,value,write,readOnly=locked){
     const id=prefix+'.'+c.id
@@ -111,9 +170,24 @@ export function controlCatalog(ctx,changes=[]){
   for(const c of b.controls){
     const {id}=c
     add('body',c.group,{...c,...bounds[id],unit:c.metric?'cm':''},
-      s.targets[id]??(m.creatorValues||m.values)[id],v=>s.targets[id]=v,!!(locked||ctx.fixed||c.diagnostic))
+      s.targets[id]??(m.creatorValues||m.values)[id],v=>{s.targets[id]=v;forgetEstimate(s,id)},!!(locked||ctx.fixed||c.diagnostic))
   }
   if(s.engine==='epic'){
+    const poseLocked=!!(locked||ctx.motion?.active||ctx.motion?.dynamic||ctx.motion?.loading||ctx.motion?.baking||ctx.supports?.size||s.poseOffsets)
+    for(const side of ['l','r'])for(const part of ['clavicle','upperarm','lowerarm','hand']){
+      const joint=part+'_'+side
+      for(const [axis,id] of ['x','y','z'].entries()){
+        const value=s.angles?.[joint]?.[axis]??0
+        add('pose.'+joint,'Arm pose · '+side,{id,label:joint+' local '+id,unit:'°',step:.1,
+          min:Math.min(-90,value),max:Math.max(90,value)},value,v=>{
+          const angles=s.angles??={}
+          const xyz=[...(angles[joint]??[0,0,0])]
+          xyz[axis]=v
+          if(xyz.some(Boolean))angles[joint]=xyz
+          else delete angles[joint]
+        },poseLocked)
+      }
+    }
     if(!ctx.fixed){
       for(const [prefix,key,items] of [['proportion','proportions',proportions],['contour','localContours',contourControls]]){
         for(const c of items)add(prefix,c.group??'Proportions',c,s.detail[key]?.[c.id]??0,v=>{
@@ -189,7 +263,15 @@ export function controlCatalog(ctx,changes=[]){
   }
   if(b.head){
     const h=s.head
-    fields('head','Head parameters',headFields,h)
+    lashControls(add,s,changes,fidelity)
+    fields('head','Head parameters',fidelity?headFields.map(c=>c.id==='detailScale'?{...c,label:'Fit correction'}:c):headFields,h)
+    if(fidelity&&b.head.reliefCount){
+      fields('head','Surface relief',[
+        {id:'hfVariant',label:'Relief variant',min:0,max:b.head.reliefCount,step:1},
+        {id:'hfStrength',label:'Fine relief strength',min:0,max:1,step:.01,default:1}
+      ],h)
+      add('head','Surface relief',{id:'hfFine',label:'Shallow relief',min:0,max:1},+(h.hfFine===true),v=>h.hfFine=!!v)
+    }
     // Same local Z rotations as Posture. These travel with the body pose.
     if(s.engine==='epic')for(const [id,label] of [['neck_01','Lower neck'],['neck_02','Upper neck'],['head','Head pitch']]){
       const value=s.angles?.[id]?.[2]??0
@@ -217,7 +299,7 @@ export function controlCatalog(ctx,changes=[]){
       for(const side of c.paired?['both']:sides){
         const active=c.paired?sides:[side]
         const value=active.reduce((sum,k)=>sum+read(k),0)/active.length
-        add('anatomy.'+side,group+' '+side,{...c,min:gap-100,max:100-gap,step:.5},value,v=>{
+        add('anatomy.'+side,(c.groom?'Eyebrows · hairs':group)+' '+side,{...c,min:gap-100,max:100-gap,step:.5},value,v=>{
           for(const k of active){
             const map=((h.anatomy??={})[k]??={}),next=read(k)+(v-value)
             if(next)map[c.id]=next
@@ -226,7 +308,17 @@ export function controlCatalog(ctx,changes=[]){
         },locked||gap>=100)
       }
     }
-    fields('expression','',b.head.expressions,h.expression,false)
+    for(const c of b.head.expressions)add('expression',c.group,c,h.expression[c.id]??c.default??0,v=>{
+      if(fidelity&&(c.id==='lookX'||c.id==='lookY')){
+        ctx.gazeGoal=null
+        // The rig resolves raw values last. Drop only older overrides on
+        // this axis, even if a new activation ran earlier in this batch.
+        for(const key of Object.keys(h.rawExpression??{}))
+          if(gazeKey(key,c.id)&&!changes.some(change=>change.id==='activation.'+key))delete h.rawExpression[key]
+      }
+      h.expression[c.id]=v
+    },false)
+    if(fidelity)fields('expression','',performanceControls,h.expression,false)
     for(const [i,id] of b.head.rawControls.entries())add('activation','Rig expression',{id,label:id,min:0,max:1,step:.01},
       h.rawExpression[id]??m.head?.raw?.[i]??0,v=>h.rawExpression[id]=v,false)
     for(const c of [...b.head.teethControls,...crownControls])
@@ -237,8 +329,13 @@ export function controlCatalog(ctx,changes=[]){
     for(const c of smileControls)add('smile','Smile style',c,h.smileStyle?.[c.id]??0,v=>(h.smileStyle??={})[c.id]=v)
   }
   for(const {name,controls} of skinGroups)fields('skin',name,controls,s.look,false)
-  fields('appearance','',appearanceControls.filter(c=>c.type==='range'&&c.group!=='Skin'),s.look,false)
-  materialColors(add,s.look,s.engine==='epic'&&b.head)
+  fields('appearance','',appearanceControls.filter(c=>c.type==='range'&&c.group!=='Skin'&&c.group!=='Beard'),s.look,false)
+  if(s.engine==='epic'&&b.head){
+    const material=c=>add('appearance',c.group,c,s.look[c.id]??c.default,v=>{s.look[c.id]=v;s.look.shade='studio'},false)
+    for(const c of appearanceControls)if(c.group==='Beard'&&c.type==='range')material(c)
+    for(const c of accents)material({...c,min:0,max:100,step:1,unit:'%',default:0})
+  }
+  materialColors(add,s.look,s.engine==='epic'&&b.head,fidelity)
   return entries
 }
 
@@ -266,6 +363,8 @@ export function setControls(ctx,changes){
       throw new CommandError('Value outside slider range: '+id)
     if((id.endsWith('.fingerPlates')||id.endsWith('.toePlates'))&&value!==0&&value!==100)
       throw new CommandError('Expected 0 or 100 for '+id)
+    if(id.startsWith('appearance.')&&info.min===-1&&value<0&&value!==-1)
+      throw new CommandError('Use a nonnegative value or −1 to follow the beard: '+id)
     if(info.step===1&&!Number.isInteger(value))throw new CommandError('Expected a whole number: '+id)
     writers.push(()=>write(value))
   }

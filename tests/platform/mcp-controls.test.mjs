@@ -376,3 +376,21 @@ test('head pitch edits use the posture axis, preserve other rotations and respec
   ctx.motion={active:true}
   assert.throws(()=>call('set_controls',{changes}),/locked/)
 })
+
+test('arm pose batches keep other axes, respect locks and label manual target edits as pins',()=>{
+  const {ctx,call}=editor()
+  ctx.s.angles={upperarm_l:[1,2,3]}
+  ctx.s.fitTargets={0:163.5}
+  const ids=['pose.upperarm_l.y','pose.upperarm_l.z','pose.hand_r.x','body.0']
+  const changes=ids.map((id,i)=>({id,value:[-7,4,6,163.5][i]}))
+  call('set_controls',{changes})
+  assert.deepEqual(ctx.s.angles,{upperarm_l:[1,-7,4],hand_r:[6,0,0]})
+  assert.equal(ctx.s.fitTargets,undefined)
+  assert.equal(ctx.undo.length,1)
+  ctx.motion={dynamic:true}
+  assert.throws(()=>call('set_controls',{changes}),/locked/)
+  ctx.motion={}
+  ctx.s.poseOffsets={}
+  assert.throws(()=>call('set_controls',{changes}),/locked/)
+  assert.equal(ctx.undo.length,1)
+})

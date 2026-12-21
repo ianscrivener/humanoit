@@ -1,9 +1,10 @@
 import {CommandError} from './errors.js'
+import {bodyHints} from '../wizard/body.js'
 import {apparelHints} from '../wizard/apparel-binding.js'
 import {hairStep} from './hair-guidance.js'
 import {headStep} from '../wizard/head.js'
 import {fitReferences,isFittingBranch} from '../wizard/model.js'
-import {workActivity} from '../wizard/status.js'
+import {nodeSchedule,nodePhase} from '../wizard/status.js'
 import {maxEncoded} from './wizard-protocol.js'
 
 // One bounded upload per capture grant, discarded with the paired session.
@@ -49,11 +50,12 @@ export async function dispatchWizard(command,ctx,name,args,options){
     for(const id of Object.keys(nodes)){
       const referenceViews=fitReferences(nodes,id)
       if(referenceViews)nodes[id]={...nodes[id],referenceViews}
-      if(nodes[id].status==='working'){
-        const activity=workActivity(nodes[id],now)
-        nodes[id]={...nodes[id],activity,agents:activity==='working'?nodes[id].agents:[]}
-      }
+      const phase=nodePhase(result.state,nodes[id],now)
+      const schedule=nodeSchedule(result.state,nodes[id],phase)
+      nodes[id]={...nodes[id],schedule,agents:schedule.group==='working'?nodes[id].agents:[]}
+      if(nodes[id].status==='working')nodes[id].activity=phase==='paused'?'queued':phase
     }
+    bodyHints(ctx,nodes,files)
     await apparelHints(ctx,nodes)
     const hair=hairStep(result.state,files)
     if(hair)nodes.hair={...nodes.hair,nextStep:hair}

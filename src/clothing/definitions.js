@@ -23,6 +23,7 @@ export const templates={
   ...Object.fromEntries(nightTemplates),
   // Project geometry is loaded from wardrobe data, never a library card.
   projectShoes:{name:'Project footwear',slot:'feet',surface:'tailored',stretchFit:true,fabric:'leather',geometry:true},
+  projectGarment:{name:'Project garment',surface:'tailored',stretchFit:true,fabric:'woven',geometry:true},
   projectProp:{name:'Project object',slot:'object',surface:'tailored',stretchFit:true,fabric:'woven',geometry:true},
   accessory:{name:'Accessory',surface:'jewelry',fabric:'woven'},
   ...Object.fromEntries(Object.entries(jewelry).map(([key,design])=>[key,{...design,surface:'jewelry',fabric:'woven'}])),
@@ -75,7 +76,7 @@ export function underLayer(look,items){
     const template=definition(item)
     // A sewn layer might be an apron, a collar or an entire dress. Only
     // suppress a half of the Studio one-piece when explicitly replaced.
-    if(template?.surface==='loose'&&item.pattern){
+    if(template?.surface==='loose'&&item.pattern||item.type==='projectGarment'){
       if(item.baseCoverage==='top'||item.baseCoverage==='both')flags.meshTop=true
       if(item.baseCoverage==='bottom'||item.baseCoverage==='both')flags.meshShorts=true
     }

@@ -4,7 +4,7 @@ import {createView} from '../auto-align/features.js'
 import {median,measure,readAtlas,unwrap} from './transfer.js'
 
 const size=640
-export function projection(ctx,pair,data,model=ctx.model){
+export function projection(ctx,pair,data,model=ctx.model,{referencePixels=false}={}){
   const item=pair.item(),{width,height,ratio,reverse}=data.photo
   const view=createView(ctx,pair,data,true,'face')
   if(!view)throw Error('Use a clear, centered front reference.')
@@ -32,6 +32,12 @@ export function projection(ctx,pair,data,model=ctx.model){
       dx+=w*m.dx;dy+=w*m.dy;sum+=w
     }
     const [px,py]=toPixel({x:x+dx/sum,y:y+dy/sum})
+    // A portrait-sampler render uses the calibrated camera and image grid.
+    // Apply landmark correction only to the reference, never to the model.
+    if(referencePixels){
+      const [u,v]=toPixel({x,y})
+      return {px,py,u,v}
+    }
     return {px,py,u:(.5+p.x/.24)*size-.5,v:(.5+p.y/.24)*size-.5}
   }
   const eyes=[toPixel(data.points[33]),toPixel(data.points[263])]

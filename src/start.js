@@ -52,6 +52,9 @@ async function start(){
     setPackageInventory([])
     if(!await openWebWorkspace(entry))return
   }else if(!await prepareLocalCharacter())return
+  // Start low-priority preloads only once the visitor opens a workspace.
+  const preload=document.getElementById('editor-preload')
+  if(web&&preload)document.head.append(preload.content)
   await entries[entry](choice)
   if(document.documentElement.dataset.ready==='true')editorReady?.()
 }

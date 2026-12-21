@@ -25,6 +25,7 @@ const routes=new Map([
   ['/api/humanoit/wizard/generate',['POST']],
   ['/api/humanoit/wizard/scan',['POST']],
   ['/api/humanoit/wizard/poll',['POST']],
+  ['/api/humanoit/wizard/models',['GET']],
   ['/api/humanoit/keys',['GET','POST']]
 ])
 const forwarded=['accept','content-type','cache-control','x-forma','x-humanoit']

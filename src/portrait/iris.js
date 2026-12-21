@@ -1,11 +1,40 @@
 import {creatorEyesOn} from './creator-eyes.js'
+import {scleraTint} from './sclera.js'
 import {bakeEye,eyeTile} from './eye-atlas.js'
 import {Color,DataTexture,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace} from 'three'
 import {defaults} from './complexion.js'
+import {eyeFields} from './eye-settings.js'
+import {moods} from '../studio/rig-light.js'
 import {lerp,smooth,sat,random,TAU,bell} from './surface.js'
 
 export const diameter=26.18
 export const irisCentre=side=>[-.37*side,-1.18]
+// Leave the iris in the original planar coordinates. On a sphere, planar
+// sampling stops at the silhouette and repeats the iris on the far side.
+// A tangent-matched curve spreads the outer vessels across the equator.
+export function globeUV(points,origin,curved){
+  const uv=new Float32Array(points.length*2/3)
+  const start=.75,sine=Math.sin(start),cosine=Math.cos(start)
+  for(let k=0,i=0;k<points.length;k+=3,i+=2){
+    const x=(points[k]-origin.x)*1000/diameter,y=(points[k+1]-origin.y)*1000/diameter
+    let scale=1
+    if(curved){
+      const z=(points[k+2]-origin.z)*1000/diameter
+      const radial=Math.hypot(x,y),angle=Math.atan2(radial,z)
+      if(angle>start){
+        if(!radial){uv[i]=1;uv[i+1]=.5;continue}
+        const radius=Math.hypot(radial,z),span=Math.max(.001,.5-radius*sine)
+        const t=angle-start,slope=radius*cosine
+        const rate=slope/span-1/(Math.PI-start)
+        scale=(.5-span+slope*t/(1+rate*t))/radial
+      }
+    }
+    uv[i]=.5+scale*x
+    uv[i+1]=.5+scale*y
+  }
+  return uv
+}
+
 const size=eyeTile,pixels=size/diameter
 const fields=new Map()
 
@@ -144,6 +173,24 @@ function template(side){
 }
 
 const byte=x=>Math.round(Math.min(255,Math.max(0,x)))
+// Estimate incident studio light before camera exposure. Keep the authored
+// opening at the default rig's power. The baked radius is deterministic in
+// stills and exports, while the optional animated pulse stays in the shader.
+function pupilResponse(look){
+  if(look.faceFidelity!==true)return 0
+  const value=look.eyePupilResponse
+  const amount=sat((Number.isFinite(value)?value:eyeFields.eyePupilResponse.default)*.01)
+  if(!amount)return 0
+  const m=Object.hasOwn(moods,look.light)?moods[look.light]:moods.nocturne
+  const power=key=>Number.isFinite(look[key])?2*sat(look[key]/200):1
+  const light=m.key[1]*power('keyPower')+m.fill[1]*power('fillPower')+m.hemi[2]*power('ambientPower')
+  const base=moods.nocturne
+  const energy=light/(base.key[1]+base.fill[1]+base.hemi[2])
+  return amount*(1-energy)/(1+energy*.5)
+}
+function opening(authored,response){
+  return lerp(authored,response>0 ? .7 : .09,Math.abs(response))
+}
 export function irisEditor(side){
   const {base,atlas,seed,vessels,samples}=template(side)
   let pattern=atlas,patternSeed=0
@@ -155,28 +202,38 @@ export function irisEditor(side){
   map.magFilter=LinearFilter
   map.minFilter=LinearMipmapLinearFilter
   map.anisotropy=4
-  let last,radius,detail
+  let last,radius,detail,usingDetail=false,pupil
   function update(look){
+    const response=pupilResponse(look)
     if(creatorEyesOn(look)){
-      const eye=look.creatorEyes[side===1?'EyeLeft':'EyeRight']
-      const id=JSON.stringify(eye)
+      const saved=look.creatorEyes[side===1?'EyeLeft':'EyeRight']
+      // The pigment atlas places the pupil boundary at r=.125. Invert
+      // its radial transform so both material modes use the same response.
+      const target=opening(1-.75/saved.Pupil.Dilation,response)
+      const eye=response?{...saved,Pupil:{...saved.Pupil,Dilation:.75/(1-target)}}:saved
+      const tint=scleraTint(eye.Sclera,look),fidelity=look.faceFidelity===true
+      const id=JSON.stringify([eye,tint,fidelity])
       if(id===last)return radius
       if(!detail){
         detail=new DataTexture(new Uint8Array(size*size*4),size,size)
         detail.name='Iris normal and fibre orientation'
         detail.generateMipmaps=true;detail.magFilter=LinearFilter;detail.minFilter=LinearMipmapLinearFilter
       }
-      if(bakeEye(eye,irisCentre(side),data,detail.image.data)){
+      if(bakeEye(eye,irisCentre(side),data,detail.image.data,tint,fidelity)){
+        usingDetail=true
+        pupil=target
         map.needsUpdate=true;detail.needsUpdate=true
         last=id
         return radius=6.04*eye.Cornea.Size/.165
       }
     }
+    usingDetail=false
     const {eyeColor=defaults.eyeColor,eyeIris=defaults.eyeIris,eyePupil=defaults.eyePupil,
       eyeRing=defaults.eyeRing,eyeVeins=defaults.eyeVeins,eyeVesselReach=defaults.eyeVesselReach,
       eyeFibres=50,eyeFractal=50,eyeCrypts=50,eyeFurrows=50,eyeRelief=50,eyeRotation=0,eyeSeed=0,
       eyeInnerColor='#c5843e',eyeInnerMix=0}=look
-    const key=[eyeColor,eyeIris,eyePupil,eyeRing,eyeVeins,eyeVesselReach,eyeFibres,eyeFractal,eyeCrypts,
+    pupil=opening(.245+.43*sat(eyePupil*.01),response)
+    const key=[eyeColor,eyeIris,pupil,eyeRing,eyeVeins,eyeVesselReach,eyeFibres,eyeFractal,eyeCrypts,
       eyeFurrows,eyeRelief,eyeRotation,eyeSeed,eyeInnerColor,eyeInnerMix].join('|')
     if(key===last)return radius
     last=key
@@ -189,7 +246,6 @@ export function irisEditor(side){
     const tint=new Color(eyeColor).getHex()
     const R=tint>>16,G=(tint>>8)&255,B=tint&255
     radius=6.04*(.774+.452*sat(eyeIris*.01))
-    const pupil=.245+.43*sat(eyePupil*.01)
     const ring=sat(eyeRing*.01),veins=sat(eyeVeins*.01)
     // Keep a regular sRGB albedo map for GLB. Alpha carries relief for
     // the opaque studio shader and is ignored by opaque glTF materials.
@@ -231,5 +287,5 @@ export function irisEditor(side){
     map.needsUpdate=true
     return radius
   }
-  return {map,update,get normal(){return detail}}
+  return {map,update,get pupil(){return pupil},get normal(){return usingDetail?detail:null},dispose(){detail?.dispose()}}
 }

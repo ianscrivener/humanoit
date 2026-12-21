@@ -1,3 +1,4 @@
+import {supportedSurface} from './partial.js'
 import {BufferAttribute,BufferGeometry,Triangle,Vector3} from 'three'
 import {MeshBVH,CENTER} from 'three-mesh-bvh'
 import {normals} from '../../math/mesh.js'
@@ -96,9 +97,9 @@ export function scanFitter(b,bytes){
     const {scanCamera}=await import('./scan-camera.js')
     return scanCamera(b,views,evaluate)
   }
-  async function align({keypoints,views,surface}){
+  async function align({keypoints,views,surface,headAlignment}){
     const cam=await camera(views)
-    return cam.align(keypoints,surface)
+    return cam.align(keypoints,surface,headAlignment)
   }
   async function run(cfg,progress=()=>{}){
     const t=performance.now(),passes=[],info=new Float32Array(32)
@@ -110,7 +111,7 @@ export function scanFitter(b,bytes){
     const cam=cfg.camera=cfg.views.values.length||cfg.alignHead?await camera(cfg.views):null
     let initial=Float64Array.from(start)
     if(cfg.alignHead){
-      const alignment=cam.align(keypoints,cfg.target)
+      const alignment=cam.align(keypoints,cfg.target,cfg.headAlignment)
       initial=alignment.state
       info[9]=alignment.alignmentPins
       info[13]=alignment.rayHits
@@ -179,12 +180,15 @@ export function scanFitter(b,bytes){
         const goal=reference.slice()
         for(let iter=1;iter<=total;iter++){
           const data=applySkin(frame.state,frame.rest,frame.blend,offsets(true))
+          const normal=cfg.partialHead?normals(data,b.triangles):null
+          if(cfg.partialHead)goal.set(reference)
           let count=0,cost=0,rejected=0
           for(let i=first;i<last;i++){
             const k=3*i,w=weight(i)
-            const {point,distance}=closest(data,k)
+            const hit=closest(data,k),{point,distance}=hit
             if(!w)continue
             if(distance>tolerance){rejected++;continue}
+            if(normal&&!supportedSurface(data,k,normal,hit))continue
             count++;cost+=distance**2
             const f=w*strength/(strength+regularizer||1)
             goal[k]=data[k]+f*(point.x-data[k])
@@ -224,9 +228,10 @@ export function scanFitter(b,bytes){
         let count=0
         const {change,cost}=step(frame,{active,penalty,poseChain:v[1],symmetry:!!v[3],damping:.000001},add=>{
           if(icp)for(const i of ids){
-            const k=3*i,{normal:m,point,distance}=closest(data,k)
+            const k=3*i,hit=closest(data,k),{normal:m,point,distance}=hit
             const dot=m.x*normal[k]+m.y*normal[k+1]+m.z*normal[k+2]
             if(distance>tolerance||dot<compatibility)continue
+            if(cfg.partialHead&&!supportedSurface(data,k,normal,hit))continue
             count++
             add(i,point.x,point.y,point.z,icp*weight(i)/ids.length,m.x,m.y,m.z)
           }

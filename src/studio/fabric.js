@@ -22,6 +22,8 @@ import {smooth} from '../math/mesh.js'
 import {defaults,featureMasks,complexionUniforms,dermisGLSL} from '../portrait/complexion.js'
 import {acquireMicro} from '../skin/micro.js'
 import {proceduralDetail,acquireBodyDetail,bodyDetailGLSL,bodyTextureSlot} from '../skin/body-detail.js'
+import {skinMotion} from '../skin/motion.js'
+import {motionGLSL} from '../skin/motion-glsl.js'
 import {skinDefaults} from '../skin/parameters.js'
 import {librarySlot} from '../skin/library.js'
 import {skinGLSL,skinMaterial,opticsAttribute} from '../skin/material.js'
@@ -60,7 +62,7 @@ export function garmentField(body,{animeNeck=false}={}) {
 
 // Shared between the live material and the UV baker. No translucent geometry
 // or alpha sorting is needed. Fabric transmission is evaluated against skin.
-export const fabricGLSL=dermisGLSL+skinGLSL+overrideGLSL+bodyDetailGLSL+makeupGLSL+slotSurfaceGLSL+`
+export const fabricGLSL=dermisGLSL+skinGLSL+overrideGLSL+motionGLSL+bodyDetailGLSL+makeupGLSL+slotSurfaceGLSL+`
 uniform vec3 skinColor,studioFabric;
 uniform vec2 nailTransmission;
 uniform bool meshTop,meshShorts,animePreview;
@@ -107,6 +109,7 @@ ${shinGLSL}
 uniform float lipBounce,lipShelfShade;
 struct SurfaceInfo {
  MakeupSample paint;
+ vec3 motionColorDelta; vec2 motionSlope; float motionMask; float motionInspect;
  vec3 albedo; vec3 baseColor; CustomChannels mapped; float cavity; float occlusion; float footRecess; vec2 fold; float stocking; float cloth; float seam; float micro; float skinRough; float pores; float oil; float sweat; vec3 pigment; MicroSample relief;
 };
 // The recessed mouth has two islands in the head tile. Work in
@@ -117,6 +120,14 @@ float cheekLining(vec3 p){
  float height=1.-smoothstep(.025,.039,abs(p.y-1.535));
  float width=1.-smoothstep(.039,.046,abs(p.x));
  return deep*height*width*(1.-customFace.x)*(1.-clayMode);
+}
+// Accessibility is a property of the opening in the neutral mesh. It is
+// invariant under camera moves, light rig changes and head articulation.
+float nasalAccess(float visibility){
+ return smoothstep(.13,.91,visibility);
+}
+float nasalAperture(float access){
+ return mix(.014,.77,access*access);
 }
 SurfaceInfo surfaceAt(float facing,float nasal) {
  vec3 p=vForm; float y=p.y; float x=abs(p.x);
@@ -129,6 +140,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  shade=mix(shade,1.,bounce);
  cavity=mix(cavity,1.,bounce);
  SkinSample tissue=sampleSkin(p,skinColor*vPigment);
+ SkinMotion motion=moveSkin(tissue,p);
  CustomChannels mapped=applyMaps(tissue.pigment,tissue.rough,cavity,shade);
  // New chest layers fade along the base of the neck in neutral metres.
  // Migrated layers carry their original coverage on the new face tile.
@@ -136,6 +148,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  if(collarLayer>=0.&&customBlend>0.)collar=texture(customLayers,vec3(vTileUV.x*2.,1.-vTileUV.y,collarLayer)).a;
  customDetail(tissue.pigment,cavity,mapped,collar);
  MakeupSample paint=applyMakeup(tissue.pigment,tissue.rough,cavity);
+ lipstickFinish(tissue,paint,p);
  materialInstance(tissue,paint);
  float footRecess;
  footSkin(tissue,p,paint.specular,footRecess);
@@ -151,7 +164,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  float fibres=0.,speck=0.;
  float suit,seam,stocking=0.;
  vec3 fabric;
- #ifdef STUDIO_PREVIEW
+ #if defined(STUDIO_PREVIEW) && !defined(REVIEW_FITTING_SET)
    // Fade the material mask once, before color, relief and lighting diverge.
    suit=aaPositive(studioCut())*studioOpacity;
    seam=0.;
@@ -195,6 +208,10 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  base*=.8+.2*cavity;
  base*=1.+(.5-skinRelief.w)*.92*(1.-cavity)*(1.-suit)*(1.-stocking)*(1.-clayMode);
  SurfaceInfo material;
+ material.motionColorDelta=motion.colorDelta*(1.-customFace.x);
+ material.motionSlope=motion.slope*(1.-mapped.normalAmount);
+ material.motionMask=motion.mask;
+ material.motionInspect=motion.inspect;
  material.paint=paint;
  material.albedo=base;
  material.baseColor=rawColor;
@@ -219,8 +236,9 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
 export async function createSurface(body,{studio=false}={}){
   const complexion=complexionUniforms(),skin=skinMaterial(complexion)
   const overrides=createOverrides(),makeup=makeupMaterial(),slots=slotSurface()
+  const motion=skinMotion(overrides.posed)
   const uniforms={
-    ...slots.uniforms,
+    ...slots.uniforms,...motion.uniforms,lashShadow:{value:1},
     studioFabric:{value:new T.Color()},studioOpacity:{value:1},animePreview:{value:false},...animeUniforms(),
     animeHead:{value:false},animeViewToHead:{value:new T.Matrix4()},animeJawOpen:{value:0},
     studioClayTint:{value:new T.Color()},studioClayRoughness:{value:.63},
@@ -378,11 +396,13 @@ export async function createSurface(body,{studio=false}={}){
       // A highly visible lower rim still diffuses light even where the
       // inner-wall mask saturates. Use the existing skin profile and thickness.
       nasal*=skinExposure;
-      float access=smoothstep(.13,.91,surface.occlusion);
+      float access=nasalAccess(surface.occlusion);
       float rim=nasal*access;
       skinWeight=max(skinWeight,.35*rim);
       metalnessFactor=surface.paint.metal*skinExposure;
       skinOilWeight*=surface.paint.fuzz;
+      float lipMoisture=surface.fold.y*skinExposure*lipFilm.x;
+      skinFilmWidth=mix(skinFilmWidth,min(.19,skinFilmWidth),lipMoisture);
       roughnessFactor=mix(surface.skinRough,.77,surface.cloth)-surface.stocking*.117+surface.micro*.16;
       #ifdef STUDIO_PREVIEW
         diffuseColor.rgb*=mix(vec3(1.),studioClayTint,clayMode);
@@ -431,7 +451,7 @@ export async function createSurface(body,{studio=false}={}){
       // reach inside the opening and keep bounced light warm at the rim.
       vec3 bounce=mix(vec3(.21,.13,.105),vec3(.86,.70,.66),access);
       reflectedLight.indirectDiffuse*=mix(vec3(ambient),surface.occlusion*bounce,nasal);
-      reflectedLight.directDiffuse*=mix(1.,mix(.014,.77,access*access),nasal);
+      reflectedLight.directDiffuse*=mix(1.,nasalAperture(access),nasal);
       reflectedLight.indirectSpecular*=mix(ambient,access,nasal);
       // The short lateral hollow partly shields grazing studio lights.
       // Keep a soft diffuse return from the surrounding tissue.
@@ -489,9 +509,12 @@ export async function createSurface(body,{studio=false}={}){
       // on the rolled wet surface instead of the skin over the bow.
       float rimFilm=max(smoothstep(.015,.023,abs(vForm.x)),smoothstep(.4,.93,vLipBand.y));
       float dryEdge=rimFilm*lipBorder(vForm)*vLipBand.z*skinExposure*lipResponse.x;
-      reflectedLight.directSpecular*=(1.+wet*.9)*(1.-.92*dryEdge);
-      reflectedLight.indirectSpecular+=wet*.29*vec3((reflectedLight.directDiffuse.r+reflectedLight.indirectDiffuse.r)/max(.1,surface.albedo.r));
-      reflectedLight.indirectSpecular*=(1.+wet*.48)*(1.-.85*dryEdge);
+      // Keep the film dependent on reflected light. A diffuse white veil
+      // would desaturate the whole wet line, especially on dark skin.
+      reflectedLight.directSpecular*=(1.+wet*.9+.62*lipMoisture)*(1.-.92*dryEdge);
+      if(lipFilm.x<.5)
+        reflectedLight.indirectSpecular+=wet*.29*vec3((reflectedLight.directDiffuse.r+reflectedLight.indirectDiffuse.r)/max(.1,surface.albedo.r));
+      reflectedLight.indirectSpecular*=(1.+wet*.48+.46*lipMoisture)*(1.-.85*dryEdge);
       // Fine creases occlude some fill light even outside specular highlights.
       float crease=lipControls.y*clamp(-surface.pores*.56,0.,.52)*skinExposure*outerLip;
       reflectedLight.indirectDiffuse*=1.-crease;
@@ -539,15 +562,22 @@ export async function createSurface(body,{studio=false}={}){
             (1.-smoothstep(.074,.133,abs(vForm.x)));
           outgoingLight=animeShade(normalize(vNormal),eye,base,cloth,surface.occlusion,vViewPosition,
             normalize(vAnimeGuide.xyz),fill,dorsum,animeBackRelief(vForm,vAnimeGuide.w,dorsum),collar);
+          #ifndef REVIEW_FITTING_SET
           // A restrained inline follows the border between the two
           // materials. Its width is in pixels and follows the cut in pose.
           float cut=studioCut();
           float width=max(.0001,fwidth(cut));
           float hem=studioOpacity*(1.-smoothstep(.08,.94,abs(cut)/width));
           if(!(meshTop||meshShorts))outgoingLight*=1.-vec3(.62,.90,.86)*animeDetailInk*hem;
+          #endif
         }
       #endif
       ${skinOutputGLSL}
+      if(skinMotionView>0&&(skinMotionGain.w>0.||inspectPlacement())&&skinExposure>0.){
+        vec3 cold=vec3(.032,.042,.065)+.21*vec3(dot(outgoingLight,vec3(.21,.72,.07)));
+        vec3 hot=mix(vec3(.03,.58,.95),vec3(1.,.33,.035),smoothstep(.15,.85,surface.motionInspect));
+        outgoingLight=mix(cold,hot,smoothstep(0.,.87,surface.motionInspect));
+      }
       #include <opaque_fragment>`)
     shadows.compile(shader)
     keyDisk.compile(shader)
@@ -572,7 +602,7 @@ export async function createSurface(body,{studio=false}={}){
     tint.r/=clayNeutral.r;tint.g/=clayNeutral.g;tint.b/=clayNeutral.b
     uniforms.studioClayRoughness.value=.63*((settings?.roughness??72)/72)
   }
-  function update(look,tint,animeNeck=false) {
+  function update(look,tint,animeNeck=false,head,controls=body.head?.rawControls) {
     const cut=studio&&animeNeck?(portraitCut??=garmentField(body,{animeNeck:true})):sourceCut
     if(attributes.cut.array!==cut){
       attributes.cut.array=cut
@@ -581,8 +611,10 @@ export async function createSurface(body,{studio=false}={}){
     quality(look.quality)
     slots.update(look)
     overrides.update(look,body.engine==='epic'?footComplexion(look.footDetail):undefined)
+    if(head!==undefined)motion.frame(head?.raw,controls,look)
+    else motion.update(look)
     makeup.update(look)
-    lips.update(look.lipMap)
+    lips.update(look.lipMap,look.faceFidelity===true)
     complexion.update(look)
     const skinValues=skin.update(look)
     library.update(inheritSource(look)?look.skinLibrary:'procedural',skinValues)
@@ -610,5 +642,5 @@ export async function createSurface(body,{studio=false}={}){
     uniforms.detailLevel.value=look.details*.01
     if(tint){pigment.array.set(tint);pigment.needsUpdate=true}
   }
-  return {attributes,uniforms,material,shadows,keyDisk,update,animeNormals,updatePolish,updateClayShading,quality,refreshBaseTint,attrs,assign,overrides,makeup,library}
+  return {attributes,uniforms,material,motion,shadows,keyDisk,update,animeNormals,updatePolish,updateClayShading,quality,refreshBaseTint,attrs,assign,overrides,makeup,library}
 }

@@ -83,7 +83,7 @@ export async function createPicker(anchor,triangles,db){
     normals(points,geometry.index.array,directions)
     last=model
   }
-  function query(model,ray,position){
+  function query(model,ray,position,includeTemplate=false){
     update(model)
     local.copy(ray)
     if(position)local.origin.sub(position)
@@ -103,7 +103,14 @@ export async function createPicker(anchor,triangles,db){
     if(face)normal.fromArray(directions,3*id)
     const point=new Vector3().fromArray(points,3*id).multiplyScalar(.01)
     if(position)point.add(position)
-    return {id,face,point,normal,distance:ray.origin.distanceTo(point)}
+    const result={id,face,point,normal,distance:ray.origin.distanceTo(point)}
+    // Tiny grooming brushes need sub-vertex precision. Transfer the actual
+    // intersection to neutral skin, leaving the snapped sculpt hit intact.
+    if(face&&includeTemplate){
+      const {a,b,c}=hit.face,w=hit.barycoord
+      result.template=[0,1,2].map(i=>w.x*anchor[3*a+i]+w.y*anchor[3*b+i]+w.z*anchor[3*c+i])
+    }
+    return result
   }
   return {query,update,get surface(){return tree&&points}}
 }

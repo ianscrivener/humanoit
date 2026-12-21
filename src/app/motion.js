@@ -15,7 +15,7 @@ import {bakeMotion,solveContacts} from '../dynamics/bake.js'
 import {openBake} from '../dynamics/cache.js'
 import {download,slug,readFile,row,div,span,tool,button,select,choose,toggle,attr,pressed,h,info,clamp,icon} from './ui.js'
 import {voiceLibrary} from './voice-panel.js'
-import {voiceFps} from '../motion/voice.js'
+import {performanceFps,maxPerformanceSeconds} from '../motion/performance-take.js'
 import './motion.css'
 
 export function motionPlayback(ctx){
@@ -98,7 +98,7 @@ export function motionPlayback(ctx){
   }
   function begin(){
     draw();sync()
-    if(selected==='Voice'){
+    if(selected==='Voice'&&ready.audio){
       const audio=ready.audio,token=task
       audio.currentTime=time
       if(direction)audio.play().catch(e=>{
@@ -208,7 +208,31 @@ export function motionPlayback(ctx){
     }
     sync()
   }
+  // Live samples use the same fitted-face path as saved takes. The
+  // capture signal owns the camera and decoder, including pending opens.
+  let capture
+  function beginCapture(){
+    stop()
+    const controller=capture=new AbortController()
+    const sample={raw:new Float32Array(263)}
+    beforeVoice=selected;selected='Voice'
+    priorEyes=ctx.eyes.mode
+    ctx.eyes.set('off')
+    ready={performance:true,fps:performanceFps,length:maxPerformanceSeconds,sampler:()=>()=>sample}
+    enabled=true
+    return {signal:controller.signal,async detector(){
+      const {faceDetector}=await import('./performance-detector.js')
+      return faceDetector(controller.signal)
+    },show(raw,seconds){
+      controller.signal.throwIfAborted()
+      if(!player)create()
+      sample.raw=raw;time=seconds;rendered=-1
+      draw()
+    }}
+  }
   function stop(redraw=true,cancel=false){
+    capture?.abort()
+    capture=null
     pause()
     ++task
     const restoreHead=selected==='Voice'&&ctx.crop==='head'&&!!takePlayer
@@ -252,10 +276,11 @@ export function motionPlayback(ctx){
     if(!suspended&&!ctx.loading&&!document.hidden&&!baker.handoff){
       const dt=last==null||takePlayer?.buffering?0:Math.min(.25,(now-last)*.001)
       const n=ready.length
-      if(selected==='Voice')time=Math.min(n,ready.audio.currentTime)
+      if(selected==='Voice'&&ready.audio)time=Math.min(n,ready.audio.currentTime)
+      else if(ready.performance)time+=direction*dt*voice.rate
       else time+=direction*dt*(dynamic?1:selected===paired?sequences.rate:speed)
       if(time>n||time<0){
-        if(dynamic||selected===paired||repeat)time=(time%n+n)%n
+        if(ready.performance?voice.loop:dynamic||selected===paired||repeat)time=(time%n+n)%n
         else{time=clamp(time,0,n);pause()}
       }
       try{draw()}catch(e){fail(e);return}
@@ -264,6 +289,7 @@ export function motionPlayback(ctx){
     if(direction)raf=requestAnimationFrame(tick)
   }
   async function start(id=selected,dir=1,seconds=null){
+    if(capture)return
     if((id==='Voice'?!voicePage()||!voice.item:id===paired?!sequences.available():!Object.hasOwn(clips,id))||ctx.s.engine!=='epic'||ctx.loading)return
     if(dynamic||selected==='Voice'&&id!==selected)stop()
     if(clips[id]?.footsie||clips[id]?.footTest)ctx.footLift?.cancel()
@@ -285,7 +311,7 @@ export function motionPlayback(ctx){
         if(task!==token)return
         ready=clip
         if(id==='Footsie')clips[id]={...footsie,frames:clip.frames,length:clip.length}
-        if(id==='Voice'){
+        if(id==='Voice'&&!clip.performance){
           const audio=ready.audio=new Audio()
           audio.onended=()=>{
             if(ready?.audio!==audio)return
@@ -314,7 +340,7 @@ export function motionPlayback(ctx){
       direction=still?0:dir
       // The small authoring tests are live. For an exact paused Footsie
       // frame also solve locally, so an edit needn't bake the full loop.
-      if(!still&&!ready.footTest&&(!ready.footsie||direction)&&(!player||baker.pending||ready.footsie&&!takePlayer)){
+      if(!still&&!ready.performance&&!ready.footTest&&(!ready.footsie||direction)&&(!player||baker.pending||ready.footsie&&!takePlayer)){
         prepareTake()
         if(loading){showPendingFootsie();return}
       }
@@ -328,6 +354,7 @@ export function motionPlayback(ctx){
     if(enabled){direction=1;begin()}
   }
   function seek(seconds){
+    if(capture)return
     pause()
     if(ready?.footsie&&baker.pending){
       clearPreview(true)
@@ -345,7 +372,7 @@ export function motionPlayback(ctx){
       return
     }
     if(voicePage()){
-      const fps=voiceFps
+      const fps=voice.fps
       return start('Voice',0,(Math.round(time*fps)+delta)/fps)
     }
     const clip=selected===paired?sequences.timing():clips[selected]
@@ -363,7 +390,7 @@ export function motionPlayback(ctx){
     else if(changedGroup)ctx.focus('full')
   }
   function keep(){
-    if(!enabled||!player||loading||ready.baked)return
+    if(capture||!enabled||!player||loading||ready.baked)return
     const body=bodyTrack(),frame=takePlayer?player.index:Math.round(time*ready.fps)
     let active=player
     if(takePlayer){
@@ -495,13 +522,14 @@ export function motionPlayback(ctx){
     return area
   }
   function panel(){
+    if(capture)stop()
     const area=div('param-body motion-panel')
     if(voicePage()){
       if(selected!=='Voice'&&(enabled||loading))stop()
       paintStrip=()=>{}
       syncPanel=voice.panel(area,{
         state:()=>({active:enabled,playing:!!direction,loading,time,audio:ready?.audio,measuredRate,cached:!!takePlayer,buffering:!!takePlayer?.buffering}),
-        start:(dir,at)=>start('Voice',dir,at),play,pause,stop:()=>stop(),keep
+        start:(dir,at)=>start('Voice',dir,at),play,pause,stop:()=>stop(),keep,beginCapture
       })
       sync()
       return area
@@ -693,7 +721,8 @@ export function motionPlayback(ctx){
   }
   document.addEventListener('visibilitychange',()=>{
     last=null
-    if(document.hidden&&selected==='Voice')pause()
+    if(document.hidden&&capture)stop()
+    else if(document.hidden&&selected==='Voice')pause()
   })
   function previewBody(){
     if(mode==='face'){mode='both';clearPreview();player=null}

@@ -2,6 +2,7 @@
 // cannot certify that two corresponding anatomical features are identical.
 import {BufferGeometry,BufferAttribute,Vector3} from 'three'
 import {MeshBVH,CENTER} from 'three-mesh-bvh'
+import {selectSection} from './head-target.js'
 const headVertices=24049
 function surface({positionsCm,triangles}){
   const geometry=new BufferGeometry()
@@ -12,7 +13,7 @@ function surface({positionsCm,triangles}){
 function distances(positionsCm,target){
   const body=surface(target),head=target.head&&surface(target.head)
   const first=target.variant==='body'&&!head?headVertices:0
-  const n=target.variant==='head'?headVertices:positionsCm.length/3,mm=new Float32Array(positionsCm.length/3)
+  const n=target.variant==='head'?Math.min(headVertices,positionsCm.length/3):positionsCm.length/3,mm=new Float32Array(positionsCm.length/3)
   const v=new Vector3(),hit={point:new Vector3()}
   let ss=0,worst=first,above5=0
   for(let i=first;i<n;i++){
@@ -48,9 +49,11 @@ function sampleScan({positionsCm,triangles}){
 
 export function scanDistance(positionsCm,target,fitTriangles){
   const result=distances(positionsCm,target)
-  if(target.variant==='combined'&&fitTriangles){
+  if((target.variant==='combined'||target.variant==='head')&&fitTriangles){
     const {points,indices}=sampleScan(target)
-    const q=distances(points,{positionsCm,triangles:fitTriangles})
+    // A cropped head must not register against the invisible body below it.
+    const triangles=target.variant==='head'?selectSection(fitTriangles,true):fitTriangles
+    const q=distances(points,{positionsCm,triangles})
     result.worstScanIndex=indices[q.worst]
     result.reverseGaps={rmsMm:q.rms,p95Mm:q.p95,maxMm:q.mm[q.worst],over5mm:q.above5,samples:q.count}
   }

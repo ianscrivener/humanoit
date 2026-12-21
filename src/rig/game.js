@@ -58,8 +58,10 @@ function remapSkin(geometry,palette){
       while(k<end&&ids[k]!==id)k++
       if(k===end){ids[k]=id;weights[k]=w;end++}
       else weights[k]+=w
-      total+=w
     }
+    // Re-read after merging into float32. The unrounded source sum can
+    // leave a collapsed single-joint row just above the glTF limit of 1.
+    for(let k=i;k<end;k++)total+=weights[k]
     if(!total)throw Error('Missing game skin influences.')
     for(let k=i;k<end;k++)weights[k]/=total
     for(let k=end;k<i+4;k++)ids[k]=weights[k]=0

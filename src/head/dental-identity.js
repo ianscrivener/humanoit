@@ -17,6 +17,8 @@ export const smileControls=[
   field('cheeks','Cheek lift')
 ]
 export const enamelControls=[field('Whiteness','Whiteness'),field('GumTone','Gum tone')]
+export const plaqueControl=field('PlaqueAmount','Plaque amount',0,1,.001)
+export const oralControls=[field('EnamelGloss','Enamel gloss',0,1,.001),field('OralWetness','Oral wetness',0,1,.001)]
 export function checkDentalIdentity(head){
   for(const [values,fields] of [[head.teeth,crownControls],[head.smileStyle,smileControls]]){
     if(values===undefined)continue

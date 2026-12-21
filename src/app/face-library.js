@@ -45,7 +45,7 @@ async function portrait(ctx,recipe){
 // Only saving a personal or project face should render the character.
 const faceThumb=id=>'./thumbs/faces/'+id+'.webp'
 const recipes=new Map()
-function resolveFace(item){
+export function resolveFace(item){
   if(!recipes.has(item.revision))recipes.set(item.revision,packageFace(item).catch(error=>{
     recipes.delete(item.revision)
     throw error

@@ -2,7 +2,7 @@ import {attachPack} from '../../platform/pack-reader.js'
 import './panel.css'
 import {h,button,div,span,attr,download,readFile} from '../../app/ui.js'
 import {anchors} from './surface.js'
-import {readMarks} from './marks.js'
+import {readMarks,markHistory} from './marks.js'
 
 export function fitDialog(file,doc,direct,apply){
   if(!file.size||file.size>320e6)throw Error('Choose a head mesh under 320 MB.')
@@ -22,7 +22,8 @@ export function fitDialog(file,doc,direct,apply){
   lens.width=lens.height=132
   lens.hidden=true
   const view=div('fit-view',canvas,lens)
-  let marks={},sha256,turn=0,drag
+  const views=new Map()
+  let history,sha256,turn=0,drag
   const load=button('Load marks',async()=>{
     const input=await readFile('.json')
     if(!input||!dialog.open)return
@@ -30,7 +31,7 @@ export function fitDialog(file,doc,direct,apply){
       if(input.size>2e6)throw Error('Choose a marks file or a face fit report under 2 MB.')
       const data=JSON.parse(await input.text())
       if(!view.isConnected)return
-      marks=readMarks(data,{turn,sha256})
+      history.replace(readMarks(data,{turn,sha256}))
       mark()
       if(!data.sha256)status.textContent='Unverified mesh · Check all seven marks before fitting'
     }catch(error){status.textContent=error.message}
@@ -38,11 +39,11 @@ export function fitDialog(file,doc,direct,apply){
   const bite=attr(h('input'),{type:'checkbox'})
   const option=h('label','fit-option',bite,'Allow jaw and dental changes')
   function mark(){
-    const k=Object.keys(marks).length
+    const marks=history.value,k=Object.keys(marks).length
     status.textContent=k<anchors.length?'Mark '+(k+1)+' of 7 · '+anchors[k][1]:'Seven marks ready · Check their positions'
     draw()
-    const back=button('Undo mark',()=>{delete marks[anchors[k-1][0]];mark()})
-    back.disabled=!k
+    const back=button('Undo mark',()=>{history.undo();mark()})
+    back.disabled=!history.canUndo
     const rotate=button('Turn 90°',()=>{
       turn=(turn+90)%360
       body.replaceChildren();footer();worker.postMessage({turn:90})
@@ -55,7 +56,7 @@ export function fitDialog(file,doc,direct,apply){
     solve.disabled=k!==7
     footer(rotate,back,solve)
   }
-  function draw(){
+  function draw(marks=history.value){
     ctx.drawImage(source,0,0)
     for(const [x,y] of Object.values(marks)){
       ctx.fillStyle='#ffce58';ctx.strokeStyle='#35200d';ctx.lineWidth=2
@@ -70,16 +71,17 @@ export function fitDialog(file,doc,direct,apply){
   canvas.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return
     const [x,y]=pixel(e)
-    drag=Object.keys(marks).find(id=>Math.hypot(marks[id][0]-x,marks[id][1]-y)<12)
-    if(drag)canvas.setPointerCapture(e.pointerId)
+    const marks=history.value
+    const existing=Object.keys(marks).find(id=>Math.hypot(marks[id][0]-x,marks[id][1]-y)<12)
+    const id=existing??anchors[Object.keys(marks).length]?.[0]
+    if(id==null)return
+    drag={id,pointer:e.pointerId}
+    canvas.setPointerCapture(e.pointerId)
   }
   canvas.onpointermove=e=>{
     if(!e.isPrimary)return
     const [x,y]=pixel(e)
-    if(drag){
-      marks[drag]=[x,y]
-      draw()
-    }
+    if(drag?.pointer===e.pointerId)draw({...history.value,[drag.id]:[x,y]})
     // Keep the reticle off the mark and show the unpainted source pixels.
     lens.hidden=false
     lens.style.left=x<450?'auto':'4px'
@@ -91,18 +93,20 @@ export function fitDialog(file,doc,direct,apply){
   }
   canvas.onpointerup=e=>{
     if(!e.isPrimary||e.button!==0)return
-    const next=anchors[Object.keys(marks).length]
-    if(drag||next)marks[drag??next[0]]=pixel(e)
-    drag=null;mark()
+    if(drag?.pointer!==e.pointerId)return
+    const {id}=drag
+    drag=null
+    try{history.place(id,pixel(e));mark()}
+    catch(error){draw();status.textContent=error.message}
   }
-  canvas.onpointercancel=()=>{drag=null;lens.hidden=true}
+  canvas.onpointercancel=()=>{drag=null;lens.hidden=true;draw()}
   canvas.onpointerleave=()=>{lens.hidden=true}
   const source=attr(h('canvas'),{width:900,height:900})
   function showMarks(){
     drag=null;lens.hidden=true
     body.replaceChildren(view,div('hint','Use a front-facing head. Mark the eye corners from screen left to right. Drag a mark to correct it.'),
       div('fit-tools',option,load),
-      div('hint','Only sliders change. Point edits stay unchanged. Check the bite and smile after fitting.'))
+      div('hint',doc.look?.faceFidelity&&doc.head.hfVariant?'Fitting turns off surface relief. Your point edits stay in place.':'Only sliders change. Point edits stay unchanged. Check the bite and smile after fitting.'))
     mark()
   }
   function fail(message){
@@ -114,7 +118,8 @@ export function fitDialog(file,doc,direct,apply){
     if(data.error)return fail(data.error)
     if(data.message)status.textContent=data.message
     if(data.rgba){
-      marks={};sha256=data.sha256
+      if(!views.has(turn))views.set(turn,markHistory())
+      history=views.get(turn);sha256=data.sha256
       source.getContext('2d').putImageData(new ImageData(data.rgba,900,900),0,0)
       showMarks()
     }
@@ -147,7 +152,7 @@ export function fitDialog(file,doc,direct,apply){
       const accept=button('Apply fit',()=>{apply(head);close()},'Check','primary')
       accept.disabled=report.history.length===1
       footer(button('Report',()=>{
-        download(JSON.stringify({alignmentRms:data.rms,marks,sha256,turn,...report},null,2),'surface-fit.json','application/json')
+        download(JSON.stringify({alignmentRms:data.rms,marks:history.value,sha256,turn,...report},null,2),'surface-fit.json','application/json')
       }),accept)
     }
   }

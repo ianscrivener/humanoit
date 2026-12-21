@@ -1,5 +1,7 @@
 import * as T from 'three'
 import {fabricGLSL} from './fabric.js'
+import {groomVisibility} from './fiber-occlusion.js'
+import {bakeFaceGroom,compositeGroom} from './fiber-maps.js'
 
 // Pack the two UDIMs side by side. Rendering in UV space keeps the procedural
 // face, cloth cuts, pigment and tailoring seams attached after skinning.
@@ -59,44 +61,81 @@ function materialMap(pixels,w,h,name,srgb=false){
   tex.generateMipmaps=true;tex.needsUpdate=true
   return tex
 }
-export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
+export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,projection,preview=false,expressionAtlas}={}){
   const {figure,renderer}=stage,{surface,body}=figure
+  if(surface.overrides?.pending)throw Error('Skin maps are still loading. Retry the export when the preview is ready.')
+  const motion=!preview&&tile===0&&stage.look.faceFidelity&&surface.motion?.active
   const mode=stage.look.shade
   const tiles=body.engine==='epic'?2:1
   const single=tile!==null
+  const aperture=stage.look.faceFidelity===true&&body.engine==='epic'&&mode==='studio'
+    &&stage.look.renderStyle!=='anime'&&(!single||preview&&tile===0)
   const h=Math.min(resolution,Math.floor(renderer.capabilities.maxTextureSize/tiles)),w=single?h:h*tiles
+  const visibility=mode==='studio'&&tile!==1&&body.engine==='epic'&&groomVisibility(figure,geometry,stage.look,!single)
   const uvMesh=geometry.clone()
+  if(visibility)uvMesh.setAttribute('fiberAccess',new T.BufferAttribute(visibility,1))
   if(body.tileUV)uvMesh.setAttribute('paintUV',new T.BufferAttribute(body.tileUV,2))
   for(const [key,attr] of Object.entries(surface.attributes))uvMesh.setAttribute(key,expandAttribute(attr,body.baseIndex))
   if(body.lining)for(let i=0;i<body.lining.length;i++)uvMesh.attributes.optics.setZ(i,body.lining[i])
   const uniforms={...surface.uniforms,bakeOutput:{value:0},separateMaps:{value:single},bakeTile:{value:new T.Vector2(single?tiles:1,tile??0)},clayMode:{value:mode==='clay'?1:0}}
+  uniforms.bakeAperture={value:aperture}
+  uniforms.faceTile={value:tile===0&&stage.look.faceFidelity===true}
+  uniforms.groomPreview={value:preview}
+  if(stage.look.faceFidelity&&stage.look.fiberOutput==='none'){
+    const tint=figure.portrait?.bareTint?.()
+    if(tint)uvMesh.setAttribute('pigment',expandAttribute(new T.BufferAttribute(tint,3),body.baseIndex))
+    uniforms.lashShadow={value:0}
+  }
   const mat=new T.ShaderMaterial({
     uniforms,depthTest:false,depthWrite:false,side:T.DoubleSide,
-    vertexShader:(body.tileUV?'attribute vec2 paintUV;\n':'')+surface.attrs+`
+    vertexShader:(visibility?'attribute float fiberAccess;\n':'')+(body.tileUV?'attribute vec2 paintUV;\n':'')+surface.attrs+`
       uniform vec2 bakeTile;
       varying vec3 surfaceP;
       varying vec3 surfaceN;
+      varying float vFiberAccess;
       void main(){
         `+(body.tileUV?surface.assign.replace('vTileUV=uv;','vTileUV=paintUV;'):surface.assign)+`
         surfaceP=position;
         surfaceN=normal;
+        vFiberAccess=`+(visibility?'fiberAccess':'1.')+`;
         gl_Position=vec4(2.*vec2(uv.x*bakeTile.x-bakeTile.y,uv.y)-1.,0.,1.);
       }`,
     fragmentShader:'#include <common>\n'+fabricGLSL+`
       varying vec3 surfaceP;
       varying vec3 surfaceN;
+      varying float vFiberAccess;
       uniform int bakeOutput;
-      uniform bool separateMaps;
+      uniform bool separateMaps,bakeAperture,faceTile,groomPreview;
       void main(){
-        // A combined atlas keeps its ordinary AO since it has no live lighting pass.
-        SurfaceInfo s=surfaceAt(.82,0.);
-        if(bakeOutput==0){
-          gl_FragColor=sRGBTransferOETF(vec4(max(separateMaps?s.baseColor:s.albedo,vec3(0.)),1.));
+        // glTF occlusion attenuates ambient light only. Retain the local
+        // aperture response in the portable surface too, so a direct fill
+        // cannot reach the back of the nasal cavity. Separate authoring
+        // maps keep their original pigment and independent AO channels.
+        float nose=bakeAperture?nasalRegion(vForm,vShade.x)*(1.-customFace.x):0.;
+        SurfaceInfo s=surfaceAt(.82,nose);
+        float access=nasalAccess(s.occlusion);
+        if(bakeOutput==0||bakeOutput==6){
+          vec3 color=separateMaps?s.baseColor:s.albedo;
+          color*=mix(1.,nasalAperture(access),nose);
+          gl_FragColor=sRGBTransferOETF(vec4(max(color,vec3(0.)),1.));
+          if(bakeOutput==6)gl_FragColor.a=(1.+254.*smoothstep(-.005,.005,vForm.x))/255.;
         }else if(bakeOutput==1){
           float r=mix(s.skinRough,.77,s.cloth)-s.stocking*.117+s.micro*.16;
-          gl_FragColor=vec4(1.,clamp(mix(r,.63,clayMode),.1,1.),s.paint.metal*(1.-s.cloth)*(1.-s.stocking)*(1.-clayMode),1.);
+          r=mix(r,max(r,.92),nose*(1.-access)*(1.-customFace.z));
+          // The preview compares real-time fiber shadows on the clean
+          // material against baked visibility. Carry the latter in alpha
+          // until the two roughness buffers separate on the CPU.
+          float ambient=mix(1.,access,nose);
+          if(!separateMaps)ambient*=vFiberAccess;
+          gl_FragColor=vec4(ambient,clamp(mix(r,.63,clayMode),.1,1.),s.paint.metal*(1.-s.cloth)*(1.-s.stocking)*(1.-clayMode),groomPreview?vFiberAccess:1.);
+        }else if(bakeOutput==4){
+          gl_FragColor=vec4(s.motionColorDelta*.5+.5,1.);
+        }else if(bakeOutput==5){
+          gl_FragColor=vec4(s.motionSlope*.4+.5,s.motionMask,1.);
         }else if(bakeOutput==3){
-          gl_FragColor=vec4(s.occlusion,s.cavity,max(s.cloth,s.stocking),1.);
+          // Only the body needs a garment mask. On the face the spare
+          // channel holds the combined AO next to the clean skin AO.
+          gl_FragColor=vec4(s.occlusion,s.cavity,faceTile?s.occlusion*vFiberAccess:max(s.cloth,s.stocking),1.);
         }else{
           // dFdx and dFdy now span the atlas U/V axes. Convert the physical
           // gradient to the orthonormal tangent space used by glTF viewers.
@@ -114,6 +153,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
           vec3 result=normalize(vec3(clamp(-vec2(x,y),vec2(-1.4),vec2(1.4)),1.));
           result=blendSurfaceNormal(result,s.mapped.ts,s.mapped.clothDirection,s.mapped,skin,s.cloth*(1.-clayMode));
           gl_FragColor=vec4(result*.5+.5,1.);
+          if(bakeOutput==7)gl_FragColor=vec4(result.xy*.5+.5,clamp(s.skinRough,.1,1.),s.motionMask);
         }
       }`
   })
@@ -125,7 +165,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
   try{
     renderer.setRenderTarget(target)
     renderer.setClearColor(0,0)
-    for(let k=0;k<(single?4:3);k++){
+    for(let k=0;k<(motion?6:single&&!preview?4:3);k++){
       uniforms.bakeOutput.value=k;mat.uniformsNeedUpdate=true
       renderer.render(mesh,camera)
       const pixels=new Uint8Array(w*h*4)
@@ -135,16 +175,36 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null}={}){
       if(populated<w*h/1600)throw Error('The graphics device could not bake the material atlas.')
       maps.push(pixels)
     }
+    expressionAtlas?.bake(renderer,mesh,camera,dilate)
   }finally{
     renderer.setRenderTarget(prev)
     renderer.setClearColor(color,alpha)
     uvMesh.dispose();mat.dispose();target.dispose()
   }
-  dilate(maps,w,h,Math.ceil(h/185))
-  if(single)return {maps,w,h}
+  const padding=Math.ceil(h/185)
+  const groom=tile===1?null:bakeFaceGroom(stage,geometry,h,!single,preview?projection:undefined)
+  let composite
+  if(groom){
+    onGroom?.(groom.descriptor)
+    if(!single)compositeGroom(groom,maps,w)
+    else if(preview||['both','bake','hybrid'].includes(groom.settings.fiberOutput)){
+      composite=[maps[0].slice(),maps[1].slice()]
+      if(preview&&visibility){
+        const combined=composite[1]
+        for(let i=0;i<combined.length;i+=4)if(combined[i+3]){
+          combined[i]=Math.round(combined[i]*combined[i+3]/255)
+          maps[1][i+3]=combined[i+3]=255
+        }
+      }
+      compositeGroom(groom,composite,w)
+      dilate(composite,w,h,padding)
+    }
+  }
+  dilate(maps,w,h,padding)
+  if(single)return {maps,w,h,groom,composite,motion}
   const [albedo,roughness,normal]=maps
   const map=materialMap(albedo,w,h,'Surface color',true)
   const roughnessMap=materialMap(roughness,w,h,'Surface roughness')
   const normalMap=materialMap(normal,w,h,'Surface normal')
-  return new T.MeshStandardMaterial({map,normalMap,roughnessMap,metalnessMap:roughnessMap,roughness:1,metalness:surface.makeup?.enabled?1:0,name:'Character surface'})
+  return new T.MeshStandardMaterial({map,normalMap,roughnessMap,aoMap:aperture?roughnessMap:null,metalnessMap:roughnessMap,roughness:1,metalness:surface.makeup?.enabled?1:0,name:'Character surface'})
 }

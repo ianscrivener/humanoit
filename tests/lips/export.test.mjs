@@ -68,3 +68,26 @@ test('Reject absent or corrupt lip detail and invalid color metadata',async()=>{
   const lipMap=packLipMap(new Uint8Array(512*256*4),'photo')
   await assert.rejects(exportLipMaps({lipMap,lipColor:'private'}),/Invalid lip appearance/)
 })
+
+test('built-in lip detail exports the live chart with deterministic raw wetness and separate controls',async()=>{
+  const {lipTextures}=await import('../../src/portrait/vermilion.js')
+  const sampler=lipTextures()
+  sampler.update(undefined,true)
+  const chart=sampler.uniform.value.image.data
+  const bytes=async lipWetness=>new Uint8Array(await (await exportLipMaps({faceFidelity:true,lipWetness})).arrayBuffer())
+  const wet=await bytes(100),dry=unzipSync(await bytes(0))
+  assert.deepEqual(wet,await bytes(100))
+  const maps=unzipSync(wet),manifest=JSON.parse(strFromU8(maps['material.json']))
+  assert.equal(manifest.source,'procedural')
+  assert.equal(manifest.controls.lipWetness,100)
+  assert.deepEqual(maps['wetness.png'],dry['wetness.png'])
+  const at=pixels(maps['wetness.png'],1)
+  let peak=0
+  for(let y=0;y<256;y+=7)for(let x=0;x<512;x+=5){
+    const alpha=at(x,y)[0]
+    assert.equal(alpha,chart[4*(y*512+x)+3])
+    peak=Math.max(peak,alpha)
+  }
+  assert.ok(peak>195)
+  sampler.dispose()
+})

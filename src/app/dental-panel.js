@@ -1,9 +1,10 @@
-import {crownControls,smileControls,enamelControls,dentalPresets,setDentalPreset} from '../head/dental-identity.js'
+import {crownControls,smileControls,enamelControls,plaqueControl,oralControls,dentalPresets,setDentalPreset} from '../head/dental-identity.js'
 import {isRigged,lockMessage} from '../rig/schema.js'
 import {Color} from 'three'
 import {div,h,span,button,tool,toggle,row,slider,section,pressed,attr,choose,titleRow,clamp,fmt,info} from './ui.js'
-import {lashTypes,dentalDefaults,lashDefaults} from '../portrait/head-properties.js'
+import {lashTypes,dentalDefaults,oralDefaults,lashDefaults} from '../portrait/head-properties.js'
 import {lashPaletteURL} from './lash-palette.js'
+import {fidelitySwitch} from './fidelity-panel.js'
 import './dental-panel.css'
 
 const label=id=>id==='none'?'None':id==='default'?'Natural':id.replace(/([a-z])([A-Z])/g,'$1 $2')
@@ -19,7 +20,7 @@ function materialFields(ctx,key,defaults){
   function write(values,phase='commit',panel=false){
     ctx.edit(s=>{s.look[key]={...get(),...values};s.look.shade='studio'},phase,{panel})
   }
-  const field=(id,label=id)=>slider(ctx,{id,label,min:0,max:1,step:.001},()=>get()[id],(v,p)=>write({[id]:Math.fround(v)},p),
+  const field=(id,label=id)=>slider(ctx,{id,label,min:0,max:1,step:.001},()=>get()[id]??defaults[id],(v,p)=>write({[id]:Math.fround(v)},p),
     {places:3,continuous:true,aria:(key==='creatorLashes'?'Eyelash ':'Dental ')+label.toLowerCase(),saved:s=>s.look[key]?.[id]??defaults[id]})
   function tint(id,name){
     const input=attr(h('input'),{type:'color','aria-label':name}),value=span('eye-hex')
@@ -27,7 +28,7 @@ function materialFields(ctx,key,defaults){
     input.oninput=()=>update('drag')
     input.onchange=()=>update('end')
     ctx.watch(()=>{
-      input.value='#'+new Color(...get()[id]).getHexString()
+      input.value='#'+new Color(...(get()[id]??defaults[id])).getHexString()
       value.textContent=input.value.toUpperCase()
     })
     return row(name,div('eye-color',h('label','eye-color-input',input),value,
@@ -66,13 +67,20 @@ export function lashPanel(ctx){
   pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))pick(e,'drag')}
   pad.onpointerup=e=>{if(pad.hasPointerCapture(e.pointerId)){pad.releasePointerCapture(e.pointerId);pick(e,'end')}}
   pad.onpointercancel=()=>m.write({Melanin:m.get().Melanin,Redness:m.get().Redness},'end')
-  const enabled=active!=='none'
+  const enabled=active!=='none',fidelity=ctx.s.look.faceFidelity===true
   const controls=div('pad stack',titleRow('Eyelashes',span('mk-selection',label(active)),tool('Focus','Frame eyelashes',()=>ctx.focus('eyes'))),list)
-  if(enabled&&active!=='default')controls.append(toggle('Enable grooms',m.get().bEnableGrooms,v=>m.write({bEnableGrooms:v},'commit',true)))
-  if(enabled&&(active==='default'||m.get().bEnableGrooms))controls.append(
+  if(enabled&&active!=='default'){
+    const strands=m.get().bEnableGrooms!==false
+    const set=v=>m.write({bEnableGrooms:v},'commit',true)
+    controls.append(fidelity?
+      row('Lashes',choose('Eyelash representation',[['strands','Strands'],['cards','Cards']],strands?'strands':'cards',v=>set(v==='strands'))):
+      toggle('Enable grooms',strands,set))
+  }
+  if(enabled&&(active==='default'||m.get().bEnableGrooms!==false))controls.append(
     m.field('UpperLength','Upper length'),m.field('LowerLength','Lower length'),
     m.field('FibreWidth','Thickness'),m.field('Curl'),m.field('Fan','Outer sweep'),m.field('Clumping'))
   if(enabled)controls.append(m.tint('DyeColor','Dye color'),div('lash-picker',pad,div('lash-fields',m.field('Melanin'),m.field('Redness'))),m.field('Roughness'))
+  if(enabled&&fidelity)controls.append(m.field('Lightness'),m.field('SaltAndPepper','White hairs'))
   return div('makeup-panel creator-eye-panel lash-panel',controls)
 }
 
@@ -84,7 +92,7 @@ export function featurePanel(ctx){
     ctx.refreshDental();ctx.panel();ctx.repaint();ctx.focus(ctx.featureCrop())
   })
   const panel=div('param-body creator-eye-panel dental-panel',div('pad stack',switcher))
-  if(lashes){panel.append(lashPanel(ctx));return panel}
+  if(lashes){panel.append(fidelitySwitch(ctx),lashPanel(ctx));return panel}
   const data=()=>ctx.s.head.teeth
   const controls=ctx.body.head.teethControls
   const get=id=>controls.find(c=>c.id===id)
@@ -167,8 +175,9 @@ export function featurePanel(ctx){
     if(!isRigged(ctx.s))preview.append(arch,div('bite-summary',readout,num,
       tool('RotateCcw','Reset selected tooth control',()=>write(get(ctx.toothSelection),ctx.origin.state.head.teeth[ctx.toothSelection]??0))))
   }
-  panel.append(preview)
-  const m=materialFields(ctx,'creatorDental',dentalDefaults)
+  panel.append(preview,fidelitySwitch(ctx))
+  const fidelity=ctx.s.look.faceFidelity===true
+  const m=materialFields(ctx,'creatorDental',fidelity?{...dentalDefaults,...oralDefaults}:dentalDefaults)
   const tones=enamelControls.map(c=>slider(ctx,c,()=>m.get()[c.id]??0,(v,p)=>m.write({[c.id]:v},p),
     {saved:s=>s.look.creatorDental?.[c.id]??0}))
   let switched=false
@@ -186,7 +195,9 @@ export function featurePanel(ctx){
     ...smile.slice(1)],true))
   panel.append(section(ctx,'Teeth material',[...tones,info('Whiteness runs from ivory to bright. Gum tone runs from red to pink.'),
     m.tint('TeethColor','Teeth color'),m.tint('GumColor','Gum color'),
-    m.tint('PlaqueColor','Plaque color'),m.field('PlaqueAmount','Plaque amount')],true))
+    m.tint('PlaqueColor','Plaque color'),m.field(plaqueControl.id,plaqueControl.label),
+    ...(fidelity?[...oralControls.map(c=>m.field(c.id,c.label)),
+      m.tint('TongueColor','Tongue tint')]:[])],true))
   if(isRigged(ctx.s)){
     preview.append(info(lockMessage))
   }else{

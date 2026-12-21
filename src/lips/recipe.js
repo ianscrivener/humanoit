@@ -8,7 +8,7 @@ import {validateLipLook} from './map.js'
 // appear in two domains, e.g. upperLip means fullness or movement.
 const mouth=controls.filter(c=>c.group==='Mouth').map(c=>c.id)
 const profile=anatomy.Lips.map(c=>c.id)
-const pose=expressions.filter(c=>c.group==='Mouth'||c.id==='jawOpen').map(c=>c.id)
+const pose=[...expressions.filter(c=>c.group==='Mouth'||c.id==='jawOpen').map(c=>c.id),'seal']
 const finish=[...appearanceControls,...accents].filter(c=>c.group==='Lips')
 const sides=['left','right']
 const pick=(keys,obj,defaults)=>Object.fromEntries(keys.map(k=>[k,obj?.[k]??defaults?.[k]??0]))
