@@ -27,19 +27,20 @@ export function editorSession(ctx){
     const current=active?null:preferences(ctx)
     if(current?.enabled)return update(message)
     const target=active??{
-      link:current?.link??crypto.randomUUID(),run:current?.run,port:current?.port??port,
+      link:current?.link??crypto.randomUUID(),run:current?.run,port:current?.port??port,projects:!!current?.projects,
       access:current?.control?'control':'inspect',capture:!!current?.capture,files:!!current?.files
     }
     if(scope==='control'){
       target.access=allowed?'control':'inspect'
       if(!allowed)target.files=target.capture=false
-    }else if(target.access==='control'&&['files','capture'].includes(scope))target[scope]=allowed
+    }else if(scope==='projects')target.projects=allowed
+    else if(target.access==='control'&&['files','capture'].includes(scope))target[scope]=allowed
     else return
     if(!active)return update(remember(ctx,target,false)?'Off':'Browser storage unavailable. Preferences could not be saved.')
     active.folder=ctx.files.folderId
     active.remembered=remember(ctx,active,true)
     if(!active.remembered)active.saved=false
-    if(!allowed){
+    if(!allowed&&scope!=='projects'){
       // A wizard provider job may outlive its scheduling command.
       if(scope!=='files'){
         active.wizard.abort()
@@ -76,7 +77,8 @@ export function editorSession(ctx){
   }
   function leaveProject(){
     // A project change ends authority over its scene. Only Disable MCP
-    // should also turn off the user's startup preference.
+    // should also turn off the user's startup preference. If the user keeps
+    // the connection across projects, restore() resumes it in the new one.
     if(active)stop('Project changed',editorSuspend)
   }
   function disable(reason='Off'){
@@ -274,9 +276,9 @@ export function editorSession(ctx){
     update('Code expired · Copy instructions for a new code')
   }
   function start(settings,launcher,ticket,jobs){
-    const {link,run,port,control,capture,files}=settings
+    const {link,run,port,projects,control,capture,files}=settings
     const session=active={
-      link,run,port,launcher,folder:ctx.files.folderId,access:control?'control':'inspect',files:control&&files,capture:control&&capture,
+      link,run,port,projects,launcher,folder:ctx.files.folderId,access:control?'control':'inspect',files:control&&files,capture:control&&capture,
       wizard:jobs?.wizard??new AbortController(),scans:jobs?.scans??new AbortController(),origin:ctx.origin,
       key:ticket?.until?null:ticket?.key,previous:ticket?.previous,recheck:!!(ticket||jobs),pollRequired:!!(ticket||jobs),
       profile:ticket?ticket.profile===true:true
@@ -306,7 +308,7 @@ export function editorSession(ctx){
     // The link names this browser in the assistant's saved configuration and
     // is not a secret, so keep it. Each run still needs a new one-time code.
     const session=start({link:prev?.link??crypto.randomUUID(),run:crypto.randomUUID(),
-      port:mcpPorts.includes(launcher?.port)?launcher.port:port,control,capture,files},launcher,undefined,jobs)
+      port:mcpPorts.includes(launcher?.port)?launcher.port:port,projects:prev?.projects,control,capture,files},launcher,undefined,jobs)
     navigator.locks?.request('humanoit.mcp.'+session.link,()=>session===active?own(session):undefined)
   }
   async function restore(){
@@ -400,6 +402,7 @@ export function editorSession(ctx){
     get legacyPairing(){return !!active?.key&&!active.profile},
     get files(){return active?!!active.files:!!preferences(ctx)?.files},
     get capture(){return active?!!active.capture:!!preferences(ctx)?.capture},
+    get projects(){return active?!!active.projects:!!preferences(ctx)?.projects},
     get port(){return active?.port},
     get retrying(){return !!active?.retrying&&!active.paired},
     get status(){return message},

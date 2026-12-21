@@ -202,3 +202,50 @@ test('a first save while the assistant is away keeps the pairing',async t=>{
   const next=await reload(socket,{...file})
   assert.equal(next.assistant.linked,true)
 })
+
+test('a pairing follows the user to another project only when the setting is on',async t=>{
+  const {tab,pair,reload,saved}=browser(t)
+  const page=tab({id:'one'})
+  assert.equal(page.assistant.projects,false)
+  page.assistant.setPermission('projects',true)
+  assert.equal(page.assistant.enabled,false)
+  page.assistant.enable(true,null)
+  assert.equal(page.assistant.projects,true)
+  await pair(page)
+  // Open another project in the same tab.
+  page.assistant.leaveProject()
+  assert.equal(page.assistant.enabled,false)
+  page.ctx.origin={id:'two'}
+  await page.assistant.restore()
+  await settle()
+  assert.equal(page.assistant.linked,true)
+  assert.equal(page.assistant.control,true)
+  const next=await reload(page,{id:'three'})
+  assert.equal(next.assistant.linked,true)
+  // Renew keeps the choice.
+  next.assistant.replacePairing()
+  await settle()
+  await pair(next)
+  assert.equal(saved().projects,true)
+  next.assistant.setPermission('projects',false)
+  assert.equal(next.assistant.paired,true)
+  const same=await reload(next,{id:'three'})
+  assert.equal(same.assistant.linked,true)
+  const other=await reload(same,{id:'four'})
+  assert.equal(other.assistant.linked,false)
+})
+
+test('project file access does not follow the pairing to another folder',async t=>{
+  const {tab,pair}=browser(t)
+  const page=tab({id:'one'})
+  page.assistant.setPermission('projects',true)
+  page.assistant.enable(true,null,{files:true})
+  await pair(page)
+  page.assistant.leaveProject()
+  page.ctx.origin={id:'two'}
+  page.ctx.files.folderId='other'
+  await page.assistant.restore()
+  await settle()
+  assert.equal(page.assistant.linked,true)
+  assert.equal(page.assistant.files,false)
+})

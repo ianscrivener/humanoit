@@ -43,6 +43,7 @@ export function mcpPage(session,handoff){
   const control=grant('control','Allow editor control','read measurements, fit shapes, style the outfit and hair, open panels, and change colors and preview rendering')
   const capture=grant('capture','Allow viewport captures','send character captures and scan views, and share New Human chats and images with an assistant given the wizard ID')
   const files=grant('files','Allow project files','list, open and save projects, load hairstyles, fit meshes and write GLBs in the Projects folder')
+  const projects=grant('projects','Maintain MCP connection across projects','keep the connection and its current permissions in every project you open in this browser')
   function updateControls(){
     const enabled=control.input.checked
     for(const {input} of [capture,files]){
@@ -121,11 +122,12 @@ export function mcpPage(session,handoff){
     renew,replace)
   const savedHint=attr(info(''),{'aria-live':'polite'})
   saved.append(savedHint)
+  const reopen=info('')
   const content=div('mcp-page',
     div('setting-row',div('',connection,status,info('MCP and these permissions are saved automatically on this browser.')),action),
-    pair,saved,skillRow(),
+    projects.row,pair,saved,skillRow(),
     control.row,capture.row,files.row,
-    info('Open the same project and start the same local assistant to reconnect automatically. Disable MCP to revoke access. Close Settings to allow edits.'))
+    reopen)
   function refresh(){
     connection.textContent='Local connection'+(session.enabled?' · Port '+session.port:'')
     status.textContent=session.status
@@ -133,6 +135,9 @@ export function mcpPage(session,handoff){
     control.input.checked=session.control
     capture.input.checked=session.capture
     files.input.checked=session.files
+    projects.input.checked=session.projects
+    reopen.textContent=(session.projects?'Open any project':'Open the same project')+
+      ' and start the same local assistant to reconnect automatically. Disable MCP to revoke access. Close Settings to allow edits.'
     updateControls()
     action.lastElementChild.textContent=session.enabled?'Disable MCP':'Enable MCP'
     saved.hidden=!session.enabled||!session.linked
