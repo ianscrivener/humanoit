@@ -1,17 +1,16 @@
 import {localFetch} from '../platform/companion.js'
 
-// The chosen image model is kept in this browser. Without a choice, the wizard
-// uses the built-in Nano Banana path.
+// The chosen image model is kept in this browser. All image jobs in the wizard
+// use it. The default is the built-in Nano Banana model.
 const storageKey='humanoit.wizard.imageModel'
 
 export function preferredImageModel(){
-  try{return localStorage.getItem(storageKey)||undefined}catch{return undefined}
+  try{return localStorage.getItem(storageKey)||'nano-banana'}catch{return 'nano-banana'}
 }
 
 export function setPreferredImageModel(id){
   try{
-    if(id)localStorage.setItem(storageKey,id)
-    else localStorage.removeItem(storageKey)
+    localStorage.setItem(storageKey,id)
   }catch{}
 }
 

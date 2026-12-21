@@ -49,10 +49,9 @@ const seedreamSizes={'9:16':'1440x2560','16:9':'2560x1440','1:1':'2048x2048'}
 const adapters={'BytePlus Ark':'seedream'}
 const fields=['provider_name','model_name','url','friendly_name']
 
-function seedreamLimit(modelName){
-  // Seedream 5.5, 5.0-pro and 5.0-flash accept 10 references. Others accept 14.
-  return /^seedream-5-(5|0-pro|0-flash)/.test(modelName)?10:14
-}
+// Seedream 5.5, 5.0 pro and 5.0 flash accept 10 references and a background
+// mode. Older models accept 14 references and the sequential option.
+const recentSeedream=name=>/seedream-5-(5|0-pro|0-flash)/.test(name)
 
 function normalize(entry,index){
   const at='Entry '+(index+1)+' in wizard_image_apis.yaml'
@@ -70,7 +69,7 @@ function normalize(entry,index){
     url,
     apiKeyRef:typeof entry.api_key_ref==='string'&&entry.api_key_ref.trim()?entry.api_key_ref.trim():null,
     adapter,
-    maxReferences:adapter==='seedream'?seedreamLimit(entry.model_name.trim()):0
+    maxReferences:adapter==='seedream'?(recentSeedream(entry.model_name)?10:14):0
   }
 }
 
@@ -93,12 +92,16 @@ export function seedreamRequest({modelName,prompt,images,aspectRatio}){
     size,
     response_format:'b64_json',
     watermark:false,
-    sequential_image_generation:'disabled'
+    ...(/seedream-5-/.test(modelName)?{output_format:'png'}:{}),
+    ...(recentSeedream(modelName)?{background:'opaque'}:{sequential_image_generation:'disabled'})
   }
 }
 
 export function seedreamImage(result){
   const item=Array.isArray(result)?result[0]:undefined
   if(!item||typeof item.b64_json!=='string')return null
-  return 'data:image/png;base64,'+item.b64_json
+  // Seedream 4.x always returns JPEG. Read the type from the first bytes.
+  const start=Buffer.from(item.b64_json.slice(0,16),'base64').toString('hex')
+  const type=start.startsWith('ffd8ff')?'jpeg':start.startsWith('52494646')?'webp':'png'
+  return 'data:image/'+type+';base64,'+item.b64_json
 }

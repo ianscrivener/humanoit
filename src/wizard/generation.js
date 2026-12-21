@@ -91,7 +91,7 @@ export async function reference(url,budget){
 }
 
 async function splitSheet(job,data,signal){
-  if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,/.test(data))throw Error('Nano Banana returned no usable image.')
+  if(typeof data!=='string'||!/^data:image\/(png|jpeg|webp);base64,/.test(data))throw Error('The image model returned no usable image.')
   const image=new Image()
   image.src=data
   await image.decode()
@@ -119,7 +119,7 @@ async function splitSheet(job,data,signal){
 export async function generate(options){
   const {imageUrl,signal,job}=options
   const {ids,prompt,aspectRatio}=generationPlan(options)
-  const modelId=options.modelId??preferredImageModel()
+  const modelId=preferredImageModel()
   const images=[]
   for(const id of ids){
     signal?.throwIfAborted()
@@ -129,10 +129,10 @@ export async function generate(options){
   const response=await localFetch('wizard','/api/humanoit/wizard/generate',{
     method:'POST',signal,redirect:'error',cache:'no-store',
     headers:{'X-Humanoit':'wizard','Content-Type':'application/json'},
-    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K',...(modelId?{modelId}:{})})
+    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K',modelId})
   },{interactive:false})
   const result=await response.json().catch(()=>null)
-  if(!response.ok||!result)throw Error(result?.error||'Cannot generate images. Check Companion and Nano Banana settings.')
+  if(!response.ok||!result)throw Error(result?.error||'Cannot generate images. Check Companion and the image model settings.')
   const files=await splitSheet(job,result.image,signal)
   signal?.throwIfAborted()
   return files

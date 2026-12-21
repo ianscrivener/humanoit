@@ -17,7 +17,7 @@ const yamlEntry=`models:
     friendly_name: seedream-4.0-test
     api_key_ref: ARK_API_KEY
   - provider_name: BytePlus Ark
-    model_name: seedream-5-0-pro-260628
+    model_name: dola-seedream-5-0-pro-260628
     url: https://ark.example.test/api/v3
     friendly_name: seedream-5-pro-test
     api_key_ref: ARK_API_KEY
@@ -72,6 +72,36 @@ test('Seedream sends an OpenAI-style images request with data URI references and
   assert.equal(body.watermark,false)
 })
 
+test('recent Seedream models get only the options that they support',async t=>{
+  const {calls,replies,service}=await fixture(t)
+  replies.push({data:[{b64_json:png}]})
+  await service().generate(input({modelId:'seedream-5-pro-test'}),signal)
+  const body=JSON.parse(calls[0].body)
+  assert.equal(body.output_format,'png')
+  assert.equal(body.background,'opaque')
+  assert.ok(!('sequential_image_generation' in body))
+})
+
+test('Seedream JPEG replies keep their real image type',async t=>{
+  const {replies,service}=await fixture(t)
+  const jpeg=Buffer.concat([Buffer.from('ffd8ffe000104a464946','hex'),Buffer.alloc(8)]).toString('base64')
+  replies.push({data:[{b64_json:jpeg}]})
+  assert.deepEqual(await service().generate(input(),signal),{image:'data:image/jpeg;base64,'+jpeg})
+})
+
+test('a provider failure shows its code but not its message',async t=>{
+  const {replies,service}=await fixture(t)
+  replies.push(Response.json({error:{code:'ModelNotOpen',message:'private detail'}},{status:404}))
+  await assert.rejects(service().generate(input(),signal),e=>/HTTP 404, ModelNotOpen/.test(e.message)&&!/private/.test(e.message))
+})
+
+test('the Nano Banana choice uses the Gemini request',async t=>{
+  const {calls,replies,service}=await fixture(t)
+  replies.push({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:png}}]}}]})
+  assert.deepEqual(await service().generate(input({modelId:'nano-banana'}),signal),{image:front})
+  assert.match(calls[0].url,/generativelanguage/)
+})
+
 test('Seedream rejects an unknown model, a keyless provider and too many references',async t=>{
   const {replies,service}=await fixture(t)
   await assert.rejects(service().generate(input({modelId:'missing'}),signal),/Unknown image model/)
@@ -101,8 +131,9 @@ test('model list exposes names and status but never URLs or key values',async t=
   const {service}=await fixture(t)
   const list=await service().models()
   const seed=list.find(m=>m.id==='seedream-4.0-test')
-  assert.deepEqual(seed,{id:'seedream-4.0-test',shortName:'seedream-4.0-test',provider:'BytePlus Ark',usable:true})
-  assert.equal(list.find(m=>m.id==='Ali - qwen-image-3.0-pro').usable,false)
+  assert.deepEqual(seed,{id:'seedream-4.0-test',shortName:'seedream-4.0-test',provider:'BytePlus Ark',settings:'ARK_API_KEY',status:'ready'})
+  assert.equal(list.find(m=>m.id==='Ali - qwen-image-3.0-pro').status,'unsupported')
+  assert.deepEqual(list[0],{id:'nano-banana',shortName:'Nano Banana',provider:'Google',settings:'gemini',status:'ready'})
   assert.ok(!JSON.stringify(list).includes('example.test'))
   assert.ok(!JSON.stringify(list).includes('fake-ark-key'))
 })
