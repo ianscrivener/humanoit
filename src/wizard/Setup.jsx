@@ -2,7 +2,32 @@ import React,{useEffect,useRef,useState} from 'react'
 import {Box,ChevronRight,Copy,Images,Link2} from 'lucide-react'
 import {getIntegrationStatus} from '../app/api-keys.js'
 import {ensureCompanion,mcpLauncher} from '../platform/companion.js'
+import {listImageModels,preferredImageModel,setPreferredImageModel} from './image-model.js'
 import './setup.css'
+
+// Choose the model for image jobs. Models without a saved key are listed but
+// disabled.
+function ImageModel(){
+  const [models,setModels]=useState()
+  const [error,setError]=useState('')
+  const [choice,setChoice]=useState(()=>preferredImageModel()||'')
+  useEffect(()=>{
+    const controller=new AbortController()
+    listImageModels(controller.signal).then(list=>{setModels(list);setError('')},
+      e=>{if(!controller.signal.aborted){setModels([]);setError(e?.message||'Cannot read image models.')}})
+    return ()=>controller.abort()
+  },[])
+  return <label className="hw-model">
+    <span>Image model</span>
+    <select value={choice} disabled={models===undefined} onChange={e=>{setChoice(e.target.value);setPreferredImageModel(e.target.value)}}>
+      <option value="">Nano Banana (built-in)</option>
+      {(models??[]).map(m=><option key={m.id} value={m.id} disabled={!m.usable}>
+        {m.shortName}{m.usable?'':' (add API key)'}
+      </option>)}
+    </select>
+    {models===undefined?<small>Loading models…</small>:error?<small role="alert">{error}</small>:null}
+  </label>
+}
 
 function useKeys(){
   const [keys,setKeys]=useState()
@@ -27,7 +52,7 @@ function Provider({id,name,icon:Icon,keys,allowed,requesting,toggle,settings,chi
   const status=keys===undefined?'Checking…':!keys?'Check settings':!keys[id]?'Add API key':
     disabled?'Enable in settings':'Key saved'
   const ready=keys?.[id]&&!disabled
-  const label=id==='gemini'?'Allow the assistant to send references to Gemini for paid image generation for this wizard, including after reload':
+  const label=id==='gemini'?'Allow the assistant to start paid image generation for this wizard, including after reload':
     'Allow paid Tripo scans for this wizard. Approving the ten views starts a detailed head scan with the paired assistant.'
   return <div className="hw-provider">
     <button type="button" className="hw-provider-link" onClick={()=>settings(id)}
@@ -128,6 +153,7 @@ export function Setup({state,act,assistant,handoff,onSettings,notify,allowGenera
       allowed={allowGeneration} toggle={toggle} requesting={pending}>
       Paid previews · Saved for this wizard
     </Provider>
+    <ImageModel/>
     <Provider id="tripo" name="Tripo" icon={Box} keys={keys} settings={onSettings}
       allowed={state.tripo} toggle={toggle} requesting={pending}>
       Detailed head scan on approval · Paid

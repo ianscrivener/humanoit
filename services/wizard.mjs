@@ -3,6 +3,7 @@ import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {providerConfig} from './api-keys.mjs'
+import {defaultImageModelsPath,loadImageModels,seedreamImage,seedreamRequest} from './image-models.mjs'
 
 const gemini='https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent'
 const tripo='https://openapi.tripo3d.ai/v3'
@@ -54,7 +55,7 @@ async function request(fetcher,provider,url,init,limit,binary=false){
   }
 }
 
-export function createWizardService(env,dir,fetcher=fetch){
+export function createWizardService(env,dir,fetcher=fetch,modelsPath=defaultImageModelsPath){
   // Reserve before the first upload. An interrupted job may already be paid.
   // Keep only a request digest and (for scans) the task ID needed to resume.
   async function once(input,signal,run){
@@ -86,14 +87,40 @@ export function createWizardService(env,dir,fetcher=fetch){
     }
     return result
   }
+  // Image models listed in wizard_image_apis.yaml. An input without modelId
+  // keeps the built-in Nano Banana path.
+  async function generateWithModel(input,signal){
+    const {modelId,images,prompt,aspectRatio}=input
+    check(typeof modelId==='string','Choose an image model.')
+    const model=(await loadImageModels(modelsPath)).find(m=>m.id===modelId)
+    check(model,'Unknown image model. Check wizard_image_apis.yaml.')
+    check(model.adapter,'This provider is not supported yet.')
+    const key=model.apiKeyRef&&env.keyFor?.(model.apiKeyRef)
+    check(key,'Add the API key for '+model.shortName+' in Settings.')
+    check(images.length<=model.maxReferences,model.shortName+' accepts up to '+model.maxReferences+' references.')
+    images.forEach(image=>picture(image))
+    const body=seedreamRequest({modelName:model.modelName,prompt,images,aspectRatio})
+    return once(input,signal,async submit=>{
+      submit()
+      const result=await request(fetcher,model.shortName,model.url+'/images/generations',{
+        method:'POST',signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+        body:JSON.stringify(body)
+      },64e6)
+      const image=seedreamImage(result)
+      check(image,model.shortName+' returned no image. Review the references and prompt.')
+      picture(image)
+      return {image}
+    })
+  }
   async function generate(input,signal){
     const {images,prompt,aspectRatio,imageSize='2K'}=input
-    check(env.integrations?.geminiEnabled!==false,'Enable Nano Banana in Settings.')
-    const key=env.GEMINI_API_KEY
-    check(key,'Add your Gemini key in Settings → Nano Banana.')
     check(typeof prompt==='string'&&prompt.trim()&&prompt.length<=16000,'Provide a prompt up to 16,000 characters.')
     check(['9:16','16:9','1:1','3:4','4:3','2:3','3:2'].includes(aspectRatio)&&['1K','2K','4K'].includes(imageSize),'Unsupported image dimensions.')
     check(Array.isArray(images)&&images.length>=1&&images.length<=14,'Choose between 1 and 14 references.')
+    if(input.modelId!==undefined)return generateWithModel(input,signal)
+    check(env.integrations?.geminiEnabled!==false,'Enable Nano Banana in Settings.')
+    const key=env.GEMINI_API_KEY
+    check(key,'Add your Gemini key in Settings → Nano Banana.')
     const parts=images.map(image=>({inlineData:picture(image)}))
     parts.push({text:prompt})
     return once(input,signal,async submit=>{
@@ -176,7 +203,13 @@ export function createWizardService(env,dir,fetcher=fetch){
       'Expected a complete GLB from Tripo.')
     return bytes
   }
-  return {generate,scan,poll}
+  // Never return URLs or key values. The browser only needs names and status.
+  async function models(){
+    return (await loadImageModels(modelsPath)).map(({id,shortName,provider,adapter,apiKeyRef})=>({
+      id,shortName,provider,usable:!!adapter&&!!apiKeyRef&&!!env.keyFor?.(apiKeyRef)
+    }))
+  }
+  return {generate,scan,poll,models}
 }
 
 export function wizardMiddleware(service){
@@ -190,6 +223,10 @@ export function wizardMiddleware(service){
       origin!==(req.socket.encrypted?'https://':'http://')+host||req.headers['x-humanoit']!=='wizard')
       return fail(403,'Local editor access only.')
     const route=req.url.slice(1)
+    if(req.method==='GET'&&route==='models'){
+      try{return res.end(JSON.stringify({models:await service.models()}))}
+      catch{return fail(500,'Cannot read wizard_image_apis.yaml. Check the file format.')}
+    }
     if(req.method!=='POST'||!Object.hasOwn(requests,route)||!/^application\/json(?:;|$)/i.test(req.headers['content-type']))
       return fail(400,'Unknown wizard request.')
     const abort=new AbortController()

@@ -251,7 +251,7 @@ try{
     }
     assert.fail('Generation did not settle')
   }
-  await assert.rejects(generate('ideation','master'),/Enable Nano Banana/)
+  await assert.rejects(generate('ideation','master'),/Enable image generation/)
   await page.locator('.hw-allow').first().click()
   await page.waitForSelector('.hw-allow[aria-checked=true]')
   await generate('ideation','master')
