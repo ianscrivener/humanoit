@@ -27,19 +27,20 @@ export function editorSession(ctx){
     const current=active?null:preferences(ctx)
     if(current?.enabled)return update(message)
     const target=active??{
-      link:current?.link??crypto.randomUUID(),port:current?.port??port,
+      link:current?.link??crypto.randomUUID(),run:current?.run,port:current?.port??port,projects:!!current?.projects,
       access:current?.control?'control':'inspect',capture:!!current?.capture,files:!!current?.files
     }
     if(scope==='control'){
       target.access=allowed?'control':'inspect'
       if(!allowed)target.files=target.capture=false
-    }else if(target.access==='control'&&['files','capture'].includes(scope))target[scope]=allowed
+    }else if(scope==='projects')target.projects=allowed
+    else if(target.access==='control'&&['files','capture'].includes(scope))target[scope]=allowed
     else return
     if(!active)return update(remember(ctx,target,false)?'Off':'Browser storage unavailable. Preferences could not be saved.')
     active.folder=ctx.files.folderId
     active.remembered=remember(ctx,active,true)
     if(!active.remembered)active.saved=false
-    if(!allowed){
+    if(!allowed&&scope!=='projects'){
       // A wizard provider job may outlive its scheduling command.
       if(scope!=='files'){
         active.wizard.abort()
@@ -76,7 +77,8 @@ export function editorSession(ctx){
   }
   function leaveProject(){
     // A project change ends authority over its scene. Only Disable MCP
-    // should also turn off the user's startup preference.
+    // should also turn off the user's startup preference. If the user keeps
+    // the connection across projects, restore() resumes it in the new one.
     if(active)stop('Project changed',editorSuspend)
   }
   function disable(reason='Off'){
@@ -87,7 +89,9 @@ export function editorSession(ctx){
     stop(reason)
   }
   function rememberProject(){
-    if(active?.paired&&active.key&&active.origin===ctx.origin)
+    // Also record a Save As made while the assistant is away. A handshake
+    // in progress stores its own newer key.
+    if(active?.key&&!active.rotating&&active.origin===ctx.origin)
       return rememberKey(ctx,active,active.key,active.previous)
   }
   async function dispatch(session,socket,{id,name,args,api}){
@@ -174,6 +178,7 @@ export function editorSession(ctx){
       if(!current())return
       clearTimeout(session.handshake)
       session.socket=null
+      session.rotating=false
       if(session.paired){
         session.paired=false
         session.recheck=session.pollRequired=true
@@ -193,7 +198,7 @@ export function editorSession(ctx){
         const packet=JSON.parse(data)
         if(!session.paired){
           if(checking||(!session.key&&Date.now()>=session.until))throw Error()
-          checking=true
+          checking=session.rotating=true
           const packetProof=proof.parse(packet)
           let secret=session.key||session.pending||session.code
           if(await sign(secret,nonce,'bridge')!==packetProof.signature){
@@ -213,7 +218,7 @@ export function editorSession(ctx){
           if((!session.key&&Date.now()>=session.until)||ctx.origin!==session.origin)throw Error()
           socket.send(JSON.stringify({signature}))
           session.paired=true
-          session.retrying=false
+          session.rotating=session.retrying=false
           session.previous=session.key&&secret
           session.key=next
           session.pending=session.code=null
@@ -271,9 +276,9 @@ export function editorSession(ctx){
     update('Code expired · Copy instructions for a new code')
   }
   function start(settings,launcher,ticket,jobs){
-    const {link,port,control,capture,files}=settings
+    const {link,run,port,projects,control,capture,files}=settings
     const session=active={
-      link,port,launcher,folder:ctx.files.folderId,access:control?'control':'inspect',files:control&&files,capture:control&&capture,
+      link,run,port,projects,launcher,folder:ctx.files.folderId,access:control?'control':'inspect',files:control&&files,capture:control&&capture,
       wizard:jobs?.wizard??new AbortController(),scans:jobs?.scans??new AbortController(),origin:ctx.origin,
       key:ticket?.until?null:ticket?.key,previous:ticket?.previous,recheck:!!(ticket||jobs),pollRequired:!!(ticket||jobs),
       profile:ticket?ticket.profile===true:true
@@ -300,8 +305,10 @@ export function editorSession(ctx){
     if(active)return
     const prev=preferences(ctx)
     if(prev)forgetKey(prev.link)
-    const session=start({link:crypto.randomUUID(),port:mcpPorts.includes(launcher?.port)?launcher.port:port,
-      control,capture,files},launcher,undefined,jobs)
+    // The link names this browser in the assistant's saved configuration and
+    // is not a secret, so keep it. Each run still needs a new one-time code.
+    const session=start({link:prev?.link??crypto.randomUUID(),run:crypto.randomUUID(),
+      port:mcpPorts.includes(launcher?.port)?launcher.port:port,projects:prev?.projects,control,capture,files},launcher,undefined,jobs)
     navigator.locks?.request('humanoit.mcp.'+session.link,()=>session===active?own(session):undefined)
   }
   async function restore(){
@@ -325,7 +332,7 @@ export function editorSession(ctx){
       function resume(lock){
         if(active||closing||origin!==ctx.origin)return
         const latest=preferences(ctx)
-        if(!latest?.enabled||latest.link!==settings.link)return
+        if(!latest?.enabled||latest.link!==settings.link||latest.run!==settings.run)return
         if(!lock)return update('MCP is active in another editor tab')
         if(!ticket&&launcher?.available)latest.port=launcher.port
         const session=start(latest,launcher,ticket)
@@ -339,7 +346,7 @@ export function editorSession(ctx){
   window.addEventListener('storage',event=>{
     if(event.key!==preference&&event.key!==null)return
     const latest=preferences(ctx)
-    if(active&&(!latest?.enabled||latest.link!==active.link))stop('MCP settings changed in another tab')
+    if(active&&(!latest?.enabled||latest.run!==active.run))stop('MCP settings changed in another tab')
   })
   window.addEventListener('humanoit-companion-disconnected',()=>{
     if(web&&active)stop('Companion disconnected',editorSuspend)
@@ -374,10 +381,15 @@ export function editorSession(ctx){
     const {launcher,profile,link}=active
     const server=launcher?.command?launcher:devServer
     const args=profile?['--profile='+link]:[]
-    return server?'Use the Humanoit MCP stdio server for this editor with this exact configuration '+
+    // A registered server starts with the MCP client, so later sessions connect
+    // without a new paste.
+    return (server?'Use the Humanoit MCP stdio server for this editor with this exact configuration '+
       JSON.stringify({command:server.command,args:[...server.args,location.origin,...args]}):
       'From my trusted Humanoit checkout, use the local MCP stdio server (node mcp/server.mjs '+
-      [location.origin,...args].join(' ')+', resolve the script to its absolute path)'
+      [location.origin,...args].join(' ')+', resolve the script to its absolute path)')+
+      '. If your MCP client has a humanoit server with the same command'+
+      (profile?', editor URL and --profile':' and editor URL')+', use it. If not, register this one permanently '+
+      'in your MCP client configuration. Do not start it as a temporary process'
   }
   return {
     enable,disable,replacePairing,restore,leaveProject,rememberProject,setPermission,openingProject,changes,
@@ -390,6 +402,7 @@ export function editorSession(ctx){
     get legacyPairing(){return !!active?.key&&!active.profile},
     get files(){return active?!!active.files:!!preferences(ctx)?.files},
     get capture(){return active?!!active.capture:!!preferences(ctx)?.capture},
+    get projects(){return active?!!active.projects:!!preferences(ctx)?.projects},
     get port(){return active?.port},
     get retrying(){return !!active?.retrying&&!active.paired},
     get status(){return message},
@@ -399,7 +412,7 @@ export function editorSession(ctx){
     async pairingLine(){
       if(!active)return ''
       if(active.key)return launchLine()+
-        '. Use one server with this exact configuration'+(active.profile?', including --profile': ' and the original client name')+
+        (active.profile?'':'. Keep the original client name')+
         '. Call humanoit_inspect and allow automatic reconnection. If the server reports no saved pairing with this configuration, ask me to click “Renew pairing and copy” in AI assistant settings once. Only call humanoit_pair with fresh instructions. Keep the current wizard and never replay a command.'
       if(active.pending||active.code&&Date.now()>=active.until)expire(active)
       if(!active.code){
@@ -421,7 +434,7 @@ export function editorSession(ctx){
       await session.storing
       if(active!==session||!session.code)throw Error('Pairing changed. Copy the current instructions again.')
       return launchLine()+
-        ' on this computer. Read humanoit://guide, call humanoit_pair with code '+active.code+
+        '. Then read humanoit://guide, call humanoit_pair with code '+active.code+
         (active.launcher||active.port!==port?' and port '+active.port:'')+
         ', then call humanoit_inspect. Continue any task I supplied immediately, including a wizard build. '+
         'If I only requested a connection, confirm it without editing. Never save the pairing code.'
