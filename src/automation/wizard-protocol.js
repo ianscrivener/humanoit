@@ -65,8 +65,7 @@ const event=z.discriminatedUnion('type',[
   z.strictObject({
     type:z.literal('generate'),nodeId:z.enum(['ideation','previews']),
     job:z.enum(['master','body-front','body-back','dressed-front','dressed-back','face','hair']),
-    prompt:text.optional(),imageIds:z.array(imageId).max(14).optional(),
-    modelId:z.string().min(1).max(120).optional()
+    prompt:text.optional(),imageIds:z.array(imageId).max(14).optional()
   }),
   z.strictObject({type:z.literal('scan'),nodeId:z.enum(['body','head'])}),
   z.strictObject({type:z.literal('fitPhotos'),nodeId:z.enum(['body','head']),

@@ -26,7 +26,7 @@ export async function getIntegrationStatus(){
 export function integrationPages(changed){
   let loading=false,saved
   const lifetime=new AbortController()
-  function provider(id,title,keyName,options,help){
+  function provider(id,title,keyName,options,help,{optional=true}={}){
     const input=attr(h('input'),{type:'password',id:'humanoit-'+id,autocomplete:'off',spellcheck:false,maxlength:1024})
     const label=attr(h('label','',keyName+' API key'),{for:input.id})
     const status=span('key-status')
@@ -35,18 +35,18 @@ export function integrationPages(changed){
     let remove=false
     const removeButton=button('Remove',()=>{remove=!remove;update();changed()},'','link')
     const enabled=toggle('Enable '+title,true,()=>{update();changed()},'provider-switch')
-    const flags={[id+'Enabled']:enabled.querySelector('input')}
+    const flags=optional?{[id+'Enabled']:enabled.querySelector('input')}:{}
     const permissions=options.map(([key,name,description])=>{
       const control=toggle(name,true,changed)
       flags[key]=control.querySelector('input')
       return div('setting-check',control,info(description))
     })
-    const content=div('settings-keys',div('provider-state',enabled,info(help)),
+    const content=div('settings-keys',div('provider-state',...(optional?[enabled]:[]),info(help)),
       div('key-field',div('split',label,status),div('split',input,removeButton)),
       div('provider-permissions',permissions),message,retry)
     input.oninput=()=>{update();changed()}
     function update(){
-      const active=flags[id+'Enabled'].checked
+      const active=!optional||flags[id+'Enabled'].checked
       for(const [key,box] of Object.entries(flags))box.disabled=!saved||(!active&&key!==id+'Enabled')
       input.disabled=!saved||remove
       removeButton.hidden=!saved?.[id]
@@ -79,6 +79,8 @@ export function integrationPages(changed){
       ['geminiHair','Hair designs','Generate hairstyle concepts and additional views in Hair Studio.'],
       ['geminiLips','Lip textures','Generate a height map from a lip texture.']
     ],'Use Gemini for New Human previews and image generation. Turning this off also disables Vertex AI requests.'),
+    provider('ARK_API_KEY','BytePlus Ark','BytePlus Ark',[],
+      'Use Seedream models for New Human previews. Select the model in the New Human wizard.',{optional:false}),
     provider('tripo','Tripo','Tripo',[
       ['tripoSingle','Single-image jobs','Build a 3D hairstyle or New Human scan from one approved image.'],
       ['tripoMulti','Multi-view jobs','Build a 3D hairstyle or New Human scan from several angles.']

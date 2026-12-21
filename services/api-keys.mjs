@@ -29,6 +29,7 @@ export function keyStore(dir=dataDir()){
   function status(){
     const data=read()
     const result={gemini:!!data.gemini,tripo:!!data.tripo}
+    for(const key of Object.keys(data))if(keyRef(key))result[key]=true
     for(const key of switches)if(typeof data[key]==='boolean')result[key]=data[key]
     return result
   }
