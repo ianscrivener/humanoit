@@ -139,7 +139,7 @@ export function mcpPage(session,handoff){
     savedTitle.textContent=session.paired?'Connected assistant':'Reconnect your assistant'
     savedDetails.textContent=session.paired?'Use the same configuration after a restart.':
       (session.legacyPairing?'This older connection needs the original assistant. ':'Start the assistant with the same configuration. ')+
-      'If it reports no saved pairing, renew once. This replaces the old link and keeps your permissions'+(handoff?' and wizard progress.':'.')
+      'If it reports no saved pairing, renew once. This replaces the old pairing key and keeps your permissions'+(handoff?' and wizard progress.':'.')
     renew.hidden=session.paired
     replace.hidden=!session.paired
     if(saved.hidden)savedHint.textContent=''

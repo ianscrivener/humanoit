@@ -180,7 +180,7 @@ try{
     !window.copied.includes('--profile=')&&!window.copied.includes('with code ')))
   await click('Renew pairing and copy')
   const renewed=await credentials()
-  assert.ok(renewed.code&&renewed.code!==code&&renewed.args[2]!==args[2])
+  assert.ok(renewed.code&&renewed.code!==code&&renewed.args[2]===args[2])
   assert.equal(renewed.wizardId,wizardId)
   args=renewed.args
   await check([true,true,true])
