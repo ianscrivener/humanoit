@@ -4,6 +4,7 @@ import {garmentTests} from './garment-tests.js'
 import {confirmResetTests} from './reset-dialog.js'
 import {templates,supportsTool,damageRegions,surfaceFamily,isPullover} from './definitions.js'
 import {committedBody} from '../app/committed-body.js'
+import {supportedGarments} from './support.js'
 import {hasClothing} from './visibility.js'
 import {garmentProperties} from './properties.js'
 import {fittedBandKeys} from './contact.js'
@@ -154,7 +155,7 @@ export function clothingWorkspace(ctx){
     }catch(e){
       if(job.controller.signal.aborted||e.name==='AbortError')return {status:'cancelled'}
       ctx.notify(e.message||'Could not bake this garment.',true)
-      return {status:'error'}
+      return {status:'error',reason:e.message}
     }finally{
       request?.signal.removeEventListener('abort',abort)
       if(bake===job){
@@ -303,7 +304,7 @@ export function clothingWorkspace(ctx){
     }
   }
   function update(frame,look,dt,depth=-1){
-    const items=ctx.s.engine==='epic'?ctx.s.wardrobe?.items:undefined
+    const items=supportedGarments(ctx)
     if(!items?.length&&!records.size)return
     for(const [id,r] of records){
       if(!items?.some(i=>i.id===id&&i.type===r.item.type)){
@@ -438,7 +439,7 @@ export function clothingWorkspace(ctx){
     // An empty stack renders exactly like switching clothing off. Keep
     // this derived visibility out of project data and undo history.
     if(look.clothing!==false&&!hasClothing(ctx.s))look={...look,clothing:false}
-    if(look.bodyEditing)return underLayer(look,ctx.s.wardrobe?.items??[])
+    if(look.bodyEditing)return underLayer(look,supportedGarments(ctx))
     // During publication the original garments are detached. Their
     // preview bindings still belong to the pose we are about to restore.
     if(!publication){garmentDrag?.();garmentDrag=null}

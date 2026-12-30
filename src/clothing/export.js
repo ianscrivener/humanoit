@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {MeshBVH} from 'three-mesh-bvh'
-import {garmentUniforms,shaderOptions} from './shader.js'
+import {garmentUniforms,shaderOptions,preserveCutoutSampling} from './shader.js'
 import {bakeKnit} from './knit-export.js'
 import {weaveMaps} from './weave-export.js'
 
@@ -281,7 +281,9 @@ export function garmentMaterials(){
     if(!u)return src
     if(cache.has(src))return cache.get(src)
     const m=src.clone()
-    m.transparent=sheer(u)||m.opacity<1||u.g_opacityMapSet.value
+    const cutout=!!src.defines.CLOTH_RIGID_SHOE_CUTOUT&&u.g_opacityMapSet.value
+    m.transparent=!cutout&&(sheer(u)||m.opacity<1||u.g_opacityMapSet.value)
+    if(cutout){m.alphaTest=.5;m.depthWrite=true}
     m.wireframe=false
     m.name=m.name.replace(/[\r\n]/g,' ')
     const tiled=(tex,repeat=u.g_mapScale.value)=>{
@@ -298,6 +300,7 @@ export function garmentMaterials(){
       maps.add(m.map)
     }else if(u.g_opacityMapSet.value)m.map=tiled(packMaps(color,u.g_opacityMap.value))
     else if(color)m.map=tiled(color.clone())
+    if(cutout&&m.map)preserveCutoutSampling(m.map)
     if(u.g_normalMapSet.value){
       m.normalMap=tiled(u.g_normalMap.value.clone())
       m.normalScale.setScalar(u.g_normalStrength.value)

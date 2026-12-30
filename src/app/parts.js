@@ -2,6 +2,8 @@ import {groomMismatch,bindGroom} from '../portrait/fiber-recipe.js'
 import {hasClothing} from '../clothing/visibility.js'
 import {toeOutline} from './toe-outline.js'
 import {footTestsPanel} from './foot-tests.js'
+import {nailControlAvailable,nailSupport} from '../extremities/nails.js'
+import {footContactSupport} from '../extremities/foot-contact.js'
 import {responseDefaults} from '../extremities/foot-response.js'
 import {liftButtons,footStudies,restPanel} from './foot-identity.js'
 import {footDetailPanel,resetFootSurface,copyFootSurface} from './foot-detail-panel.js'
@@ -19,6 +21,7 @@ import {creatorOn,skinFor} from '../skin/creator.js'
 import {defaults} from '../portrait/complexion.js'
 import {copyDigitValue,restoreKeys,restoreNailPolish} from './reset.js'
 import {faceFidelityStudy} from '../content/face-fidelity.js'
+import {naturalHandNails,naturalFootNails} from '../content/nail-looks.js'
 import {groomBrushPanel} from './groom-brush.js'
 import {fidelitySwitch,fiberPanel} from './fidelity-panel.js'
 import {lashPanel} from './dental-panel.js'
@@ -149,9 +152,9 @@ export function stylePanel(ctx){
     if(epic&&s.look.faceFidelity===true){
       const mismatch=groomMismatch(s.look,ctx.body)
       if(mismatch){
-        const rebind=()=>ctx.edit(s=>bindGroom(s.look,ctx.body),'commit',{panel:true})
+        const rebind=()=>ctx.edit(s=>bindGroom(s.look,ctx.body,{discardStaleSites:true}),'commit',{panel:true})
         panel.append(div('pad stack',
-          info(mismatch+' Brush and photo edits are paused. Rebind to apply them at their saved positions. Check the result and use Undo if they moved.'),
+          info(mismatch+' Rebind to restore brush strokes and spatial photo grids. Check the result and use Undo to restore the original groom.'),
           button('Rebind groom',rebind,'RotateCcw','secondary')))
       }else panel.append(groomBrushPanel(ctx))
       panel.append(...fiberPanel(ctx,hair,editShape),lashPanel(ctx))
@@ -235,9 +238,14 @@ export function partsPanel(ctx){
   if(ctx.sub==='Measure')return measurePanel(ctx)
   const area=ctx.tab,pose=ctx.sub==='Pose',kind=pose?'pose':'shape'
   const surface=area==='Feet'&&!pose&&ctx.s.engine==='epic'
+  const contact=area==='Feet'&&footContactSupport(ctx.runtime.root,ctx.s.engine)
   const hands=area==='Hands'&&!pose&&ctx.s.engine==='epic'
-  const nail=hands?'Fingernail':'Toenail',plate=hands?'fingerPlate':'toePlate'
-  const subset=digitControls.filter(x=>x.area===area&&(x.kind===kind||surface&&x.kind==='response'))
+  const fingers=area==='Hands'
+  const nail=fingers?'Fingernail':'Toenail',plate=fingers?'fingerPlate':'toePlate'
+  const support=!pose&&nailSupport(ctx.runtime.root,fingers?'fingers':'toes',ctx.side)
+  const subset=digitControls.filter(x=>x.area===area&&
+    nailControlAvailable(ctx.runtime.root,ctx.side,x)&&(x.kind===kind||surface&&x.kind==='response'||
+    !pose&&contact.status==='available'&&x.group==='Plantar response'))
   const read=id=>ctx.s.digits[ctx.side==='right'?'right':'left']?.[id]??ctx.s.digits[id]??responseDefaults[id]??0
   const put=(s,id,v)=>{
     const d=s.digits
@@ -264,9 +272,9 @@ export function partsPanel(ctx){
       }else copyDigitValue(s.digits,side,base.digits,side,id)
     }
   })
-  function preset(values){
+  function preset(values,fields=subset){
     ctx.edit(s=>{
-      for(const {id} of subset){
+      for(const {id} of fields){
         if(side!=='both'&&values[id]==null&&s.digits[id]==null)delete s.digits[side][id]
         else put(s,id,values[id]??0)
       }
@@ -290,7 +298,7 @@ export function partsPanel(ctx){
     for(const {id} of subset)copyDigitValue(s.digits,to,s.digits,ctx.side,id)
   }),'FlipHorizontal2','secondary fill'))
   if(area==='Feet')top.append(liftButtons(ctx))
-  if(area==='Feet'&&ctx.s.engine==='epic')top.append(footTestsPanel(ctx))
+  if(contact&&(ctx.runtime.root?.soles?.motion||ctx.s.engine==='epic'))top.append(footTestsPanel(ctx,footContactSupport(ctx.runtime.root,ctx.s.engine,{motion:true})))
   if(surface)top.append(footStudies(ctx))
   if(hands)top.append(handLibrary(ctx))
   if(pose){
@@ -302,6 +310,7 @@ export function partsPanel(ctx){
     })))
   }
   panel.append(top)
+  if(support&&support.status!=='available')panel.append(info(support.reason))
   if(hands)panel.append(handDetailPanel(ctx))
   if(surface)panel.append(toeOutline(ctx),restPanel(ctx))
   else if(area==='Feet')panel.append(restPanel(ctx))
@@ -310,7 +319,7 @@ export function partsPanel(ctx){
   const groups=Object.entries(groupBy(subset))
   // Surface the opt-in plate switch before the individual nail parameters.
   if(!pose){
-    const priority=['Proportions','Toe gaps','Plantar response','Toe springs','Individual springs','Nails']
+    const priority=['Proportions','Toe gaps','Plantar response','Lower leg','Toe springs','Individual springs','Nails']
     const rank=group=>priority.includes(group)?priority.indexOf(group):priority.length
     groups.sort(([a],[b])=>rank(a)-rank(b))
   }
@@ -349,19 +358,31 @@ export function partsPanel(ctx){
       }
       return slider(ctx,c,()=>read(c.id),(v,p)=>ctx.edit(s=>put(s,c.id,v),p),{
         inspect:{side,valid:()=>ctx.side===side},aria:group+' '+c.label,saved:s=>saved(s,c.id),restore:()=>restore([c]),
-        disabled:c.plate||c.fingerPlate?plateOff:undefined,
+        disabled:contact&&contact.status!=='available'&&(group==='Plantar response'||c.id==='padCompression')?()=>true:
+          c.plate||c.fingerPlate?plateOff:undefined,
         title:()=>(c.plate||c.fingerPlate)&&plateOff()?'Enable raised '+nail.toLowerCase()+'s in Nails':group+' · '+c.label
       })
     })
     if(group==='Plantar response')list.unshift(info('Raise pressure deformation to soften the heel, ball and toe pads under load.'))
+    if(group==='Lower leg')list.unshift(info('Lengthen either head towards the ankle. Raise the soleus junction to expose more tendon. Fat padding softens the relief. Tissue stiffness is relative: 0% keeps the base response. Compare Sit on heels or a landing with Muscle response on. Knee response moves the kneecap relief and spreads a planted knee.'))
     if(group==='Toe springs')list.unshift(info('Raise spring response to let unloaded toes bend and flatten against the floor. Posed bends stay locked.'))
     if(group==='Individual springs')list.unshift(info('Each toe scales the resting curvature in Toe springs.'))
     if(group==='Toe gaps')list.unshift(info('Master and pair adjustments multiply from the resting gaps, limited to 0.25–2×. Contact can change the result.'))
     if(group==='Nails'){
-      const scope=creatorOn(ctx.s.look)?hands?'both hands':'both feet':'all fingernails and toenails'
-      list.splice(1,0,...polishControls(ctx,nail),info('Polish applies to '+scope+'. '+(hands?
+      const scope=creatorOn(ctx.s.look)?fingers?'both hands':'both feet':'all fingernails and toenails'
+      list.splice(1,0,...polishControls(ctx,nail),info('Polish applies to '+scope+'. '+(fingers?
         'Adjust the free edge, tilt and taper in each finger section.':'Adjust raised plates in each toe section. Hosiery hides the plates.')))
-      if(!hands&&ctx.s.look.clothing!==false&&ctx.s.look.stockings>0)
+      const natural=fingers?naturalHandNails:naturalFootNails
+      if(natural){
+        // Per-digit nail controls live in the other sections, so the chip
+        // covers every nail control rather than only this group.
+        const nails=subset.filter(c=>c[fingers?'fingerPlate':'plate'])
+        const chip=button(natural.name,()=>preset(natural.values,nails),'','chip',natural.description)
+        chip.dataset.id=natural.id
+        ctx.watch(()=>pressed(chip,nails.every(c=>saved(ctx.s,c.id).every(v=>v===(natural.values[c.id]??0)))))
+        list.unshift(div('chip-grid',chip))
+      }
+      if(!fingers&&ctx.s.look.clothing!==false&&ctx.s.look.stockings>0)
         list.push(button('Remove hosiery',()=>ctx.edit(s=>{s.look.stockings=0},'commit',{panel:true}),'Eye','secondary fill'))
     }
     panel.append(section(ctx,group,list,['Gesture','Action','Palm','Sole','Thumb','Big toe','Nails'].includes(group),reset))

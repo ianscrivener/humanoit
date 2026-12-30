@@ -5,7 +5,7 @@ import {MeshoptSimplifier as simplify} from 'meshoptimizer/meshopt_simplifier.mo
 import {N} from '../curves.js'
 import {MathUtils,Triangle,Vector3} from 'three'
 
-function volume({out,inner}){
+export function volume({out,inner}){
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(()=>-Infinity)
   for(let i=0;i<out.length;i++){
     const d=i%3
@@ -122,17 +122,47 @@ function refitCrown(positions,xyz){
     const r=Math.hypot(x,y,z)
     if(r>.001)samples.push(x/r,y/r,z/r,r,Math.exp(Math.min(r/.005,60)))
   }
+  const count=samples.length/5,size=.125,cells=16,slots=new Uint32Array(count)
+  const starts=new Uint32Array(cells**3+1),items=new Uint32Array(count)
+  const bin=v=>Math.min(cells-1,Math.max(0,Math.floor((v+1)/size)))
+  for(let j=0;j<count;j++){
+    const k=5*j
+    slots[j]=bin(samples[k])+cells*(bin(samples[k+1])+cells*bin(samples[k+2]))
+    starts[slots[j]+1]++
+  }
+  for(let c=0;c<cells**3;c++)starts[c+1]+=starts[c]
+  const fill=starts.slice(0,-1)
+  for(let j=0;j<count;j++)items[fill[slots[j]]++]=j
+  const mask=new Int32Array((count+31)>>5),reach=Math.sqrt(.2)*1.001+1e-6
   for(let i=0;i<positions.length;i+=3){
     const x=positions[i],y=positions[i+1]-1.61,z=positions[i+2]-.01
     const r=Math.hypot(x,y,z)
     if(y<0||r<.001)continue
+    const ux=x/r,uy=y/r,uz=z/r
+    let lo=mask.length,hi=-1
+    for(let cz=bin(uz-reach),z1=bin(uz+reach);cz<=z1;cz++)for(let cy=bin(uy-reach),y1=bin(uy+reach);cy<=y1;cy++){
+      const row=cells*(cy+cells*cz)
+      for(let id=starts[row+bin(ux-reach)],end=starts[row+bin(ux+reach)+1];id<end;id++){
+        const j=items[id],word=j>>5
+        mask[word]|=1<<(j&31)
+        if(word<lo)lo=word
+        if(word>hi)hi=word
+      }
+    }
     let sum=0,mass=0
-    for(let j=0;j<samples.length;j+=5){
-      const cos=(x*samples[j]+y*samples[j+1]+z*samples[j+2])/r
-      if(cos<.9)continue
-      const w=samples[j+4]*(cos-.9)**2
-      sum+=w*samples[j+3]
-      mass+=w
+    for(let word=lo;word<=hi;word++){
+      let bits=mask[word]
+      if(!bits)continue
+      mask[word]=0
+      while(bits){
+        const low=bits&-bits,j=5*((word<<5)|(31-Math.clz32(low)))
+        bits^=low
+        const cos=(x*samples[j]+y*samples[j+1]+z*samples[j+2])/r
+        if(cos<.9)continue
+        const w=samples[j+4]*(cos-.9)**2
+        sum+=w*samples[j+3]
+        mass+=w
+      }
     }
     if(!mass)continue
     const error=sum/mass-r
@@ -144,7 +174,7 @@ function refitCrown(positions,xyz){
   }
 }
 
-function reduceCore(fibers,frames,budget,source){
+function reduceCore(fibers,stations,budget,source){
   const {xyz,indices,ao}=source
   // Measure compacted vertex count explicitly. Triangle budgets alone
   // cannot account for disconnected tufts.
@@ -159,20 +189,16 @@ function reduceCore(fibers,frames,budget,source){
     if(count>budget){target=Math.floor(target*budget/count*.94);continue}
     const fixed=new Uint8Array(count)
     const positions=new Float32Array(count*3),shade=new Float32Array(count)
-    const lockIds=new Uint16Array(count),stations=new Uint8Array(count)
+    const lockIds=new Uint16Array(count),knots=new Uint8Array(count)
     for(let i=0;i<remap.length;i++){
       const k=remap[i]
       if(k>=count)continue
       positions.set(xyz.subarray(3*i,3*i+3),3*k)
       fixed[k]=locked[i]
       shade[k]=ao[i]
-      let best=Infinity,station=0
-      for(let j=0;j<frames.centers.length;j+=3){
-        const dist=(xyz[i*3]-frames.centers[j])**2+(xyz[i*3+1]-frames.centers[j+1])**2+(xyz[i*3+2]-frames.centers[j+2])**2
-        if(dist<best){best=dist;station=j/3}
-      }
+      const station=stations.nearest(xyz[i*3],xyz[i*3+1],xyz[i*3+2])
       lockIds[k]=Math.floor(station/N)
-      stations[k]=station%N
+      knots[k]=station%N
     }
     // Smooth the decimator's angular shoulder and crown edges before
     // unwrapping. A small reverse pass limits shrinkage on narrow locks.
@@ -190,7 +216,7 @@ function reduceCore(fibers,frames,budget,source){
       }
     }
     refitCrown(positions,xyz)
-    const core=unwrap({positions,indices:new Uint16Array(tri),lockIds,stations,shade},height)
+    const core=unwrap({positions,indices:new Uint16Array(tri),lockIds,stations:knots,shade},height)
     if(core.lockIds.length>budget){
       target=Math.floor(target*budget/core.lockIds.length*.96)
       continue
@@ -199,6 +225,54 @@ function reduceCore(fibers,frames,budget,source){
     return core
   }
   throw Error('Unable to fit the hair volume to the game mesh budget.')
+}
+
+function nearestGrid(centers){
+  const count=centers.length/3,lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+  if(!count)return {nearest:()=>0}
+  for(let i=0;i<centers.length;i++){
+    const d=i%3
+    if(centers[i]<lo[d])lo[d]=centers[i]
+    if(centers[i]>hi[d])hi[d]=centers[i]
+  }
+  const extent=Math.max(1e-6,...hi.map((v,d)=>v-lo[d]))
+  const size=Math.max(1e-6,extent/Math.max(1,Math.cbrt(count/2)))
+  const dims=hi.map((v,d)=>Math.max(1,Math.floor((v-lo[d])/size)+1)),[nx,ny,nz]=dims
+  const bin=(v,d)=>Math.min(dims[d]-1,Math.max(0,Math.floor((v-lo[d])/size)))
+  const slots=new Uint32Array(count),starts=new Uint32Array(nx*ny*nz+1),items=new Uint32Array(count)
+  for(let j=0;j<count;j++){
+    slots[j]=bin(centers[3*j],0)+nx*(bin(centers[3*j+1],1)+ny*bin(centers[3*j+2],2))
+    starts[slots[j]+1]++
+  }
+  for(let c=0;c<nx*ny*nz;c++)starts[c+1]+=starts[c]
+  const fill=starts.slice(0,-1)
+  for(let j=0;j<count;j++)items[fill[slots[j]]++]=j
+  const rings=Math.max(nx,ny,nz)
+  return {nearest(x,y,z){
+    const cx=bin(x,0),cy=bin(y,1),cz=bin(z,2)
+    let best=Infinity,station=0
+    for(let r=0;r<=rings;r++){
+      const bound=Math.max(0,(r-1)*size*(1-1e-9))
+      if(best<bound*bound)break
+      const visit=cell=>{
+        for(let id=starts[cell];id<starts[cell+1];id++){
+          const s=items[id],q=3*s
+          const dist=(x-centers[q])**2+(y-centers[q+1])**2+(z-centers[q+2])**2
+          if(dist<best||dist===best&&s<station){best=dist;station=s}
+        }
+      }
+      for(let k=Math.max(0,cz-r);k<=Math.min(nz-1,cz+r);k++)for(let j=Math.max(0,cy-r);j<=Math.min(ny-1,cy+r);j++){
+        const row=nx*(j+ny*k)
+        if(Math.abs(k-cz)===r||Math.abs(j-cy)===r){
+          for(let i=Math.max(0,cx-r);i<=Math.min(nx-1,cx+r);i++)visit(row+i)
+        }else{
+          if(cx-r>=0)visit(row+cx-r)
+          if(cx+r<nx)visit(row+cx+r)
+        }
+      }
+    }
+    return station
+  }}
 }
 
 // The upper cap unwraps by polar angle, and continues vertically below
@@ -315,8 +389,9 @@ export async function gameCores(fibers,frames){
   if(!fibers.out.length||!fibers.out.every(Number.isFinite))throw Error('Missing or invalid fitted hair')
   await simplify.ready
   const source=surface(volume(fibers))
-  const near=reduceCore(fibers,frames,1100,source)
-  const crowd=reduceCore(fibers,frames,500,source)
+  const stations=nearestGrid(frames.centers)
+  const near=reduceCore(fibers,stations,1100,source)
+  const crowd=reduceCore(fibers,stations,500,source)
   return {near,mid:crowd,crowd}
 }
 
@@ -358,7 +433,7 @@ export function frameFringe(cards,{positions:p,indices}){
 // Keep a connected patch of strips over those gaps, including neighbors.
 export function midCoverage(cards,core){
   const {positions,indices}=core,points=[],gaps=[]
-  const triangle=new Triangle(),nearest=new Vector3()
+  const triangle=new Triangle(),nearest=new Vector3(),grid=triangleGrid(positions,indices,.028)
   for(const {first,count,columns} of cards.cards){
     for(let i=first;i<first+count;i+=columns){
       const p=new Vector3().fromArray(cards.positions,i*3)
@@ -366,24 +441,78 @@ export function midCoverage(cards,core){
       points.push({p,i,columns})
       if(p.y<1.53||p.y>1.69)continue
       let d2=Infinity
-      for(let j=0;j<indices.length&&d2>.022**2;j+=3){
+      for(const j of grid.near(p)){
         triangle.a.fromArray(positions,indices[j]*3)
         triangle.b.fromArray(positions,indices[j+1]*3)
         triangle.c.fromArray(positions,indices[j+2]*3)
         triangle.closestPointToPoint(p,nearest)
         d2=Math.min(d2,p.distanceToSquared(nearest))
+        if(d2<=.022**2)break
       }
       if(d2>.022**2)gaps.push({p,strength:MathUtils.smoothstep(Math.sqrt(d2),.022,.028)})
     }
   }
-  const coverage=new Float32Array(cards.positions.length/3)
+  const coverage=new Float32Array(cards.positions.length/3),reach=.1151,buckets=new Map()
+  const key=(x,y,z)=>x+','+y+','+z
+  for(const gap of gaps){
+    const id=key(...gap.p.toArray().map(v=>Math.floor(v/reach)))
+    if(!buckets.has(id))buckets.set(id,[])
+    buckets.get(id).push(gap)
+  }
   for(const {p,i,columns} of points){
     let value=MathUtils.smoothstep(1.61-p.y,.035,.105)
-    for(const gap of gaps){
+    const x=Math.floor(p.x/reach),y=Math.floor(p.y/reach),z=Math.floor(p.z/reach)
+    for(let a=x-1;a<=x+1;a++)for(let b=y-1;b<=y+1;b++)for(let c=z-1;c<=z+1;c++)for(const gap of buckets.get(key(a,b,c))??[]){
       const d=p.distanceTo(gap.p)
       value=Math.max(value,gap.strength*(1-MathUtils.smoothstep(d,.052,.115)))
     }
     coverage.fill(value,i,i+columns)
   }
   return coverage
+}
+
+function triangleGrid(positions,indices,size){
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+  for(let i=0;i<positions.length;i++){
+    const d=i%3
+    if(positions[i]<lo[d])lo[d]=positions[i]
+    if(positions[i]>hi[d])hi[d]=positions[i]
+  }
+  if(!indices.length||!lo.every(Number.isFinite)||!hi.every(Number.isFinite))
+    return {near:()=>Array.from({length:indices.length/3},(_,i)=>3*i)}
+  const dims=hi.map((v,d)=>Math.max(1,Math.min(256,Math.floor((v-lo[d])/size)+1))),[nx,ny,nz]=dims
+  const bin=(v,d)=>Math.min(dims[d]-1,Math.max(0,Math.floor((v-lo[d])/size)))
+  const boxes=new Int32Array(indices.length*2),starts=new Uint32Array(nx*ny*nz+1)
+  for(let t=0;t<indices.length;t+=3){
+    for(let d=0;d<3;d++){
+      const a=positions[indices[t]*3+d],b=positions[indices[t+1]*3+d],c=positions[indices[t+2]*3+d]
+      boxes[2*t+d]=bin(Math.min(a,b,c),d)
+      boxes[2*t+3+d]=bin(Math.max(a,b,c),d)
+    }
+    for(let k=boxes[2*t+2];k<=boxes[2*t+5];k++)for(let j=boxes[2*t+1];j<=boxes[2*t+4];j++)
+      for(let i=boxes[2*t];i<=boxes[2*t+3];i++)starts[i+nx*(j+ny*k)+1]++
+  }
+  for(let c=0;c<nx*ny*nz;c++)starts[c+1]+=starts[c]
+  const items=new Uint32Array(starts[nx*ny*nz]),fill=starts.slice(0,-1)
+  for(let t=0;t<indices.length;t+=3){
+    for(let k=boxes[2*t+2];k<=boxes[2*t+5];k++)for(let j=boxes[2*t+1];j<=boxes[2*t+4];j++)
+      for(let i=boxes[2*t];i<=boxes[2*t+3];i++)items[fill[i+nx*(j+ny*k)]++]=t
+  }
+  const seen=new Uint32Array(indices.length/3),reach=size*1.0001
+  let stamp=0
+  return {near(p){
+    const found=[],v=[p.x,p.y,p.z]
+    stamp++
+    for(let k=bin(v[2]-reach,2);k<=bin(v[2]+reach,2);k++)for(let j=bin(v[1]-reach,1);j<=bin(v[1]+reach,1);j++)
+      for(let i=bin(v[0]-reach,0);i<=bin(v[0]+reach,0);i++){
+        const cell=i+nx*(j+ny*k)
+        for(let id=starts[cell];id<starts[cell+1];id++){
+          const t=items[id]
+          if(seen[t/3]===stamp)continue
+          seen[t/3]=stamp
+          found.push(t)
+        }
+      }
+    return found
+  }}
 }

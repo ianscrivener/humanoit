@@ -1,5 +1,7 @@
 import {web} from '../platform/host.js'
+import {directoryPicker} from '../platform/directory-picker.js'
 import {validHairstyle,hairstyleBytes} from '../platform/hairstyles.js'
+import {communityCharacters} from './community.js'
 import {presetPreview} from '../epic/package-reader.js'
 import {bodyPreset,names,presetsFor,engines} from './studio-presets.js'
 import {listProjects} from './project-library.js'
@@ -75,15 +77,15 @@ export function recordVisit(origin){
 }
 
 // Resolve optional thumbnail URLs only after the workspace has mounted its package reader.
-import {migratedURL} from '../character/compatibility.js'
 export const presetThumbnail=(id,engine)=>engine==='epic'?
-  bodyPreset(id)?.thumb??(id==='asian'?migratedURL('petite.jpg'):null)??presetPreview('epic-'+id):'./thumbs/'+engine+'-'+id+'.jpg'
+  bodyPreset(id)?.thumb??presetPreview('epic-'+id):'./thumbs/'+engine+'-'+id+'.jpg'
 const templates=()=>Object.keys(engines).flatMap(engine=>presetsFor(engine).map(preset=>({
   engine,preset,name:names[preset],thumb:presetThumbnail(preset,engine),
   path:engines[engine]+(engine==='epic'?' · Full character':' · Body and pose')
 })))
 export async function catalog(source='recent'){
-  if(source==='templates')return templates()
+  if(source==='templates')return [...templates(),...(await communityCharacters()).map(({id,name,author,thumb})=>(
+    {community:id,name,thumb,path:'Community · by '+author}))]
   const browser=async()=>(await listProjects()).map(({state,id,thumb,updated})=>({
     id,name:state.name,thumb,updated,path:'Saved in this browser'
   }))
@@ -101,19 +103,19 @@ export async function catalog(source='recent'){
 export async function chooseFolder(){
   const files=[]
   if(window.showDirectoryPicker){
-    const dir=await window.showDirectoryPicker({id:'humanoit-import',mode:'read'})
+    const dir=await directoryPicker('humanoit-import-read',()=>window.showDirectoryPicker({id:'humanoit-import',mode:'read'}))
     for await(const handle of dir.values()){
       if(handle.kind==='file'&&/\.(humanoit|ultrahuman|forma)$/i.test(handle.name))
         files.push({path:dir.name+'/'+handle.name,external:await handle.getFile()})
     }
   }else{
-    const picked=await new Promise(resolve=>{
+    const picked=await directoryPicker('humanoit-import-read',()=>new Promise(resolve=>{
       const input=document.createElement('input')
       input.type='file';input.webkitdirectory=true
       input.onchange=()=>resolve([...input.files])
       input.oncancel=()=>resolve(null)
       input.click()
-    })
+    }))
     if(!picked)return null
     for(const external of picked){
       if(/\.(humanoit|ultrahuman|forma)$/i.test(external.name))files.push({external,path:external.webkitRelativePath})

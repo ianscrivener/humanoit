@@ -1,6 +1,7 @@
 // Surface hinges for DNA meshes whose lesser toes have only two native
 // phalanges. All bands follow vertex identity, including in a rolled pose.
 import {Quaternion,Vector3} from 'three'
+import {flexorSprings} from './smoothing.js'
 import {smooth,clamp} from '../math/mesh.js'
 import {toes,controlsFor} from './controls.js'
 import {gapFactor} from './foot-shape-controls.js'
@@ -56,7 +57,7 @@ function prepare(data,side,sign){
       const dip=smooth(.19,.60,t)*influence
       const pad=smooth(.002,-.007,v.y)
       const flexor=pad*influence*smooth(-.18,.05,t)*smooth(.50,.30,t)
-      if(flexor)ray.fold.push({k,flexor})
+      if(flexor)ray.fold.push({k,flexor,springs:flexorSprings(data,i)})
       const crease=pad*influence*(bell(v.x/.0026)-.45*bell((v.x-.004)/.003))
       const rayWeight=smooth(-.6,.35,t)*influence
       // A turned pad can contact its neighbour behind the distal hinge.
@@ -181,12 +182,11 @@ function separate(p,leg,across,strength,gather,turn){
 // The short plantar crease can invert when lateral turning combines
 // with flexion at both distal hinges. Only relax compressed one-rings,
 // keeping the shaft sides, dorsal skin and rigid nail pad out of the solve.
-function relaxFold(p,rest,{offsets,neighbors},fold,load){
-  for(const {k,flexor} of fold){
-    const i=k/3,start=offsets[i],end=offsets[i+1]
+function relaxFold(p,rest,fold,load){
+  for(const {k,flexor,springs} of fold){
     let ratio=1,x=0,y=0,z=0
-    for(let j=start;j<end;j++){
-      const h=3*neighbors[j]
+    for(const i of springs){
+      const h=3*i
       const dx=p[h]-p[k],dy=p[h+1]-p[k+1],dz=p[h+2]-p[k+2]
       const a=rest[h]-rest[k],b=rest[h+1]-rest[k+1],c=rest[h+2]-rest[k+2]
       const length=a*a+b*b+c*c
@@ -195,7 +195,7 @@ function relaxFold(p,rest,{offsets,neighbors},fold,load){
     }
     const weight=load*flexor*smooth(.70**2,.50**2,ratio)
     if(!weight)continue
-    const w=.78*weight/(end-start)
+    const w=.78*weight/springs.length
     p[k]+=x*w;p[k+1]+=y*w;p[k+2]+=z*w
   }
 }
@@ -229,8 +229,7 @@ function fillWebs(p,rays,across,amount){
 
 export function createFootRig(data){
   const feet=[prepare(data,'left',1),prepare(data,'right',-1)]
-  const contact=createFootContact(data)
-  let nailMask,springs
+  let nailMask,springs,contact
   function deform(out,values,{rest,ground=true,footContact,springs:allowSprings=true}={}){
     if(ground&&allowSprings&&(hasSpring(values,'left')||hasSpring(values,'right'))){
       springs??=manualSprings(data)
@@ -325,7 +324,7 @@ export function createFootRig(data){
       if(c.toeSideFill)fillWebs(p,rays,across,c.toeSideFill*.01)
       if(turn&&rest?.positions&&data.topology)for(const {d,id,fold} of rays){
         const squeeze=smooth(5,18,Math.min(Math.abs(tips[d]),c[id+'Ip'],c[id+'Dip']||0))
-        if(squeeze)relaxFold(p,rest.positions,data.topology,fold,squeeze)
+        if(squeeze)relaxFold(p,rest.positions,fold,squeeze)
       }
     }
     if(out.footPressure)delete out.footPressure
@@ -338,6 +337,7 @@ export function createFootRig(data){
         for(let k=1;k<out.joints.length;k+=3)out.joints[k]-=min
       }
       if(load.left||load.right){
+        contact??=createFootContact(data)
         if(pads)out.plantarRest=contact.rest(p,pads)
         contact.apply(p,{...load,digits:pads,manual:values,previousLoad:footContact?.previousLoad})
         // Pressure belongs to this pose. The next call reuses the scratch map.
@@ -346,6 +346,7 @@ export function createFootRig(data){
     }
     for(const leg of feet)if(leg.compliance)leg.contact(p,leg.compliance,ground)
     if(!ground&&footContact){
+      contact??=createFootContact(data)
       // Reapply contact after the fold solve, in the same order as capture.
       // The preserved world height already includes the pressure displacement.
       const pads=motionPadInputs(values)

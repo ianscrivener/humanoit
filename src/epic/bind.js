@@ -1,3 +1,11 @@
+// Old profiles address a vertex. Fitted profiles anchor a joint to
+// a triangle and store the two off-center barycentric coordinates.
+export function surfaceCoordinate(positions,anchor,k){
+  if(typeof anchor==='number')return positions[3*anchor+k]
+  const [v,a,b,u,w]=anchor,x=positions[3*v+k]
+  return x+u*(positions[3*a+k]-x)+w*(positions[3*b+k]-x)
+}
+
 export function updateHelpers(data,positions,joints,round=Number){
   const prev=joints.slice()
   for(const [i,src] of data.dependent){
@@ -7,7 +15,7 @@ export function updateHelpers(data,positions,joints,round=Number){
       joints[3*i+c]=v
     }
   }
-  for(const [v,j] of data.surface)for(let k=0;k<3;k++)joints[3*j+k]=positions[3*v+k]
+  for(const [v,j] of data.surface)for(let k=0;k<3;k++)joints[3*j+k]=surfaceCoordinate(positions,v,k)
 }
 
 // Evaluate every helper from the same incoming skeleton. This also lets

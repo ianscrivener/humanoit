@@ -6,6 +6,8 @@ import {componentRoute,studentFiles} from './components.js'
 
 import {session,workerNetwork} from './session.js'
 import {motionNetwork} from './isolated.js'
+import {scanLocations,scanSurface} from './scan-locations.js'
+import {scanProgram} from './scan-program.js'
 const isolated=web||import.meta.env?.MODE==='petite'
 export const direct=isolated||import.meta.env?.MODE==='character'
 const files=import.meta.env?.HUMANOIT_STUDENT?studentFiles:{body:'body.v8',face:'face.v8',fitting:'fitting.v8',skinning:'skinning.f32',pose:'pose.f32'}
@@ -37,8 +39,12 @@ export async function readComponent(id,signal){
     const model=await session(get)
     signal?.throwIfAborted()
     if(!Object.hasOwn(model,id))throw Error('Unknown character component')
-    const component={...model[id]}
-    if(component.patches)component.patches=component.patches.map(p=>({...p,origin:p.origin.slice()}))
+    const component=Object.defineProperties({},Object.getOwnPropertyDescriptors(model[id]))
+    if(component.patches)component.patches=component.patches.map(p=>{
+      const out=Object.defineProperties({},Object.getOwnPropertyDescriptors(p))
+      out.origin=p.origin.slice()
+      return out
+    })
     return component
   }
   const [parameters,support,surface,layout]=await Promise.all([
@@ -84,12 +90,20 @@ export function workerPose(){
   return decodeComponent('pose',read(files.pose),read('pose.hcs'))
 }
 
-// The scan worker already receives the packed body. Do not load another
-// copy of every network just to initialize its fitting schedule.
+// Workers need the bind and the chart to place landmarks. Keep the
+// other networks in the editor and reuse one survey per worker.
+let workerScan
+async function scanFromBind(){
+  const spec=JSON.parse(new TextDecoder().decode(await get('model.json')))
+  const scan=scanProgram(spec.scan)
+  if(!scan?.locations)return scan
+  const [calibration,layout]=await Promise.all([get('calibration.bin'),get('layout.bin')])
+  return scanLocations(scan,scanSurface(spec,calibration,layout))
+}
 export async function readScanProfile(){
-  const {scan}=typeof window==='undefined'
-    ?JSON.parse(new TextDecoder().decode(await get('model.json')))
-    :await session(get)
+  const scan=typeof window==='undefined'
+    ?await (workerScan??=scanFromBind().catch(error=>{workerScan=undefined;throw error}))
+    :(await session(get)).scan
   if(!scan?.customKeypoints?.length||!scan.customFaceCurves?.length||!scan.pipelines)
     throw Error('Missing scan calibration in this character profile.')
   return scan

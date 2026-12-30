@@ -4,6 +4,7 @@ import {rig} from '../../scripts/qa/shape.mjs'
 import {calculate,project} from '../../src/app/models.js'
 import {applyPetiteFit} from '../../src/survey/petite-fit.js'
 import {createWardrobe,addGarment,editRegion,packWardrobe,normalizeWardrobe} from '../../src/clothing/wardrobe.js'
+import sleeves from '../../docs/shirt-sleeves.json' with {type:'json'}
 import {createTailored} from '../../src/clothing/tailored.js'
 import {packDrape,readDrape,normalizeDrape} from '../../src/clothing/drape.js'
 
@@ -85,5 +86,30 @@ test('a skirt bake survives reload and invalidates on pattern edits',async()=>{
     loaded.pattern.panels[0].points[3].x+=3
     piece.update(model,loaded,0)
     assert.ok(!piece.baked)
+  }finally{piece.dispose()}
+})
+
+test('a sewn sleeve rebases on the new arm pose before a fresh bake',async()=>{
+  const {createLoose}=await import('../../src/clothing/loose.js')
+  const state=applyPetiteFit(project('asian'))
+  const frame=calculate(body,state)
+  const item=addGarment(createWardrobe(),'shirt',{pattern:sleeves})
+  const piece=createLoose(body,item,frame)
+  try{
+    piece.update(frame,item,0)
+    const first=piece.bakeInput()
+    item.drape=packDrape(first,Array.from(first.base))
+    piece.update(frame,item,0)
+    assert.ok(piece.baked)
+    const relaxed=calculate(body,{...state,pose:'relaxed'})
+    piece.update(relaxed,item,0)
+    assert.ok(!piece.baked&&piece.rest.needed)
+    const fresh=createLoose(body,item,relaxed)
+    try{
+      fresh.update(relaxed,item,0)
+      const base=piece.bakeInput().base
+      assert.deepEqual(base,fresh.bakeInput().base)
+      assert.ok(base.some((v,i)=>Math.abs(v-first.base[i])>.3))
+    }finally{fresh.dispose()}
   }finally{piece.dispose()}
 })

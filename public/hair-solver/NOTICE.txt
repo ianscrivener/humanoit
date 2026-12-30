@@ -1,5 +1,13 @@
-AnyHair by DSH Studio. Copyright 2026 DSH Studio.
+AnyHair by baitouwuya. Copyright 2026 baitouwuya.
+Apache License 2.0, included in LICENSE.
+
+Mesh-to-groom solver v1.3.0
+https://github.com/baitouwuya/any-hair/tree/77e1a58f20c695d42f1124364e97740c1180e09f/web/public/wasm
+
+Humanoit modified solver-worker.js for single-worker execution in non-isolated
+browsers, cache versioning and memory errors. Humanoit modified the 32-bit
+mesh_to_groom.js loader to skip the pthread pool in single-worker mode.
+The WASM files and mesh_to_groom_64.js are unmodified.
+
+The editor retains web/src/alembicExport.ts and types.ts from the earlier revision
 https://github.com/baitouwuya/any-hair/tree/cd15edd88e174b45b95415b825800dbc7daa8569
-Apache License 2.0, included in LICENSE. Solver code and WASM from web/public/wasm.
-Humanoit modified solver-worker.js and mesh_to_groom.js for single-worker execution in non-isolated browsers. The WASM and mesh_to_groom_64.js are unmodified.
-The application also uses the same revision's web/src/alembicExport.ts and types.ts.

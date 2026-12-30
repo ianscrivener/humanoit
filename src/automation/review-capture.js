@@ -114,12 +114,12 @@ async function isolated(ctx,nodeId,check){
     }
     check()
     let portrait
-    if(nodeId==='head'||nodeId==='hair'){
+    if(nodeId==='head'||nodeId==='hair'||nodeId==='variation'){
       const joint=body.jointNames.indexOf('head')
       if(joint<0)throw new CommandError('Check the fitted head before capturing this comparison.')
       const center=new Vector3().fromArray(frame.joints,3*joint)
       const long=look.groom?.cut==='cascade'
-      const span=nodeId==='head'?.38:long?.65:.51
+      const span=nodeId==='hair'?(long?.65:.51):.38
       center.y+=.052-(span-.38)/2
       center.z+=.024
       portrait={center,span}
@@ -138,7 +138,7 @@ async function isolated(ctx,nodeId,check){
 }
 
 export async function captureBranch(ctx,nodeId,options){
-  if(!['head','hair','body','clothing'].includes(nodeId))
+  if(!['head','hair','body','clothing','variation'].includes(nodeId))
     throw new CommandError('Choose Body, Head, Hair or Clothing for a review capture.')
   const {signal,guard}=options
   const {origin,s,stage,model,body}=ctx

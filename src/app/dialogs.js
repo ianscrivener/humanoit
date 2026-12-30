@@ -4,15 +4,20 @@ import {settingsDialog} from './settings/dialog.js'
 import {legacyDraft,assemblyIncludesProject,projectTypes} from './storage.js'
 import {applyStyle,readHairFile} from '../hair-studio/library.js'
 import {hairstyleLimit} from '../platform/hairstyles.js'
-import {isRigged} from '../rig/schema.js'
+import {isRigged,rigSupport,animationOptions} from '../rig/schema.js'
+import {textureSupport} from '../studio/face-capabilities.js'
 import {$,all,div,h,span,attr,icon,button,tool,select,info,titleRow,download,slug,readFile} from './ui.js'
 import {engines,faceSettings} from './models.js'
 import {stateFor} from './runtime.js'
-import {sharedKey,draftKey,parseFace,applyFace,faceDocument,faceJSON} from '../precision/document.js'
+import {savedEngine} from './studio-presets.js'
+import {sharedKey,draftKey,openFaceDocument,applyFace,faceDocument,faceJSON} from '../precision/document.js'
 
 import {presetChoices} from './preset-parts.js'
+import {preference,setPref} from './preferences.js'
+import {boneNames} from '../rig/bone-names.js'
 const profileOnly=import.meta.env?.HUMANOIT_PROFILE_ONLY
 import {hasConversion} from '../character/compatibility.js'
+import {nativeTemplates,templateFittingRecord} from '../character/components.js'
 let popup
 export function dismiss(){
   if(popup){popup.remove();popup=null}
@@ -88,7 +93,8 @@ export function bindDialogs(ctx){
     if(file.size>256e6)return ctx.notify('Choose a file under 256 MB',true)
     if(/\.obj$/i.test(file.name)){
       if(!profileOnly)return ctx.conformMesh(file)
-      if(hasConversion('layout-combined')&&file.size<=128e6){
+      const record=templateFittingRecord(ctx.runtime.root)
+      if((!record||hasConversion(record))&&file.size<=128e6){
         const [{readGeometry},{inferSlot}]=await Promise.all([import('../conform/geometry.js'),import('../conform/apply.js')])
         let slot
         try{slot=await inferSlot(await readGeometry(file),file.name)}catch{/* Freeform mesh. */}
@@ -107,9 +113,10 @@ export function bindDialogs(ctx){
     return module.customDialog(ctx,modal,file,example,variant)
   }
   ctx.conformMesh=async file=>{
-    if(profileOnly){
+    const record=templateFittingRecord(ctx.runtime.root)
+    if(profileOnly&&record){
       const {inventory}=await import('../character/compatibility.js')
-      if(!(await inventory())['layout-combined'])return ctx.notify('Set up template migration in Settings → Packages.')
+      if(!(await inventory())[record])return ctx.notify('Set up template fitting in Settings → Packages.')
     }
     const {conformDialog}=await import('./conform-dialog.js')
     return conformDialog(ctx,modal,file)
@@ -164,12 +171,13 @@ export function bindDialogs(ctx){
       close()
       if(key!==ctx.s.engine)ctx.task('Preparing model…',()=>ctx.replace(stateFor(undefined,key),{newProject:true,tab:'Body',sub:'Params'}))
     }))
-    main.append(info('Changing engines opens a new project. Undo to return to this one.'))
+    main.append(info('Changing engines opens a new project. Select this project’s tab to return.'))
   }
   ctx.importPrecision=async json=>{
+    savedEngine(json)
     if(ctx.s.engine!=='epic')throw Error('Open a MetaHuman body first.')
     await ctx.body.head.enableCreator()
-    const doc=parseFace(json,ctx.body.head)
+    const doc=await openFaceDocument(json,ctx.body.head)
     const state=ctx.snapshot()
     applyFace(state,doc);state.head={...faceSettings(),...state.head}
     delete state.attachments.face
@@ -211,53 +219,100 @@ export function bindDialogs(ctx){
   ctx.exportMenu=()=>{
     if(ctx.hairPreview)return ctx.notify('Apply or leave the hairstyle preview before exporting.')
     const {main,close}=modal('Export '+ctx.s.name,{cls:'export-window'})
-    const save=(name,description,ico,fn)=>main.append(action(name,description,ico,()=>{close();fn()}))
-    const send=kind=>()=>ctx.task('Preparing export…',async()=>{
+    const {body,model}=ctx
+    const posed=rigSupport(body,model,'glb')
+    const game=rigSupport(body,model,'game')
+    const posedOnly=posed.status==='available'&&!body.rigSupport&&!body.assemble
+    const animationReady=isRigged(ctx.s)||!!body.assemble
+    const animation=rigSupport(body,model,animationReady?'animation':'joints',animationOptions(ctx.s))
+    const save=(name,description,ico,fn,support)=>{
+      if(support&&support.status!=='available'){
+        description=support.reason
+        fn=null
+      }
+      const row=action(name,description,ico,fn?()=>{close();fn()}:null)
+      row.disabled=!fn
+      main.append(row)
+    }
+    let textures='embedded',hair='',cards=''
+    const send=(kind,options)=>()=>ctx.task('Preparing export…',async()=>{
       const {exportAsset}=await import('./export.js')
-      await exportAsset(ctx,kind)
+      await exportAsset(ctx,kind,undefined,{textures:textures!=='none',hair:hair||undefined,cards:cards||undefined,...options})
     })
     const size=button(ctx.resolution+' px',()=>{
       ctx.preferences('textures').addEventListener('settings-saved',updateSize)
     },'Settings','secondary')
     const updateSize=()=>size.lastChild.textContent=ctx.resolution+' px'
     size.setAttribute('aria-label','Texture settings')
-    main.append(div('line atlas',span('','Texture size per tile'),size),assetTerms(ctx))
+    if(posed.status==='available')main.append(div('line atlas',span('','Texture size per tile'),size),
+      div('line atlas game-bones',span('','GLB textures'),
+        select('GLB textures',{embedded:'Embedded',none:'None · Geometry only'},textures,v=>textures=v)))
+    if(game.status==='available')main.append(div('line atlas game-bones',span('','Game bone names'),
+      select('Game bone names',Object.fromEntries(Object.entries(boneNames).map(([id,{label}])=>[id,label])),
+        preference('boneNames'),id=>setPref('boneNames',id))),
+      div('line atlas game-bones',span('','Game hair'),
+        select('Game hair',{'':'Default',strands:'Strands',shell:'Closed shell',none:'None'},hair,v=>hair=v)),
+      div('line atlas game-bones',span('','Game brows and lashes'),
+        select('Game brows and lashes',{'':'Default',solid:'Solid',omit:'Omit'},cards,v=>cards=v)))
+    main.append(assetTerms(ctx))
     save('Editable project','Humanoit file with local assets','FileBox',()=>ctx.downloadProject())
-    save('Rigged model','GLB with current pose and visible wardrobe','PersonStanding',send('glb'))
-    if(ctx.s.engine==='epic'){
-      save('Game-ready GLB','Neutral A-pose · 52 Mixamo bones · 51 facial shapes','Waypoints',send('game'))
-      if(isRigged(ctx.s))save('Animation rig','Neutral GLB with the clips selected in Pose → Rigging','Bone',send('animation'))
-      else save('Build animation rig','Join the body and face in Pose → Rigging','Bone',()=>ctx.switchTab('Pose',true,'Rigging'))
+    if(body.head)save('Community character','Preset file to propose for the Humanoit library','Upload',async()=>{
+      const [{sharePreset},{thumbnail}]=await Promise.all([import('./community-share.js'),import('./photo.js')])
+      const data=ctx.snapshot(true)
+      sharePreset(ctx,'characters',{name:data.name.slice(0,64),data,thumb:await ctx.motion.still(()=>thumbnail(ctx))})
+    })
+    save('Rigged model','GLB with current pose and visible wardrobe','PersonStanding',send('glb'),posed)
+    if(!posedOnly){
+      save('Game-ready GLB','Neutral A-pose · 52 bones · 51 facial shapes','Waypoints',send('game'),game)
+      save('VRM avatar','T-pose · 52 bones · Facial expressions','PersonStanding',()=>{
+        const {main,close}=modal('VRM avatar')
+        let version='1.0'
+        const author=attr(h('input','pg-field-input'),{type:'text','aria-label':'Author',maxlength:80,required:true})
+        const submit=button('Download VRM',()=>{
+          close()
+          send('vrm',{version,author:author.value.trim()})()
+        },'Download','primary')
+        submit.disabled=true
+        author.oninput=()=>submit.disabled=!author.value.trim()
+        author.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)submit.click()}
+        main.append(div('stack',
+          titleRow('VRM version'),select('VRM version',{'1.0':'VRM 1.0','0.0':'VRM 0.0'},version,id=>version=id),
+          titleRow('Author'),author,
+          info('Your author name is included in the file. Only the author may use this avatar, for noncommercial purposes. Source asset terms still apply.')),
+          div('modal-bottom',button('Cancel',close,'','secondary'),submit))
+        author.focus()
+      },game)
+      if(animationReady)save('Animation rig',body.assemble?'Neutral GLB with the character skeleton':'Neutral GLB with the clips selected in Pose → Rigging','Bone',send('animation'),animation)
+      else save('Build animation rig','Join the body and face in Pose → Rigging','Bone',()=>ctx.switchTab('Pose',true,'Rigging'),animation)
     }
     save('Surface model','OBJ mesh with current pose','Box',send('obj'))
     if(ctx.clothing?.instances().length)main.append(info('GLB exports include visible clothing with up to four skin weights per vertex. Live cloth stays in Humanoit.'))
-    if(ctx.s.engine==='epic'){
+    if(body.native?.archiveGui&&body.head?.archiveFace){
       main.append(titleRow('Creator state'))
       save('Body state','Pins, shape and joint offsets · .body','Ruler',send('bodyState'))
       save('Face state',profileOnly&&!hasConversion('normals')?'Editable face settings and sculpt detail · .face.json':'Regions, sculpt detail and landmarks · .face','ScanFace',send('faceState'))
       main.append(info('Use Import to apply either file to the current character. The other part stays in place.'))
       main.append(titleRow('Assembly'))
-      if(profileOnly&&!hasConversion('layout-combined')){
-        const templates=action('Template meshes','Legacy template export is unavailable here. Use Surface model for a posed OBJ.','Scan',null)
-        templates.disabled=true
-        main.append(templates)
-      }else save('Template meshes','Six neutral OBJ parts with original faces and UVs','Scan',send('templates'))
+      if(profileOnly&&!nativeTemplates&&!hasConversion('layout-combined')){
+        save('Template meshes','Legacy template export is unavailable here. Use Surface model for a posed OBJ.','Scan',null)
+      }else save('Template meshes','Six neutral OBJ parts with matching UVs','Scan',send('templates'))
       const included=profileOnly&&!hasConversion('normals')?'GLB, body state, editable face JSON and measurements':'GLB, body and face states and measurements'
       save('Local assembly',included+(assemblyIncludesProject(ctx.s)?
         '. Includes the editable project.':'. Save the project separately to keep imported sources.'),
         'Archive',send('assembly'))
     }
-    if(ctx.s.engine==='epic'){
-      main.append(titleRow('Textures'))
-      save('Material maps','PNG maps for face and body · UV tiles 1001 and 1002','Layers',send('maps'))
-      save('Face textures','Base color, normal, roughness, cavity and occlusion','ScanFace',send('faceMaps'))
-      if(ctx.s.look.faceFidelity===true&&ctx.s.look.fiberOutput!=='none')
-        save('Facial hair curves','Alembic strands and skin bindings in the current pose · ZIP','Waypoints',send('faceCurves'))
+    const curves=ctx.stage.figure.portrait?.face&&ctx.s.look.faceFidelity===true&&ctx.s.look.fiberOutput!=='none'
+    if(body.uvTiles||curves)main.append(titleRow('Textures'))
+    if(body.uvTiles){
+      save('Material maps','PNG maps for face and body · UV tiles 1001 and 1002','Layers',send('maps'),textureSupport(body))
+      save('Face textures','Base color, normal, roughness, cavity and occlusion','ScanFace',send('faceMaps'),textureSupport(body,true))
     }
+    if(curves)save('Facial hair curves','Alembic strands and skin bindings in the current pose · ZIP','Waypoints',send('faceCurves'))
     main.append(titleRow('Reference'))
-    if(ctx.s.engine==='epic')save('Editable face','Humanoit face settings and precision points','FileJson2',downloadFace)
-    save('Measurements','CSV with active pins, targets, fits and slider bounds','FileSpreadsheet',send('csv'))
+    if(body.head)save('Editable face','Humanoit face settings and precision points','FileJson2',downloadFace)
+    if(body.controls)save('Measurements','CSV with active pins, targets, fits and slider bounds','FileSpreadsheet',send('csv'))
     save('Viewport image','PNG of the current camera view','Camera',()=>ctx.capture())
+    save('Character sheet','PNG with front, three-quarter, left and back views at one scale','Columns2',()=>ctx.characterSheet())
     main.append(info('Use the editable project to keep the full rig, imported sources and wardrobe settings.'))
   }
   ctx.events=()=>{

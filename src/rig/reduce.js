@@ -9,31 +9,57 @@ const limit=24
 // Minimise w'Gw subject to sum(w)=1, w>=0 and support size <=4.
 // Eliminate the first weight, then use Schur complements of each leading
 // minor. Testing the lower-dimensional faces handles boundary minimisers.
+export function compactRows(rows,n,length,used,index,packed){
+  used.fill(0,0,length)
+  for(let a=0;a<n;a++)for(let k=0,o=a*length;k<length;k++)if(rows[o+k]!==0)used[k]=1
+  let m=0
+  for(let k=0;k<length;k++)if(used[k])index[m++]=k
+  for(let a=0;a<n;a++)for(let t=0,o=a*length,q=a*m;t<m;t++)packed[q+t]=rows[o+index[t]]
+  return m
+}
+
+let scratch
 export function bestFour(G,n,w=new Float64Array(limit)){
+  if(!scratch||scratch.size<n){
+    const size=Math.max(limit,n)
+    scratch={size,P:new Float64Array(size),F:new Float64Array(size),C:new Float64Array(size),
+      H:new Float64Array(size),S:new Float64Array(size),E:new Float64Array(size*size)}
+  }
+  const {P,F,C,H,S,E}=scratch
   let best=Infinity,x=0,y=0,z=0,t=0,I=-1,J=-1,K=-1,L=-1
   for(let i=0;i<n;i++){
     const a=i*n,r=G[a+i]
     if(r<best){best=r;x=1;y=z=t=0;I=i;J=K=L=-1}
+    for(let l=i+1;l<n;l++){
+      P[l]=r-G[a+l]
+      F[l]=G[l*n+l]-r+2*P[l]
+    }
+    for(let k=i+1;k<n;k++){
+      const c=k*n,v=P[k]
+      for(let l=k+1;l<n;l++)E[c+l]=G[c+l]-r+v+P[l]
+    }
     for(let j=i+1;j<n;j++){
-      const b=j*n,u=r-G[a+j],A=G[b+j]-r+2*u
+      const b=j*n,u=P[j],A=F[j]
       if(!(A>1e-15))continue
       const f=u/A,e=r-u*f
       if(f>0&&f<1&&e<best){best=e;x=1-f;y=f;z=t=0;I=i;J=j;K=L=-1}
+      for(let l=j+1;l<n;l++){
+        const q=G[b+l]-r+u+P[l],h=q/A
+        C[l]=q;H[l]=h;S[l]=F[l]-q*h
+      }
       for(let k=j+1;k<n;k++){
-        const c=k*n,v=r-G[a+k],B=G[b+k]-r+u+v,D=G[c+k]-r+2*v
-        const d=B/A,Q=D-B*d
+        const c=k*n,v=P[k],B=C[k],d=H[k],Q=F[k]-B*d
         if(!(Q>1e-15))continue
         const s=v-B*f,h=s/Q,g=f-d*h,beta=e-s*h
         if(g>0&&h>0&&g+h<1&&beta<best){
           best=beta;x=1-g-h;y=g;z=h;t=0;I=i;J=j;K=k;L=-1
         }
         for(let l=k+1;l<n;l++){
-          const m=l*n,p=r-G[a+l],C=G[b+l]-r+u+p,E=G[c+l]-r+v+p,F=G[m+l]-r+2*p
-          const H=C/A,U=E-H*B,V=U/Q,W=F-C*H-U*V
+          const Ekl=E[c+l],Hl=H[l],U=Ekl-Hl*B,V=U/Q,W=S[l]-U*V
           if(!(W>1e-15))continue
-          const R=p-C*g-E*h,T=R/W
+          const R=P[l]-C[l]*g-Ekl*h,T=R/W
           if(T<=0||T>=1)continue
-          const Z=h-V*T,Y=g+(d*V-H)*T,X=1-T-Z-Y
+          const Z=h-V*T,Y=g+(d*V-Hl)*T,X=1-T-Z-Y
           if(X<=0||Y<=0||Z<=0)continue
           const err=beta-R*T
           if(err<best){best=err;x=X;y=Y;z=Z;t=T;I=i;J=j;K=k;L=l}
@@ -96,6 +122,7 @@ export async function reduceWeights(rig,b,m,settings,options={}){
   // portable strand weights to the selected clip.
   if(rig.fiberFit)rig.fiberFit.reference={data:posesWorld,count}
   const rows=new Float64Array(dim*limit),pred=new Float64Array(dim)
+  const packed=new Float64Array(dim*limit),used=new Uint8Array(dim),index=new Int32Array(dim)
   let changed=0,omitted=0
   for(let idx=0;idx<pos.length/3;idx++){
     if(progress&&idx%4096===0)await progress(.4+.6*idx/(pos.length/3))
@@ -116,10 +143,11 @@ export async function reduceWeights(rig,b,m,settings,options={}){
     if(max<.02&&(!metric||idx>=HEAD))continue
     for(let k=0;k<dim;k++)pred[k]+=fit*(ref[at+k]-pred[k])
     for(let a=0;a<n;a++)for(let k=0;k<dim;k++)rows[a*dim+k]-=pred[k]
+    const moving=compactRows(rows,n,dim,used,index,packed)
     for(let a=0;a<n;a++){
       for(let c=0;c<=a;c++){
         let dot=0
-        for(let k=0,x=a*dim,y=c*dim;k<dim;k++)dot+=rows[x+k]*rows[y+k]
+        for(let k=0,x=a*moving,y=c*moving;k<moving;k++)dot+=packed[x+k]*packed[y+k]
         // Regularise towards the unmodified DNA weights. Give the body
         // portion of neck seams a high penalty to preserve body motion.
         const pa=!metric&&all[a][0]<rig.count?250:lambda,pc=!metric&&all[c][0]<rig.count?250:lambda

@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {normalizeSavedProject,recoverSources} from '../../src/app/legacy-project.js'
 import {project} from '../../src/app/models.js'
-import {normalizeProject} from '../../src/app/storage.js'
+import {bundle,normalizeProject,readProject} from '../../src/app/storage.js'
 import {rigSignature,detachRig} from '../../src/rig/schema.js'
 import {cameraDefaults} from '../../src/app/reference-data.js'
 
@@ -141,4 +141,13 @@ test('invalid embedded DNA cannot supply its own reference or paint chart',async
   await assert.rejects(projectPaintLayout(fake),/body mesh/)
   await assert.rejects(faceImportLayout(layers),/face metadata/)
   await assert.rejects(bodyImportLayout(layers,{}),/pose data/)
+})
+
+test('extended head sizes survive project save and reopen',async()=>{
+  const s=project('neutral')
+  for(const scale of [.5,2,2.5]){
+    s.head.scale=scale
+    const reopened=await readProject(await bundle(s))
+    assert.equal(reopened.head.scale,scale)
+  }
 })

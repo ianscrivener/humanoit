@@ -4,11 +4,11 @@ import {expand,normals} from '../math/mesh.js'
 // exact normal at those corners, sum *all* their faces in the original order.
 // Keep the second ring in the compact working mesh only. Its normals and
 // those of the rest of the body stay under the caller's control.
-export function localNormals(count,indices,charts){
+export function localNormals(count,indices,charts,includeNeighbors=true){
   const active=new Uint8Array(count)
   for(const chart of charts)for(const {i} of chart)active[i]=1
   const ring=active.slice()
-  for(let j=0;j<indices.length;j+=3){
+  if(includeNeighbors)for(let j=0;j<indices.length;j+=3){
     const a=indices[j],b=indices[j+1],c=indices[j+2]
     if(active[a]||active[b]||active[c])ring[a]=ring[b]=ring[c]=1
   }

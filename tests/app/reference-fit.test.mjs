@@ -40,7 +40,7 @@ test('only an editable body reference board uses drawing scopes',()=>{
 })
 
 test('out-of-range measurement can return toward its bounds without jumping and survives refit',async()=>{
-  const ctx={body:{controls:[{id:17}]},bounds:{17:{min:23,max:44}}}
+  const ctx={body:{controls:[{id:17,measure:'upperArms',metric:true,pinnable:true}]},bounds:{17:{min:23,max:44}}}
   const views=[{marks:[],spans:[{region:'arm00.42'}]}]
   const get=s=>bodyControls(ctx,s,{values:{17:19}},views)
   const s=project('asian')

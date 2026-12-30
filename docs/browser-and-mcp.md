@@ -14,6 +14,7 @@ flowchart LR
     worker -->|read only| pack["Character data"]
     editor <-->|approved loopback HTTP| companion["Companion"]
     companion --> native["Local solvers and voice models"]
+    companion -->|prompts| motion["Your motion provider"]
     editor <-->|paired loopback WebSocket| bridge["Humanoit MCP server"]
     bridge <-->|MCP over stdio| client["Local AI client"]
   end
@@ -44,7 +45,7 @@ If the first connection fails, check that the assistant called `humanoit_pair` w
 2. Choose **Copy LLM instructions**. This enables MCP and saves all three permissions in this browser, including for an already paired assistant. Editor control allows edits, viewport captures allow access to wizard chats and images, and project file access allows scans and saves. If prompted, connect Companion.
 3. Paste the message into your trusted local assistant. The build request is followed by MCP instructions with a one-time code or the existing reconnect configuration. To manage permissions, open **MCP**. The [wizard guide](../skills/humanoit-wizard/SKILL.md) explains how the assistant reads the workflow and reports progress.
 4. Review the portrait, then the ten fitting views. Select an image model in the **Image model** panel. Its switch allows paid image requests. If Tripo is enabled and the assistant has all three permissions, approving the ten views starts a paid head scan. Both choices persist for this wizard.
-5. Review each finished fit as it arrives. Compare the approved front and profile with the matching fitted views. Each garment has its own **Approve** and **Reject** buttons. You can also preview work in progress. If you want to keep an unfinished version, inspect the exceptions and choose **Accept as shown**. Only you can make this choice. The draft keeps its outstanding issues through the outfit and final result. Review the complete outfit under **Clothing** after approving its pieces. Final fitting waits for Body, Head, Hair and Clothing. The graph and attachments stay in this browser. With project file access, the copied instructions ask the assistant to keep one working copy and group background saves and finish writing before review. If file access is off, use **Save As** to keep a project file.
+5. Review each finished fit as it arrives. Compare the approved front and profile with the matching fitted views. Each garment has its own **Approve** and **Reject** buttons. You can also preview work in progress. If you want to keep an unfinished version, inspect the exceptions and choose **Accept as shown**. This works for Clothing, each garment and a Head that its critic did not pass. Only you can make this choice. The draft keeps its outstanding issues through the outfit and final result. Review the complete outfit under **Clothing** after approving its pieces. Final fitting waits for Body, Head, Hair and Clothing. The graph and attachments stay in this browser. With project file access, the copied instructions ask the assistant to keep one working copy and group background saves and finish writing before review. If file access is off, use **Save As** to keep a project file.
 
 ### Recover an interrupted edit
 
@@ -83,6 +84,7 @@ NixieFX uses a web build, a browser project gateway, stored handles, and a servi
 | Character data | Private pack middleware | Paired Companion through the service worker |
 | Browser library, project format, undo | Existing editor | Same editor |
 | Native cloth and voice bakes | Local services | [Companion](companion.md) and separate dependencies |
+| Motion prompts | Local server and your [motion provider](prompted-motion.md) | The same on localhost. Hosted, Companion and your provider |
 | Provider keys and generation | Local credential store and external APIs | Companion uses the same store and external APIs |
 | MCP | Opt-in local stdio process | Opt-in stdio process bundled with Companion |
 
@@ -103,6 +105,12 @@ A standard web page cannot bind an inbound TCP server. Chrome exposes [Direct So
 The tab generates a five-minute random code in memory. Copying starts connection attempts. The stdio client calls `humanoit_pair`, which opens a temporary listener on loopback. The default port is 5867. If busy, Companion can select 15867 or 25867 and include the port in the one-time instructions. The listener checks the exact Origin, Host and path, and accepts one socket. Each side proves knowledge of the code with a fresh challenge and role-specific HMAC. Both discard the code after pairing. The browser keeps a non-exportable signing key in IndexedDB. The local server stores the next challenge key in per-user application data for this configuration. Each successful reconnection rotates the key. Closing the tab or restarting the client suspends access. The same editor origin and project can reconnect. With **Maintain MCP connection across projects** on, any project at that origin can reconnect. Inspect again and poll the wizard before continuing after any interruption. Commands in flight are never replayed automatically. If the port is busy, disconnect the other session first. After a restart found the port busy, the server tries the port again on the next tool call.
 
 [Shared schemas](../src/automation/protocol.js) define the allowed commands. The [editor dispatcher](../src/automation/editor.js) enforces the session scope, refuses control during dialogs or an active edit, and uses the same panel and undo operations as the UI. The bridge permits one request at a time and drops the connection on an uncertain timeout. It never retries an edit. `HUMANOIT_MCP_DEBUG=1` prints tool names only to stderr. The local client and its process still need to be trusted with the user's OS privileges.
+
+Before designing hair, call `humanoit_inspect`. Even a proposal needs `access: "control"` and `files: true`. The artist can enable **Allow editor control** and **Allow project files** in AI assistant settings. Inspect again after a permission or folder change. Viewport captures require separate approval.
+
+If an embedded browser has no folder picker, [serve a dedicated Projects folder from Companion](companion.md#serve-a-projects-folder). Look for `projects.source` set to `companion` and `projects.writable` set to `true` before saving. A writable folder alone does not grant MCP file access.
+
+For Anime, **Export → Viewport image** captures the illustrated preview. GLB uses the native head. To check its shape before exporting, turn off **Anime face rig** in the viewport settings.
 
 | Tool | Scope |
 | --- | --- |
@@ -168,6 +176,8 @@ After leaving References and pausing playback and turntable, capture with `{"ang
 
 For editable bodies search `proportion.` and `contour.`. New fits separate the hands from the hips. An older fit keeps its original behavior until the user chooses **Body → Params → Proportions → Separate hands and hips**. For face placement use `neckFit.length` (mm) and `neckFit.width` (%). The `smoothing.` controls affect regional smoothing independently of local strokes and paint.
 
+To edit one arm use a side ID such as `proportion.left.arm` (percent), `proportion.right.upper` (percent) or `contour.left.forearmLength` (millimetres). The shared ID `proportion.arm` reads the average and sets both arms. For a guarded edit when the arms differ, send each side with its own `expected` value. Keep shared and side IDs for the same slider in separate requests.
+
 The `digits.left.fingerPlates` and `digits.left.toePlates` switches and their right-side equivalents take 0 or 100. An edit to a disabled plate is rejected unless the same batch enables it. Turning a plate off retains the settings.
 
 For `humanoit_fit_mesh`, see [scan registration](../skills/humanoit-tripo/SKILL.md) for optional inline landmarks, units and the sampled reverse distance. For an isolated portrait use [Face Precision](../skills/humanoit-face/SKILL.md). Its report tracks regional changes in mean and 90th percentile, plus counts within 0.5, 1 and 2 mm on reserved samples.
@@ -200,6 +210,14 @@ Open the wizard and read `humanoit://wizard`, `humanoit://fitting`, `humanoit://
 When Tripo is enabled, approving ten views starts a paid detailed head scan if a paired assistant has control, captures and project files. It sends the approved bald front and profile. Opening, reloading, reconnecting and polling never start a scan. Inspect `nodes.head.nextStep`, `job`, `summary` and `scanFile` before acting. To resume an interrupted download, send the same `scan` event for Head and the same views. The local receipt identifies the existing task. Leave completed scans in place.
 
 With a stable, unrigged character, pass `wizardId` and the Projects filename to `humanoit_head_overview`. This posts the mesh preview to Head. Mark seven pixels on the frontal image and run `humanoit_fit_head` with `guardMotion` and `refine` enabled. Inspect the fixed sample distances, regional regressions and 101 blink samples plus the other expressions. Apply only a reviewed fit with a valid token. Use `retainHead` with a reason if the measured original is better. Use `fitPortrait` for appearance on the accepted shape. Verify the neck join and expressions on the assembled character. Publish supporting captures in `triptych`, `eyes` and `lips` before completing Head. The [wizard guide](../skills/humanoit-wizard/SKILL.md#lead-with-head-after-approval) covers the sequence and photo-only alternative. For a complete bald scan request `intensive:true`. Inspect crown, back, masked volume and triangle centers. Check `posture` controls and register the matched pair with `headFrame`. Use `fitPortrait` stage `lip-shape` for form separately from `lips` for color. Require independent critic then lead `headVerdict` PASS on the same Head preview before requesting review. Follow `humanoit://wizard` for the exact fields.
+
+### Refine facial skin after fitting
+
+For a small remaining shape error, use [the dense mask workflow](../skills/humanoit-face/SKILL.md#refine-facial-skin-with-a-dense-mask) in `humanoit://face`. After the editable fit, preview a soft selection on the current head with `humanoit_head_mask`. Check `front`, `left` and `right`, then use `under` for the chin and jaw fold. Call `humanoit_fit_dense_head` with the latest `maskId` and either a fresh scan overview and marks or a [staged per-vertex displacement field](../skills/humanoit-fitting/references/first-pass.md#stage-a-dense-field-through-mcp). Review motion, contact and any scan regressions. Apply a safe improvement once with `humanoit_apply_head_fit`. This bakes geometry into the character. Calibrate view, exposure, lighting, subsurface scattering and roughness separately before adjusting lip color, skin pigment or facial hair.
+
+For [a combined geometry and normal-map study](../skills/humanoit-fitting/references/first-pass.md#fit-geometry-and-scan-detail-in-one-command), use the local `scripts/precision/fit-scan-detail.mjs` command. It writes a private copy. The wizard and paired dense fit leave map baking and UV conversion to the checkout. Use the optional `--scatter` setting to test diffuse relief. With the normal attached, query `mapFace` via `humanoit_list_controls` for `appearance.mapFaceStrength`, `appearance.mapFaceDetail` and `appearance.mapFaceScatter`. Compare the same head under fixed lights before changing pigment. For Petite Web use [the verified UV conversion](../skills/humanoit-fitting/references/first-pass.md#verify-the-original-and-petite-web-uv-layouts).
+
+With a [Face chroma layer](face-chroma.md) attached, query `appearance.mapFaceChromaStrength` to adjust skin and lip color from 0 to 100%. The layer works independently of normal maps and the texture override switch. Use **Style → Textures → Face chroma · 1001** to attach or remove the data PNG.
 
 ### Smooth a spot on the face
 

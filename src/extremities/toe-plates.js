@@ -5,7 +5,7 @@ import {enamelLight} from './enamel-light.js'
 import {bedTriangles,bedHeight,fitBedRim,clearBed,fitLivingFold} from './nail-bed.js'
 import {nailContact,shadeNail} from './nail-contact.js'
 import {seatPlate} from './nail-seat.js'
-import {beds} from './nails.js'
+import {createNailMask,nailSupport} from './nails.js'
 import {controlsFor,toes} from './controls.js'
 import {smooth} from '../math/mesh.js'
 
@@ -36,14 +36,14 @@ function coefficients(samples){
 }
 function registration(body){
   if(fitted.has(body))return fitted.get(body)
-  const {anchor,jointNames,offsets,jointIds,jointBase,jointRotation,nailMask}=body
+  const {anchor,jointNames,offsets,jointIds,jointBase,jointRotation,nailMask=createNailMask(body)}=body
   const maps=[]
-  for(const side of sides)for(const id of toes){
-    const sign=side==='left'?1:-1
-    const name=id+'_02',joint=jointNames.indexOf(name+(sign===1?'_l':'_r'))
+  for(const {side,id,jointName,bed} of body.nailBeds?.toes??[]){
+    const sign=side==='left'?1:-1,joint=jointNames.indexOf(jointName)
+    if(joint<0)continue
     const center=new V().fromArray(jointBase,3*joint).multiplyScalar(.01)
     const inv=new T.Quaternion().fromArray(jointRotation,joint*4).conjugate()
-    const [lo,hi,x,r]=beds[name],samples=[],mask=[],pad=[]
+    const [lo,hi,x,r]=bed,samples=[],mask=[],pad=[]
     const p=new V()
     for(let i=0;i<nailMask.length;i++){
       if(jointIds[offsets[i]]!==joint)continue
@@ -54,7 +54,7 @@ function registration(body){
       if(v<-.87||v>.54||Math.abs(u)>.90||nailMask[i]<.35)continue
       samples.push({k:i*3,b:[1,u,v,u*u,u*v,v*v]})
     }
-    maps.push({id,side,sign,mask,pad,indices:samples.map(p=>p.k),weights:coefficients(samples)})
+    maps.push({id,side,sign,jointName,mask,pad,indices:samples.map(p=>p.k),weights:coefficients(samples)})
   }
   bedTriangles(body,maps)
   fitted.set(body,maps)
@@ -527,7 +527,7 @@ export function createToePlates({body,mesh,rest,look={},digits={},geometry=mesh.
     if(geo.userData.seated)group.userData.seated=true
     previewSurfaceMesh(plate)
     plate.name=map.side+' '+map.id+' nail'
-    plate.userData.toeJoint=map.id+'_02_'+(map.side==='left'?'l':'r')
+    plate.userData.toeJoint=map.jointName
     plate.matrixAutoUpdate=false
     plate.castShadow=plate.receiveShadow=true
     group.add(plate)
@@ -601,7 +601,7 @@ export function recolorToePlates(mesh,look){
 
 export function syncToePlates({body,mesh,m,look,geometry}){
   const digits=m.digits??{}
-  if(body.engine!=='epic'||!sides.some(s=>digits[s]?.toePlates??digits.toePlates)||
+  if(!sides.some(s=>(digits[s]?.toePlates??digits.toePlates)&&nailSupport(body,'toes',s).status==='available')||
     (look.clothing!==false&&(look.stockings>0||look.fittedStockings||look.closedFootwear))||look.shade==='wire'){
     disposeToePlates(mesh)
     return

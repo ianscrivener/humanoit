@@ -1,11 +1,13 @@
 ---
 name: humanoit-hair
-description: Create, match, repair and review editable Humanoit hairstyles from photos, drawings, portrait solves or existing grooms. Use for overall hair size, silhouette, hairline and crown shape, comb direction, bangs, waves, roots, tint, strand rendering, motion and hairstyle library saves.
+description: Create, match, repair and review editable Humanoit hairstyles from photos, drawings, portrait solves or existing grooms. Use for photo-based beard and mustache fitting, overall hair size, silhouette, hairline and crown shape, comb direction, bangs, waves, roots, tint, strand rendering, motion and hairstyle library saves.
 ---
 
 # Fit the whole hairstyle first
 
 Start with [Humanoit fitting](../humanoit-fitting/SKILL.md). Preserve the exact project, style, thumbnail and terms. Work on a private copy outside the checkout. Keep the requested face, body, pose, outfit and lights fixed. For an illustrated finish, check [Anime](../humanoit-anime/SKILL.md) separately from the underlying groom.
+
+**Beard or mustache from photos?** Follow the [local fit and MCP import](references/beard.md) after final head and lip edits. Fit per-root density, comb and thickness, check lip clearance and review `root-review.png` for cheek conflicts. Add `--shadow` for full-beard contact shadows on a compatible clean copy.
 
 **Matching specific locks from approved views?** Use [reference reconstruction](references/photo.md#reconstruct-a-reference-hairstyle) with reference-hair.py. Compare automatic paths, trace the missing turns, check each named lock with humanoit_measure_hair_guides and review the settled pair on the actual character. Reserve the curl modifier for an already correct structure.
 

@@ -1,6 +1,6 @@
 // Three rigid attachment points on each jaw supply its moving coordinate
 // system. Find them on the shared face binding, independent of crown shapes.
-// The native mouth topology is otherwise needed only for tongue and throat.
+// The tongue and lining are fitted separately in the moving jaw frames.
 import {Matrix4,Vector3} from 'three'
 import {slidingContact} from './occlusion.js'
 import {editedCrowns} from './dental-identity.js'
@@ -19,7 +19,7 @@ export function dentalFrames(db,base){
   return ['Upper','Lower'].map((name,index)=>{
     const bone=db.jointNames.indexOf('FACIAL_C_Teeth'+name)
     const y=index?1.526:1.55
-    const ids=[[-.024,.079],[.024,.079],[0,.114]].map(([x,z])=>{
+    const ids=db.dentalPins?.[index]??[[-.024,.079],[.024,.079],[0,.114]].map(([x,z])=>{
       let best=Infinity,id=-1
       for(let i=0;i<TEETH;i++){
         const j=db.skinOffsets[HEAD+i]
@@ -30,14 +30,42 @@ export function dentalFrames(db,base){
       if(id<0)throw Error('Missing rigid jaw attachment · '+name)
       return id
     })
+    if(db.dentalPins&&ids.some(id=>{
+      const j=db.skinOffsets[HEAD+id]
+      return edited.has(id)||db.skinIds[j]!==bone||db.skinWeights[j]!==1
+    }))throw Error('Invalid generated jaw attachment')
     const {matrix,width,depth}=basis(base,ids)
-    return {ids,inverse:matrix.invert().elements,width,depth}
+    const frame={ids,inverse:matrix.invert().elements,width,depth}
+    if(db.jawSites){
+      // Measure transverse and forward stretch in the slider axes. The
+      // generated gum samples may sit at a small angle to these axes.
+      frame.axes=basis(db.jawSites,index?[3,4,5]:[0,1,2]).matrix
+        .setPosition(new Vector3().fromArray(base,3*ids[2])).elements
+    }
+    return frame
   })
 }
 export function jawMatrix(frame,points){
   const {matrix,width,depth}=basis(points,frame.ids)
   const x=width/frame.width,z=depth/frame.depth
-  return matrix.scale(new Vector3(x,(x+z)*.5,z)).multiply(new Matrix4().fromArray(frame.inverse))
+  const scale=new Vector3(x,(x+z)*.5,z),inverse=new Matrix4().fromArray(frame.inverse)
+  if(!frame.axes)return matrix.scale(scale).multiply(inverse)
+  const axes=new Matrix4().fromArray(frame.axes)
+  return matrix.multiply(inverse).multiply(axes).scale(scale).multiply(axes.invert())
+}
+
+// Encode rotation, width and depth separately on a different triangle.
+// Applying a nonuniform stretch directly would also tilt its measured axes.
+export function transferJawPins(source,points,rest,out){
+  const [a,b,c]=source.ids.map(id=>new Vector3().fromArray(rest,3*id))
+  const half=b.sub(a).multiplyScalar(.5),back=a.add(half).sub(c)
+  const {matrix,width,depth}=basis(points,source.ids)
+  const rotation=matrix.multiply(new Matrix4().fromArray(source.inverse)).setPosition(0,0,0)
+  half.applyMatrix4(rotation).multiplyScalar(width/source.width)
+  back.applyMatrix4(rotation).multiplyScalar(depth/source.depth)
+  c.applyMatrix4(jawMatrix(source,points)).toArray(out,3*source.ids[2])
+  c.add(back).sub(half).toArray(out,3*source.ids[0])
+  c.addScaledVector(half,2).toArray(out,3*source.ids[1])
 }
 
 // The normal opening arc moves back and away from the opposing row. A

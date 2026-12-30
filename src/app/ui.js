@@ -104,6 +104,8 @@ export function slider(ctx,c,read,write,extra={}){
   if(extra.ends&&!extra.readonly)row.append(div('range-ends',left,right))
   const decimals=extra.places??(step<.1?2:step<1?1:0)
   let min,max,moving=false,typing=false
+  // A pair of whole-number settings can have a half-step mean.
+  const display=v=>fmt(v,extra.mixed&&round(v,decimals)!==v?decimals+1:decimals)
   function refresh(){
     const bounds=extra.bounds?.()||c
     min=bounds.min;max=bounds.max
@@ -113,11 +115,11 @@ export function slider(ctx,c,read,write,extra={}){
     track.min=min;track.max=max
     track.value=Number.isFinite(v)?v:0
     box.style.setProperty('--amount',(100*clamp((v-min)/(max-min||1),0,1))+'%')
-    if(!typing)value.value=fmt(v*scale,decimals)
+    if(!typing)value.value=display(v*scale)
     if(!extra.readonly){value.min=min*scale;value.max=max*scale}
     unitText.textContent=suffix
     if(extra.ends){left.textContent=fmt(min*scale,decimals);right.textContent=fmt(max*scale,decimals)}
-    const hint=extra.actual?.()
+    const hint=extra.mixed?.()?'Mixed':extra.actual?.()
     actual.textContent=hint||''
     if(extra.title)row.title=extra.title()
     if(extra.pin){
@@ -169,21 +171,25 @@ export function slider(ctx,c,read,write,extra={}){
       send(round(+track.value+direction*step*(e.shiftKey?10:1),6),'commit')
     }
     if(reset)name.ondblclick=()=>reset.click()
-    value.onfocus=()=>{typing=true;value.select()}
+    let typed=false
+    value.onfocus=()=>{typing=true;typed=false;value.select()}
+    if(extra.mixed)value.oninput=()=>{typed=true}
     value.onkeydown=e=>{
       if(e.key==='Enter'){e.preventDefault();value.blur()}
-      if(e.key==='Escape'){e.stopPropagation();typing=false;refresh();value.blur()}
+      if(e.key==='Escape'){e.stopPropagation();typed=false;typing=false;refresh();value.blur()}
       if(e.key==='ArrowUp'||e.key==='ArrowDown'){
         e.preventDefault()
         const d=e.key==='ArrowUp'?1:-1
-        value.value=fmt(+value.value+step*d*(e.shiftKey?10:1),decimals)
+        value.value=display(+value.value+step*d*(e.shiftKey?10:1))
       }
     }
     value.onblur=()=>{
-      const original=fmt(read()*(extra.factor?.()||1),decimals)
+      const scale=extra.factor?.()||1,original=display(read()*scale)
       const proposed=value.value
       typing=false
-      if(proposed!==''&&original!==proposed)send(+proposed/(extra.factor?.()||1),'commit')
+      // Explicitly typing the mean links both sides. Merely focusing it must leave them alone.
+      if(proposed!==''&&typed&&extra.mixed?.()&&+original===+proposed)write(+proposed/scale,'commit')
+      else if(proposed!==''&&original!==proposed)send(+proposed/scale,'commit')
       else refresh()
     }
   }

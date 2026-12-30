@@ -1,3 +1,4 @@
+import {setPose} from './pose.js'
 import {Vector2} from 'three'
 import {photo} from '../app/photo.js'
 import {pickFaceVertex} from '../app/face-brush.js'
@@ -179,7 +180,7 @@ async function smoothFace(ctx,args,guard){
   return {...report,applied:true}
 }
 
-export function run(ctx,name,args,{signal,progress,guard=()=>signal.throwIfAborted()}){
+export function run(ctx,name,args,{signal,progress,files,guard=()=>signal.throwIfAborted()}){
   signal.throwIfAborted()
   switch(name){
     case 'humanoit_get_preview':return readPreview(ctx)
@@ -188,6 +189,7 @@ export function run(ctx,name,args,{signal,progress,guard=()=>signal.throwIfAbort
     case 'humanoit_set_controls':
       progress('Updating character…')
       return setControls(ctx,args.changes)
+    case 'humanoit_set_pose':return setPose(ctx,args,{guard,progress,files})
     case 'humanoit_measurements':return measurementReport(ctx)
     case 'humanoit_measure_extremity':return extremityReport(ctx,args)
     case 'humanoit_smooth_face':

@@ -71,7 +71,10 @@ test('joint tracks and sparse facial expressions survive a binary glTF round tri
   const {json}=chunks(glb)
   const primitive=json.meshes[0].primitives[0]
   assert.equal(primitive.targets.length,2)
-  assert.equal(json.accessors[primitive.targets[1].POSITION].sparse.count,1)
+  const {count,indices}=json.accessors[primitive.targets[1].POSITION].sparse
+  assert.equal(count,1)
+  // Godot reports an error for the shape when this view is padded to four bytes.
+  assert.equal(json.bufferViews[indices.bufferView].byteLength,2)
   assert.equal(json.accessors[primitive.attributes.COLOR_0].type,'VEC4')
   assert.ok(json.nodes.some(node=>node.extras?.faceHair?.layers?.[0]?.representation==='ribbons'))
   const {scene,animations}=await new GLTFLoader().parseAsync(glb.buffer,'')
@@ -163,6 +166,14 @@ test('Alembic matches the exported local pose, with color, diameter, stable IDs 
   assert.ok(abc.includes(field(first.uv)))
   assert.ok(abc.includes('groom_color'))
   assert.deepEqual([...new Float32Array(files['rgba.f32'].buffer).slice(0,4)],[.125,.25,.5,.75])
+  // The GLB and Alembic roots scale together. Local strand data still
+  // matches bindings on the original Fitted body accessor.
+  const scaled=await faceCurveFiles(stage,'neutral',{globalScale:2})
+  const groom=Buffer.from(scaled['groom.abc'])
+  const transform=new T.Matrix4().makeScale(2,2,2)
+  assert.ok(groom.includes(Buffer.from(new Float64Array(transform.elements).buffer)))
+  assert.ok(groom.includes(field([1.125,2.25,3,1.375,2.25,3])))
+  assert.ok(groom.includes(field([.01,.005])))
   portrait.position.x=-1
   assert.equal((await read()).manifest.layers[0].bindings[0].groomId,first.groomId)
   source.userData.faceFibers.shaved=true

@@ -12,7 +12,7 @@ export function biteTransfer(head){
   const {jaws}=head.layout,shape=restDentition(head)
   const pins=new Set(jaws.flatMap(j=>j.ids))
   const ids=liningIndices(head.layout)
-  const soft=ids.filter(id=>!pins.has(id)&&head.layout.toothUV[id*2+1]>.30)
+  const soft=ids.filter(id=>!pins.has(id)&&(head.layout.proceduralMouth||head.layout.toothUV[id*2+1]>.30))
   const local=new Float64Array(head.teeth.length)
   const inverse=new Matrix4(),rotation=new Matrix3(),point=new Vector3(),move=new Vector3()
   return (points,frame)=>{

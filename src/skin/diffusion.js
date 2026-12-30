@@ -112,7 +112,14 @@ void RE_Direct_Dermal(const in IncidentLight light, const in vec3 pos, const in 
   sum.directSpecular+=nl*light.color*sheen;
 
   vec3 scatter=skinSpread.rgb*skinCurvature;
-  vec3 filtered=max(vec3(0.),vec3(max(t,0.))+diffuseProfile(t,scatter));
+  // Only the diffused component follows the broad scan normal. Keep
+  // transmission, fuzz, shadow visibility and GGX on their original inputs.
+  #ifdef FACE_SCATTER_MAP
+  float scatterCos=clamp(dot(skinMacroNormal+faceScatterDelta,L),-1.,1.);
+  #else
+  float scatterCos=t;
+  #endif
+  vec3 filtered=max(vec3(0.),vec3(max(scatterCos,0.))+diffuseProfile(scatterCos,scatter));
   vec3 blend=skinWeight*skinSpread.a*min(vec3(1.),skinSpread.rgb*vec3(1.4,.83,.62));
   vec3 delta=(filtered-nl)*blend*skinRenderFlags.x;
   // Projected rest-space chord, with an obliquity correction. Thick

@@ -1,10 +1,10 @@
 // Keep only neutral shape controls. A source is a snapshot, so renaming or
 // removing a personal preset cannot change a previously blended character.
 const shapeKeys=['preset','values','symmetry','transforms','edits','added','removed','pairedLayout','pins',
-  'bounds','threshold','regularization','stabilize','anatomy','precision','smoothing','localSmoothing',
+  'bounds','threshold','regularization','stabilize','anatomy','precision','wrap','smoothing','localSmoothing',
   'detailScale','globalDelta','neckInfluence']
 const stepKeys=['symmetry','blendMode','blendModes','blendSides','creatorBlend','regionEdits','strokes','resetNeck']
-const finishKeys=['anatomy','precision','smoothing','localSmoothing']
+const finishKeys=['anatomy','precision','wrap','smoothing','localSmoothing']
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,structuredClone(value[k])]))
 export const maxDonorLayers=64
 

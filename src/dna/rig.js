@@ -1,3 +1,4 @@
+import {controlFrame} from '../character/body-tree.js'
 import {Quaternion, Euler, Vector3, Matrix4} from 'three'
 import {balanceShoulders} from '../posing/shoulders.js'
 import {count,rows as poseRows,columns,basis} from '../posing/solver-data.js'
@@ -40,7 +41,7 @@ export function writeDefinition(body,m,prefix){
   const joints=m.restJoints,rotations=m.restRotations
   requireDNA(joints?.length===t.length&&rotations?.length===4*boneCount,'Missing neutral skeleton.')
   for(let i=0;i<boneCount;i++){
-    const j=body.parents[i]
+    const j=controlFrame(body,i)
     p.fromArray(joints,3*i)
     q.fromArray(rotations,4*i)
     requireDNA(p.length()<=20&&Math.abs(q.lengthSq()-1)<.01,'Invalid bind transform for joint '+i+'.')
@@ -75,7 +76,7 @@ export function readDefinition(body,data,archive,fixed){
   const q=new Quaternion(),parent=new Quaternion(),xyz=new Euler(0,0,0,'ZYX'),p=new Vector3()
   const fullPrecision=new Float64Array(boneCount*4),world=new Float64Array(t.length)
   for(let i=0;i<boneCount;i++){
-    const j=body.parents[i]
+    const j=controlFrame(body,i)
     q.setFromEuler(xyz.set(e[i*3]*radians,e[i*3+1]*radians,e[i*3+2]*radians,'ZYX'))
     p.fromArray(t,i*3).multiplyScalar(.01)
     if(j>=0){

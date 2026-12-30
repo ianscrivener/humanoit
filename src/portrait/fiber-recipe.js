@@ -28,12 +28,43 @@ export function readFiberRecipe(value){
   return {version:value.version,topology:value.topology}
 }
 
+// Spatial grids and brush paths survive reordering. These three tables
+// instead address a specific follicle by its original generation order.
+function staleSites({fiberRecipe:recipe,faceGroomPhoto:photo},topology){
+  if(!photo?.lengths&&!photo?.beardSites&&!photo?.mustacheSites)return false
+  // Legacy imports may contain fresh density sites before their initial
+  // binding. Lengths were introduced with mandatory topology metadata.
+  if(!recipe)return !!photo.lengths
+  return recipe.version!==version||recipe.topology!==topology
+}
+
 export function groomMismatch(look,body){
+  if(look.faceFidelity!==true)return ''
+  if(!look.fiberRecipe&&!look.faceGroomPhoto?.lengths)return ''
+  return mismatchOn(look,groomTopology(body))
+}
+
+function mismatchOn(look,current){
   const recipe=look.fiberRecipe
-  if(look.faceFidelity!==true||!recipe)return ''
+  if(staleSites(look,current))
+    return 'The saved strand IDs do not match this mesh. Rebinding removes per-strand density and length maps.'
+  if(!recipe)return ''
   if(recipe.version!==version)return 'This groom uses a different recipe version.'
-  if(recipe.topology!==groomTopology(body))return 'This groom was made on a different face mesh.'
+  // The Petite rebuild preserves every oriented face. Strokes and photo
+  // fields are spatial, so they still apply when follicle IDs change.
+  const rebuilt=recipe.topology==='welded-48004-a981589c'&&current==='welded-48004-5fb2645c'
+  if(recipe.topology!==current&&!rebuilt)return 'This groom was made on a different face mesh.'
   return ''
+}
+
+// A spatial-only donor can carry an older compatible topology while the
+// other source has current site IDs. Neither input owns the merged recipe.
+export function mergedGroomRecipe(sources,topology){
+  for(const source of sources){
+    const error=mismatchOn(source,topology)
+    if(error)throw Error(error)
+  }
+  return {version,topology}
 }
 
 // Use the global cut on a different mesh. Keep all spatial edits in the
@@ -42,8 +73,21 @@ export function groomForSurface(look,body){
   return groomMismatch(look,body)?{...look,faceGroom:undefined,faceGroomPhoto:undefined}:look
 }
 
-export function bindGroom(look,body){
-  look.fiberRecipe={version,topology:groomTopology(body)}
+export function bindGroom(look,body,{discardStaleSites=false}={}){
+  const topology=groomTopology(body)
+  if(staleSites(look,topology)){
+    // Passive binding must leave the original recipe intact and paused.
+    if(!discardStaleSites)return
+    // Never rewrite the signature while retaining foreign indices. Make a
+    // new object so Undo and other copies keep the original authored data.
+    const photo={...look.faceGroomPhoto}
+    delete photo.lengths
+    delete photo.beardSites
+    delete photo.mustacheSites
+    if(Object.keys(photo).length)look.faceGroomPhoto=photo
+    else delete look.faceGroomPhoto
+  }
+  look.fiberRecipe={version,topology}
   look.fiberSeed??=0
 }
 

@@ -5,14 +5,13 @@ import {angularVisibility,viewAxes} from './strand-visibility.js'
 import {projectStrands,reduceStrands,portraitSpans,includeView,movingSpans} from './strand-reduction.js'
 import {spanBudget} from './strand-budget.js'
 
-let input,poses,view,orbitWeights
+let input,poses,view,orbitWeights,grid
 
 function orbit(scale,budget=spanBudget(scale,true)){
   // Keep one weight per sample. The other seven channels can be recovered
   // from the guide textures when a zoom actually crosses the tolerance.
   const samples=projectStrands(input,viewAxes([0,0,1]))
-  orbitWeights??=angularVisibility(samples,input.grid,input.skin)
-  input.grid=null
+  orbitWeights??=angularVisibility(samples,grid,input.skin)
   return reduceStrands(samples,orbitWeights,budget,{spatial:true,threshold:.06,bias:.8})
 }
 
@@ -20,6 +19,10 @@ function orbit(scale,budget=spanBudget(scale,true)){
 // using the rest fit, never the current playhead's head or garment motion.
 function prepare(source,scale){
   input=source
+  grid=source.grid
+  input.grid=null
+  input.rest={}
+  poses=view=orbitWeights=undefined
   const {positions:p,inverse:e}=input.body
   for(let i=0;i<p.length;i+=3){
     const x=p[i],y=p[i+1],z=p[i+2]
@@ -46,15 +49,18 @@ function swing(){
   return list
 }
 
+let generation
 function send(kind,plan,scale){
-  self.postMessage({kind,plan,scale},plan?[plan.words.buffer,plan.centers.buffer,plan.ranges.buffer]:[])
+  self.postMessage({kind,plan,scale,generation},plan?[plan.words.buffer,plan.centers.buffer,plan.ranges.buffer]:[])
 }
 
 // Yield to the owner between visibility passes. A newer camera can replace
 // the pending job without queuing a full bake for every pointer event.
 self.onmessage=({data})=>{
-  if(data.source){
-    send('orbit',prepare(data.source,data.scale),data.scale)
+  generation=data.generation
+  if(data.source||data.update){
+    const {path,info,shape,choices,spans}=input??{}
+    send('orbit',prepare(data.source??{path,info,shape,choices,spans,grid,...data.update},data.scale),data.scale)
     return
   }
   if(data.turnBudget){

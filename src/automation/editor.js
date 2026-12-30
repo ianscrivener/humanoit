@@ -4,6 +4,7 @@ import {editRegion} from '../clothing/wardrobe.js'
 import {CommandError} from './errors.js'
 export {CommandError}
 const handlers={
+  variation:()=>import('./variation.js'),
   design:()=>import('./design.js'),
   controls:()=>import('./controls.js'),
   files:()=>import('./files.js'),
@@ -44,6 +45,7 @@ export function runEditorCommand(ctx,access,name,input,options={}){
   if(grant!=='inspect'){
     if(access!=='control')throw new CommandError('Inspect only. Ask the user to check Allow editor control in Settings → Integrations → AI assistant (MCP), then close Settings.')
     if((grant==='capture'||name==='humanoit_head_overview'||name==='humanoit_verify_head'||
+      name==='humanoit_head_mask'||name==='humanoit_fit_dense_head'||
       name==='humanoit_fit_head'&&parsed.data.intensive)&&!options.capture)throw new CommandError('Ask the user to allow viewport captures in MCP settings.')
     if((grant==='files'||wizardNeedsFiles(name,parsed.data))&&!options.files)throw new CommandError('Ask the user to allow project files in MCP settings.')
     if(reason)throw new CommandError(reason)
@@ -104,5 +106,6 @@ export function runEditorCommand(ctx,access,name,input,options={}){
   return state.parse({access,panel:ctx.tab,engine:ctx.s.engine,busy:!!reason,hairColor:hair(),
     ...(reason&&{busyReason:reason}),
     ...(access==='control'&&{files:!!options.files,capture:!!options.capture}),
+    ...(ctx.files?.projectsAccess&&{projects:ctx.files.projectsAccess}),
     garments:items().map(item=>({id:item.id,color:item.regions.whole.material.color}))})
 }

@@ -9,7 +9,7 @@ import {cp,mkdir,mkdtemp,readdir,rm,symlink,writeFile} from 'node:fs/promises'
 import {companionPaths} from '../../services/humanoit-home.mjs'
 import {characterBase,generatedKeys,managedFolder,requiredKeys} from '../../services/character-catalog.mjs'
 import {localFeet} from '../../services/content-catalog.mjs'
-import {contactKey,fileRoute,modelRoute,packageBase,textileKeys} from '../../services/package-catalog.mjs'
+import {contactKey,managed,fileRoute,modelRoute,packageBase,textileKeys} from '../../services/package-catalog.mjs'
 import {availableFiles,readMountedFile} from '../../services/package-store.mjs'
 import {packageHandler} from '../../services/package-service.mjs'
 import {loadTables} from '../../services/epic-data.mjs'
@@ -105,6 +105,24 @@ test('existing add-ons are reused, while generated models stay in the managed st
   assert.deepEqual(await (await get(packageBase)).json(),{present:['Addons/anatomy/atlas.json'],installed:['anatomy']})
   assert.equal((await get(fileRoute(key))).status,404)
   assert.equal(await (await get(modelRoute('anatomy'))).text(),'{}')
+})
+
+test('Companion reports and serves only verified lower leg files, including a repaired local install',async t=>{
+  const {get,source,root}=await setup(t)
+  const {key,path}=managed.lowerLeg,route=modelRoute('lowerLeg')
+  const absent=async()=>{
+    assert.equal((await get(route)).status,404)
+    assert.deepEqual(await (await get(packageBase)).json(),{present:[],installed:[]})
+  }
+  await absent()
+  const file=await fixture(t,source,key,'synthetic')
+  await writeFile(file,'corrupted') // Same length: discovery alone is not verification.
+  await absent()
+  await mkdir(root,{recursive:true})
+  await writeFile(join(root,path),'synthetic')
+  assert.deepEqual(await (await get(packageBase)).json(),{present:[key],installed:['lowerLeg']})
+  assert.equal(await (await get(route)).text(),'synthetic')
+  assert.equal(await (await get(fileRoute(key))).text(),'synthetic')
 })
 
 test('private textile import verifies the entire set and leaves unrelated files intact',async t=>{

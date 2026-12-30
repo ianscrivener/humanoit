@@ -1,3 +1,4 @@
+import {scanPoint} from '../conform/custom/anchors.js'
 import {projectScanPoint} from '../conform/custom/camera.js'
 import {moveCurve,curveLabel,markId,markKey,markType,viewPoints,viewCamera,viewportRect,indexedMarks,targetPixel} from '../conform/viewpoints.js'
 import {attr,div,clamp} from './ui.js'
@@ -63,7 +64,7 @@ export function cameraGuides(b,s,box,svg,hooks){
         const joints=s.fit?.posedJointsCm
         xyz=joints&&s.mode!=='aligned'?joints.subarray(q,q+3):
           [0,1,2].map(k=>b.jointBase[q+k]*a.scale+a.translationCm[k])
-      }else xyz=guide.subarray(q,q+3)
+      }else xyz=scanPoint(guide,index,p.anchor)
       const projected=projectScanPoint(view,xyz)
       if(!projected)continue
       const [x,y]=pixel(projected.position)

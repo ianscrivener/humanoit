@@ -1,9 +1,9 @@
 // One continuous piece of embroidered tulle. Draw the ground and then work
 // up from the open connecting bars to the much heavier clusters of buds.
-import {CanvasTexture,RepeatWrapping} from 'three'
+import {CanvasTexture,RepeatWrapping,Texture} from 'three'
 
 const repeat=7
-let rose,users=0
+let rose,placeholder,users=0
 function floralNet(){
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=1152
@@ -187,18 +187,21 @@ const embroidery=/* glsl */`
   }
 `
 
-export function finish(material,region){
+export function finish(material,region,{precompile}={}){
   if(!['sleeves','cuffs','panels'].includes(region)||typeof document==='undefined')return
-  rose??=floralNet()
-  users++
-  material.map=rose
+  if(precompile)material.map=placeholder??=new Texture()
+  else{
+    rose??=floralNet()
+    users++
+    material.map=rose
+    material.addEventListener('dispose',()=>{
+      if(!--users){rose.dispose();rose=null}
+    })
+  }
   if(region==='panels')material.defines.LACE_BODICE=1
   if(region==='cuffs')material.defines.LACE_CUFF=1
   if(region==='sleeves')material.defines.LACE_ARM=1
   material.alphaTest=.44
-  material.addEventListener('dispose',()=>{
-    if(!--users){rose.dispose();rose=null}
-  })
   // Shadow passes see the cutouts via map alpha. The textile pass samples
   // with continuous coverage, retaining grain, repeat and density controls.
   const base=material.onBeforeCompile,key=material.customProgramCacheKey()

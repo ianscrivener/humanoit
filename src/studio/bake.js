@@ -22,7 +22,7 @@ export function exportGeometry(figure){
   out.setAttribute('normal',expandAttribute(figure.exportNormals(),map))
   const uv=Float32Array.from(b.nativeOnly?b.uv:b.tileUV??b.uv)
   if(b.tileUV)out.setAttribute('uv1',new T.BufferAttribute(b.uv.slice(),2))
-  if(!b.tileUV&&b.engine==='epic')for(let i=0;i<uv.length;i+=2)uv[i]*=.5
+  if(!b.tileUV&&b.uvTiles?.length>1)for(let i=0;i<uv.length;i+=2)uv[i]/=b.uvTiles.length
   out.setAttribute('uv',new T.BufferAttribute(uv,2))
   return out
 }
@@ -61,17 +61,23 @@ function materialMap(pixels,w,h,name,srgb=false){
   tex.generateMipmaps=true;tex.needsUpdate=true
   return tex
 }
+function hasApertureMask(features){
+  if(!features)return false
+  for(let i=0;i<features.count;i++)if(features.getY(i)>0)return true
+  return false
+}
 export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,projection,preview=false,expressionAtlas}={}){
   const {figure,renderer}=stage,{surface,body}=figure
   if(surface.overrides?.pending)throw Error('Skin maps are still loading. Retry the export when the preview is ready.')
   const motion=!preview&&tile===0&&stage.look.faceFidelity&&surface.motion?.active
   const mode=stage.look.shade
-  const tiles=body.engine==='epic'?2:1
+  const tiles=body.uvTiles?.length??1
   const single=tile!==null
-  const aperture=stage.look.faceFidelity===true&&body.engine==='epic'&&mode==='studio'
+  const aperture=stage.look.faceFidelity===true&&mode==='studio'
     &&stage.look.renderStyle!=='anime'&&(!single||preview&&tile===0)
+    &&hasApertureMask(surface.attributes.features)
   const h=Math.min(resolution,Math.floor(renderer.capabilities.maxTextureSize/tiles)),w=single?h:h*tiles
-  const visibility=mode==='studio'&&tile!==1&&body.engine==='epic'&&groomVisibility(figure,geometry,stage.look,!single)
+  const visibility=mode==='studio'&&tile!==1&&figure.portrait?.face&&groomVisibility(figure,geometry,stage.look,!single)
   const uvMesh=geometry.clone()
   if(visibility)uvMesh.setAttribute('fiberAccess',new T.BufferAttribute(visibility,1))
   if(body.tileUV)uvMesh.setAttribute('paintUV',new T.BufferAttribute(body.tileUV,2))
@@ -87,6 +93,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
     uniforms.lashShadow={value:0}
   }
   const mat=new T.ShaderMaterial({
+    defines:tile!==1&&uniforms.customFaceChroma?.value.y>0?{FACE_CHROMA_MAP:1}:{},
     uniforms,depthTest:false,depthWrite:false,side:T.DoubleSide,
     vertexShader:(visibility?'attribute float fiberAccess;\n':'')+(body.tileUV?'attribute vec2 paintUV;\n':'')+surface.attrs+`
       uniform vec2 bakeTile;
@@ -144,6 +151,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
           vec3 b=normalize(cross(n,t))*sign(dot(cross(n,t),dy));
           float skin=(1.-s.cloth)*(1.-s.stocking)*(1.-clayMode);
           float bump=.00042*s.seam+.000065*s.micro+.000105*skin*s.pores;
+          bump+=skin*s.calf.x;
           vec3 slope=skin*s.relief.slope;
           float strain=lipSlopeGain(vForm,dx,dy);
           float u=dFdx(bump)*strain+dot(slope,dFdx(vForm));
@@ -151,7 +159,7 @@ export function bakeOutfit(stage,geometry,resolution=2048,{tile=null,onGroom,pro
           float x=u/max(dot(dx,t),.000001);
           float y=(v-dot(dy,t)*x)/max(dot(dy,b),.000001);
           vec3 result=normalize(vec3(clamp(-vec2(x,y),vec2(-1.4),vec2(1.4)),1.));
-          result=blendSurfaceNormal(result,s.mapped.ts,s.mapped.clothDirection,s.mapped,skin,s.cloth*(1.-clayMode));
+          result=blendSurfaceNormal(result,s.mapped.ts,s.mapped.clothDirection,vec3(0.,0.,1.),s.mapped,skin,s.cloth*(1.-clayMode));
           gl_FragColor=vec4(result*.5+.5,1.);
           if(bakeOutput==7)gl_FragColor=vec4(result.xy*.5+.5,clamp(s.skinRough,.1,1.),s.motionMask);
         }

@@ -14,6 +14,37 @@ export function footTopology(data){
   return signatures.get(data)
 }
 
+// A residual uses welded vertex IDs. A compact anatomy binding also
+// stores corner offsets, which must be decoded in the chart it was
+// authored on. Validate both weld maps once before accepting that chart.
+const migrated=new WeakMap()
+function chartSignature(body){
+  const {surfaceFlow,triangles,indices,anchor,baseIndex,chartSource:chart}=body
+  if(!(surfaceFlow===1||surfaceFlow===2)||!chart?.triangles||!baseIndex||
+    chart.triangles.length!==triangles.length||chart.indices?.length!==triangles.length||
+    indices?.length!==triangles.length)return
+  for(let i=0;i<triangles.length;i++){
+    if(baseIndex[indices[i]]!==triangles[i]||baseIndex[chart.indices[i]]!==chart.triangles[i])return
+  }
+  return footTopology({anchor,triangles:chart.triangles})
+}
+
+export function footBindingTriangles(data,expected){
+  // A corner offset requires the exact authoring order. The same welded
+  // points and even the same set of triangles do not identify that order.
+  if(footTopology(data)===expected)return data.triangles
+  if(!migrated.has(data))migrated.set(data,chartSignature(data))
+  const source=migrated.get(data)
+  if(source!==undefined&&source===expected)return data.chartSource.triangles
+}
+
+export function matchesFootTopology(data,expected){
+  // Displacements and cage maps use welded IDs, which survived the
+  // order-only rebuild. Never use this equivalence to look up a face.
+  return !!footBindingTriangles(data,expected)||expected===289246983&&
+    data.anchor.length===3*54412&&data.triangles.length===3*108820&&!!footBindingTriangles(data,1201038947)
+}
+
 export function residualFrame(joints,ankle,ball){
   const x=joints[3*ball]-joints[3*ankle],z=joints[3*ball+2]-joints[3*ankle+2]
   const length=Math.hypot(x,z)
@@ -54,7 +85,7 @@ export function fittedFootCage(){
 }
 
 export function applyFootResidual(data,sign,amount,positions,joints,rest){
-  if(!field||!(amount>0)||field.signature!==footTopology(data))return
+  if(!field||!(amount>0)||!matchesFootTopology(data,field.signature))return
   const {ids,delta}=sign>0?field.left:field.right
   const tag=sign>0?'_l':'_r',joint=name=>data.jointNames.indexOf(name+tag)
   const frame=residualFrame(joints,joint('foot'),joint('ball'))

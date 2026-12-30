@@ -1,3 +1,4 @@
+import {scanPoint} from '../conform/custom/anchors.js'
 import {contourGuide} from '../conform/scan-constraints.js'
 import {viewportCursor} from './viewport-cursor.js'
 import {cameraGuides} from './custom-guides.js'
@@ -9,7 +10,7 @@ import {customKeypoints} from '../conform/custom/index.js'
 import {deltaPreview} from '../conform/custom-target.js'
 import {div,span,h,attr,tool,fmt} from './ui.js'
 
-const point=(a,i)=>new T.Vector3().fromArray(a,i*3)
+const point=(a,i,anchor)=>new T.Vector3().fromArray(scanPoint(a,i,anchor))
 const ramp=['#345589','#2eb9ac','#e2dc6e','#ff7542','#e03243'].map(x=>new T.Color(x))
 function heat(a){
   const out=new Float32Array(a.length*3),c=new T.Color()
@@ -151,7 +152,7 @@ export function customPreview(b,box,store,hooks){
       if(p.region==='head'&&data.variant==='body'&&!data.head)continue
       if(p.region!=='head'&&data.variant==='head')continue
       const id=p.index,active=selected===id
-      const [x,y]=screen(point(guide,id))
+      const [x,y]=screen(point(guide,id,p.anchor))
       const pos=activeDrag?.id===id?activeDrag.position:pins.get(id)
       if(pos){
         const [x2,y2]=screen(new T.Vector3().fromArray(pos))
@@ -279,7 +280,7 @@ export function customPreview(b,box,store,hooks){
   return {setTarget,frame,invalidate,live(p){live=p;invalidate()},
     contour(view,path){return contourGuide(view,path,guide)},
     capture(){return data&&w>0&&vh>0?captureView(camera,w,vh):null},
-    focusIndex(i,zoomLevel){if(guide)focus(point(guide,i),zoomLevel)},
+    focusIndex(i,zoomLevel){if(guide)focus(point(guide,i,customKeypoints.find(p=>p.index===i)?.anchor),zoomLevel)},
     focusGap(positionsCm,i){focus(point(positionsCm,i))},
     dispose(){
       disposed=true;cancelAnimationFrame(dirty);observer.disconnect();clearCursor();controls.dispose();release()

@@ -1,7 +1,6 @@
 import {Matrix3,Matrix4,Quaternion,Vector3} from 'three'
-import {beds} from './nails.js'
+import {createNailMask} from './nails.js'
 import {bedTriangles,bedHeight} from './nail-bed.js'
-import {fingers} from './controls.js'
 
 const registrations=new WeakMap()
 const newFrame=()=>({origin:new Vector3(),x:new Vector3(),y:new Vector3(),z:new Vector3(),basis:new Matrix4()})
@@ -11,13 +10,12 @@ const newFrame=()=>({origin:new Vector3(),x:new Vector3(),y:new Vector3(),z:new 
 // Exclude the hooked end of the pad from the frame, but keep it for contact.
 export function fingerBeds(body){
   if(registrations.has(body))return registrations.get(body)
-  const {jointNames,jointIds,offsets,jointRotation,jointBase,anchor,nailMask}=body
+  const {jointNames,jointIds,offsets,jointRotation,jointBase,anchor,nailMask=createNailMask(body)}=body
   const maps=new Map()
-  for(const side of ['left','right'])for(const id of fingers){
-    const sign=side==='left'?1:-1,name=id+'_03'
-    const jointName=name+(sign===1?'_l':'_r'),joint=jointNames.indexOf(jointName)
+  for(const {side,id,jointName,bed} of body.nailBeds?.fingers??[]){
+    const sign=side==='left'?1:-1,joint=jointNames.indexOf(jointName)
     if(joint<0)continue
-    maps.set(joint,{side,id,sign,joint,jointName,jointRotation,bed:beds[name],indices:[],mask:[],samples:[]})
+    maps.set(joint,{side,id,sign,joint,jointName,jointRotation,bed,indices:[],mask:[],samples:[],maskValues:nailMask})
   }
   const v=new Vector3()
   for(let i=0;i<nailMask.length;i++)maps.get(jointIds[offsets[i]])?.indices.push(i)
@@ -150,7 +148,108 @@ function growthAxis(faces,positions,{origin,x,y},height,span,radius){
   return {offset:n?(sx-slope*sy)/n:0,angle:Math.atan(slope)}
 }
 
-export function fingerBedSurface(map,rest,rotations=map.jointRotation){
+// Local painted-mask contour is the attachment target. The dorsal pad
+// axis is still used for growth direction and contact, but asymmetric fitted
+// nail beds (especially thumbs) may be displaced laterally from that axis.
+// Intersect the actual 50% mask contour with five axial cuts; do not depend
+// on vertex density or hard-coded character coordinates.
+export function registerPaintedNailAxis(faces,positions,mask,frame,axis,radius){
+  if(!mask||!(radius>0))return axis
+  const {origin,x,y}=frame,edges=[],points=new Map(),v=new Vector3()
+  function point(i){
+    if(!points.has(i)){
+      v.fromArray(positions,3*i).sub(origin).multiplyScalar(1000)
+      points.set(i,[v.dot(x),v.dot(y)])
+    }
+    return points.get(i)
+  }
+  let lo=Infinity,hi=-Infinity
+  for(let i=0;i<faces.length;i+=3){
+    const cross=[]
+    for(let j=0;j<3;j++){
+      const a=faces[i+j],b=faces[i+(j+1)%3],wa=mask[a],wb=mask[b]
+      if((wa>=.5)===(wb>=.5))continue
+      const p=point(a),q=point(b),t=(.5-wa)/(wb-wa)
+      cross.push([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])])
+    }
+    if(cross.length===2){
+      edges.push(cross)
+      for(const p of cross){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])}
+    }
+  }
+  if(!(hi-lo>radius*.7))return axis
+  const residual=[]
+  for(const t of [.2,.35,.5,.65,.8]){
+    const at=lo+(hi-lo)*t
+    let left=Infinity,right=-Infinity
+    for(const [a,b] of edges){
+      if(a[1]===b[1])continue
+      const u=(at-a[1])/(b[1]-a[1])
+      if(u<0||u>1)continue
+      const z=a[0]+u*(b[0]-a[0])
+      left=Math.min(left,z);right=Math.max(right,z)
+    }
+    if(right-left>radius*.65)
+      residual.push((left+right)*.5-axis.offset-Math.tan(axis.angle)*at)
+  }
+  if(residual.length<3)return axis
+  residual.sort((a,b)=>a-b)
+  const delta=residual[residual.length>>1]
+  // Sub-0.2 mm differences lie below the fitted optical tolerance. For a
+  // missing or badly displaced mask, bound the correction to local anatomy.
+  if(Math.abs(delta)<.2)return axis
+  const offset=Math.max(-.65*radius,Math.min(.65*radius,delta))
+  return {...axis,offset:axis.offset+offset,paintedOffset:offset}
+}
+
+// Recover the full mask outline in the fitted plate growth frame. Retain
+// each asymmetric side rather than reconstructing a symmetric bounding box.
+// A missing/unreliable chart falls back to the existing freely authored shape.
+export function paintedNailOutline(faces,positions,mask,frame,angle,offset,radius){
+  if(!mask||!(radius>0))return null
+  const {origin,x,y}=frame,c=Math.cos(angle),s=Math.sin(angle),points=new Map(),edges=[],v=new Vector3()
+  let lo=Infinity,hi=-Infinity
+  function point(i){
+    if(!points.has(i)){
+      v.fromArray(positions,3*i).sub(origin).multiplyScalar(1000)
+      const a=v.dot(x)-offset,b=v.dot(y)
+      points.set(i,[c*a-s*b,s*a+c*b])
+    }
+    return points.get(i)
+  }
+  for(let i=0;i<faces.length;i+=3){
+    const cross=[]
+    for(let j=0;j<3;j++){
+      const a=faces[i+j],b=faces[i+(j+1)%3],wa=mask[a],wb=mask[b]
+      if((wa>=.5)===(wb>=.5))continue
+      const p=point(a),q=point(b),t=(.5-wa)/(wb-wa)
+      cross.push([p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])])
+    }
+    if(cross.length===2){
+      edges.push(cross)
+      for(const p of cross){lo=Math.min(lo,p[1]);hi=Math.max(hi,p[1])}
+    }
+  }
+  if(!(hi-lo>radius*.7)||hi-lo>radius*5||edges.length<8)return null
+  function section(at){
+    let left=Infinity,right=-Infinity
+    for(const [a,b] of edges){
+      if(Math.abs(b[1]-a[1])<1e-8)continue
+      const t=(at-a[1])/(b[1]-a[1])
+      if(t<0||t>1)continue
+      const z=a[0]+t*(b[0]-a[0])
+      left=Math.min(left,z);right=Math.max(right,z)
+    }
+    return right>=left?[left,right]:null
+  }
+  for(const f of [.15,.3,.5,.7,.85]){
+    const cut=section(lo+(hi-lo)*f)
+    if(!cut||cut[1]-cut[0]<radius*.4||cut[1]-cut[0]>radius*3)return null
+  }
+  return {lo,hi,section}
+}
+
+export function fingerBedSurface(map,rest,rotations=map.jointRotation,fitContour=false){
   const frame=newFrame()
   const {origin,x,y,z,radius}=fingerFrame(map,rest,frame)
   // The painted mask follows the finger well through articulation but can
@@ -174,7 +273,10 @@ export function fingerBedSurface(map,rest,rotations=map.jointRotation){
   for(const i of map.indices)
     tip=Math.max(tip,v.fromArray(rest,3*i).sub(origin).dot(y))
   const span=tip*1000,w=radius*1000
-  const {angle,offset}=growthAxis(map.faces,rest,frame,raw,span,w)
+  const axis=growthAxis(map.faces,rest,frame,raw,span,w)
+  // Older projects use the pad axis. Registering the mask also moves the
+  // centerline, so both corrections belong to the contour option.
+  const {angle,offset}=fitContour?registerPaintedNailAxis(map.faces,rest,map.maskValues,frame,axis,w):axis
   const c=Math.cos(angle),s=Math.sin(angle)
   const local=(a,b)=>[offset+c*a+s*b,c*b-s*a]
   const surface=(a,b)=>raw(...local(a,b))
@@ -183,5 +285,6 @@ export function fingerBedSurface(map,rest,rotations=map.jointRotation){
     v.fromArray(rest,3*i).sub(origin)
     tip=Math.max(tip,1000*(s*v.dot(x)+c*v.dot(y))-offset*s)
   }
-  return {frame,surface,local,radius:w,tip}
+  const contour=fitContour?paintedNailOutline(map.faces,rest,map.maskValues,frame,angle,offset,w):null
+  return {frame,surface,local,radius:w,tip,contour}
 }

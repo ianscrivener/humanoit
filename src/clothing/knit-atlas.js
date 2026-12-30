@@ -178,14 +178,19 @@ export function rasterKnit({triangles,pad},size,planes,prepare,shade){
     }
   }
   const buffers=planes.map(p=>new Uint32Array(p.buffer))
-  for(let step=1;step<=pad;step++){
-    for(let k=0;k<filled.length;k++){
-      if(filled[k]!==step)continue
-      for(let j=k-size;j<=k+size;j+=size)for(let i=j-1;i<=j+1;i++){
-        if(filled[i]!==0)continue
-        for(const buffer of buffers)buffer[i]=buffer[k]
-        filled[i]=step+1
-      }
+  let next=[]
+  function grow(k,step){
+    for(let j=k-size;j<=k+size;j+=size)for(let i=j-1;i<=j+1;i++){
+      if(filled[i]!==0)continue
+      for(const buffer of buffers)buffer[i]=buffer[k]
+      filled[i]=step+1
+      next.push(i)
     }
+  }
+  if(pad>=1)for(let k=0;k<filled.length;k++)if(filled[k]===1)grow(k,1)
+  for(let step=2;step<=pad&&next.length;step++){
+    const front=Int32Array.from(next).sort()
+    next=[]
+    for(const k of front)grow(k,step)
   }
 }

@@ -59,6 +59,22 @@ test('per-target wheels use exact SHA-256 pins and source URLs and contain every
   }
 })
 
+test('hair setup distinguishes blocked downloads from storage failures without exposing private details',{
+  skip:!hairPythonSupported()
+},async t=>{
+  const home=await mkdtemp(join(tmpdir(),'hair bootstrap '))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const request=t.mock.method(globalThis,'fetch',async()=>{throw new TypeError('private proxy address')})
+  await assert.rejects(installHairPython(home),error=>{
+    assert.match(error.message,/github\.com and release-assets\.githubusercontent\.com/)
+    assert.doesNotMatch(error.message,/private proxy|disk space/)
+    return true
+  })
+  request.mock.mockImplementation(async()=>new Response(null,{status:403}))
+  await assert.rejects(installHairPython(home),/HTTP 403/)
+  assert.deepEqual(await readdir(join(home,'env')),[])
+})
+
 test('a truncated installer is rejected before execution and leaves existing data intact',async t=>{
   const home=await mkdtemp(join(tmpdir(),'hair bootstrap '))
   t.after(()=>rm(home,{recursive:true,force:true}))

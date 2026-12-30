@@ -13,7 +13,7 @@ export function workActivity(node,now=Date.now()){
 
 export function nodePhase(state,node,now){
   const {status}=node
-  if(status==='approved'&&node.apparel?.draft)return 'acceptedDraft'
+  if(status==='approved'&&(node.apparel?.draft||node.accepted))return 'acceptedDraft'
   if(state.paused&&['ready','working','review'].includes(status))return 'paused'
   if(status==='working')return workActivity(node,now)
   if(status==='ready'&&node.decision==='rejected')return 'rejected'
@@ -55,7 +55,10 @@ export function workflowLabel(state,phase){
   const current=n=>phase?.[n.id]??nodePhase(state,n)
   const count=status=>nodes.filter(n=>current(n)===status).length
   if(state.paused)return 'Paused'
-  if(state.nodes.result.status==='approved')return count('acceptedDraft')?'Approved · Includes clothing draft':'Approved'
+  if(state.nodes.result.status==='approved'){
+    if(!count('acceptedDraft'))return 'Approved'
+    return nodes.some(n=>n.apparel?.draft)?'Approved · Includes clothing draft':'Approved · Includes face draft'
+  }
   if(!state.started)return state.instructionsCopied?'Instructions copied · Add references':'Add references to start'
   const rejected=nodes.filter(n=>current(n)==='rejected')
   if(rejected.length)return rejected.length===1?rejected[0].title+' rejected':rejected.length+' rejected'

@@ -7,6 +7,9 @@ import {HEAD} from '../../head/archive.js'
 export const point=(p,i)=>new Vector3().fromArray(p,3*i).multiplyScalar(1000).sub(origin)
 const origin=new Vector3(0,1602,55)
 export const anchors=[[825,'Leftmost eye corner'],[938,'Inner corner of that eye'],[4009,'Inner corner of the other eye'],[3896,'Rightmost eye corner'],[17088,'Nose tip'],[17148,'Base of the nose'],[16958,'Front of the chin']]
+// Optional marks. They never change the alignment. They stop the nose and
+// lips from sliding sideways over an otherwise well matched surface.
+export const featureMarks=[[12074,'Leftmost mouth corner'],[6135,'Rightmost mouth corner'],[17468,'Left edge of the nose'],[11424,'Right edge of the nose'],[12104,'Center of the upper lip border'],[12071,'Center of the lower lip border']]
 // The solve, regional masks and depth grids use the template eye height.
 // Translate the working coordinates once using the *pre-face* body. Never
 // recenter a candidate on its own eyes or resize the head to fit the grid.
@@ -49,7 +52,8 @@ export async function register(g,p,points){
   const a=[],b=[],ray=new Ray(new Vector3(),new Vector3(0,0,-1))
   const pos=g.attributes.position.array,t=g.index.array,u=new Vector3(),v=new Vector3(),w=new Vector3(),q=new Vector3()
   const top=g.boundingBox.max.z+1
-  for(const [id,label] of anchors){
+  const optional=featureMarks.filter(([id])=>points[id])
+  for(const [id,label] of [...anchors,...optional]){
     if(!points[id]?.every(Number.isFinite))throw Error('Missing mark · '+label)
     const [x,y]=points[id]
     ray.origin.set((x+.5-450)/.9,(450-y-.5)/.9,top)
@@ -62,13 +66,79 @@ export async function register(g,p,points){
     if(!Number.isFinite(z))throw Error('Off the surface · '+label)
     a.push(ray.origin.x,ray.origin.y,z);b.push(...point(p,id).toArray())
   }
+  const picked=a.slice()
+  a.length=b.length=3*anchors.length
   const fit=solveAlignment(a,b)
   const matrix=new Matrix4().fromArray(fit.matrix).scale(new Vector3().setScalar(fit.scale))
   let sum=0
   for(let i=0;i<a.length;i+=3)sum+=u.fromArray(a,i).applyMatrix4(matrix).distanceToSquared(v.fromArray(b,i))
   const rms=Math.sqrt(sum/anchors.length)
   if(!(rms<9))throw Error('Alignment error exceeds 9 mm. Check the marks and orientation.')
-  return {matrix:matrix.toArray(),rms}
+  return {matrix:matrix.toArray(),rms,landmarks:marked(picked,[...anchors,...optional],matrix)}
+}
+
+// The marked scan points in the registered head frame. A closest-point fit
+// alone lets an eye corner or nostril slide along the correct surface.
+function marked(source,ids,matrix){
+  const v=new Vector3()
+  return ids.map(([i],j)=>({i,target:v.fromArray(source,3*j).applyMatrix4(matrix).toArray()}))
+}
+
+// Seven marks span about 5 cm at the front of the face, so an error of a
+// millimetre there swings the back of the skull. A complete head also shows
+// its own midline. Correct only yaw and sideways shift against both sides of
+// the cranium. A rounded skull barely constrains roll, so the eye line keeps
+// it. Pitch, height, depth and scale depend on identity and also stay with
+// the marks. Ears, neck and the face itself are left out.
+export function centerSkull(g,p,registration,{iterations=20,limit=12}={}){
+  const base=new Matrix4().fromArray(registration.matrix)
+  const surface=g.clone().applyMatrix4(base)
+  const nearest=measureSurface(new MeshBVH(surface)),bins=new Set(),skull=[]
+  for(let i=0;i<HEAD;i++){
+    const u=point(p,i)
+    if(u.y<0||u.z>70||u.y<45&&u.z<30&&u.z>-45)continue
+    const bin=u.toArray().map(n=>Math.floor(n/5)).join('/')
+    if(bins.has(bin))continue
+    bins.add(bin);skull.push(u)
+  }
+  const pivot=new Vector3(0,0,60),turn=new Matrix4(),inverse=new Matrix4(),u=new Vector3(),r=new Vector3()
+  let yaw=0,shift=0,used=0
+  const move=()=>turn.makeTranslation(pivot.x+shift,pivot.y,pivot.z)
+    .multiply(new Matrix4().makeRotationY(yaw))
+    .multiply(new Matrix4().makeTranslation(-pivot.x,-pivot.y,-pivot.z))
+  for(let k=0;k<iterations;k++){
+    inverse.copy(move()).invert()
+    let aa=1e-6,ab=0,bb=1e-6,ac=0,bc=0
+    used=0
+    for(const v of skull){
+      // Query in the scan frame, then carry the hit back to the head frame.
+      const hit=nearest(u.copy(v).applyMatrix4(inverse))
+      const n=hit.normal.transformDirection(turn),q=hit.target.applyMatrix4(turn)
+      const gap=r.copy(v).sub(q).dot(n)
+      if(hit.distance>25)continue
+      used++
+      const w=1/(1+(gap/6)**2)
+      const spin=n.x*(q.z-pivot.z)-n.z*(q.x-pivot.x-shift)
+      aa+=w*spin*spin;ab+=w*spin*n.x;bb+=w*n.x*n.x
+      ac+=w*spin*gap;bc+=w*n.x*gap
+    }
+    if(used<200)return registration
+    const det=aa*bb-ab*ab,dy=(ac*bb-bc*ab)/det,ds=(bc*aa-ac*ab)/det
+    if(!Number.isFinite(dy+ds))return registration
+    yaw+=dy;shift+=ds
+    if(Math.hypot(100*dy,ds)<.02)break
+  }
+  // A large correction means a bad mark, a turned pose or missing skull.
+  if(Math.abs(yaw)>limit*Math.PI/180||Math.abs(shift)>limit)return registration
+  const correction=move().clone()
+  let sum=0
+  const landmarks=registration.landmarks.map(({i,target},j)=>{
+    const v=new Vector3().fromArray(target).applyMatrix4(correction)
+    if(j<anchors.length)sum+=v.distanceToSquared(point(p,i))
+    return {i,target:v.toArray()}
+  })
+  return {...registration,matrix:correction.clone().multiply(base).toArray(),rms:Math.sqrt(sum/anchors.length),landmarks,
+    centered:{yawDeg:yaw*180/Math.PI,shiftMm:shift,samples:used}}
 }
 
 export function targetSurface(g,registration,full=false){

@@ -59,7 +59,10 @@ test('MCP advertises executable hair tools, offline help and an agent prompt',as
   const {tools}=await client.listTools()
   const {contents}=await client.readResource({uri:'humanoit://hair'})
   const {messages}=await client.getPrompt({name:'hair'})
-  assert.ok(tools.some(t=>t.name==='humanoit_measure_hair_guides'))
+  assert.match(messages[0].content.text,/humanoit_inspect.*Allow project files/)
+  for(const name of ['humanoit_measure_hair_guides','humanoit_design_hair','humanoit_apply_hair_design','humanoit_fit_hair_groups','humanoit_curl_hair']){
+    assert.match(tools.find(tool=>tool.name===name).description,/Allow project files.*humanoit_inspect/)
+  }
   for(const term of ['reference-hair.py','humanoit_measure_hair_guides']){
     assert.ok(contents[0].text.includes(term))
     assert.ok(messages[0].content.text.includes(term))

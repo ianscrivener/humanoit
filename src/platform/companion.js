@@ -19,11 +19,11 @@ export function companionBackend(key){
   return (worker?state[key]?.backend:client?.backend(key))??null
 }
 
-export function ensureCompanion(key,{signal,interactive=true,migration=false}={}){
+export function ensureCompanion(key,{signal,interactive=true,migration=false,report}={}){
   if(!web)return Promise.resolve(true)
   if(signal?.aborted)return Promise.resolve(false)
   if(worker)return ask({key,interactive},signal).catch(()=>false)
-  return client.ensure(key,{signal,interactive,...(migration?{migration:true}:{})})
+  return client.ensure(key,{signal,interactive,report,...(migration?{migration:true}:{})})
 }
 
 export async function mcpLauncher(signal){

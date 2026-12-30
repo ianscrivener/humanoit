@@ -3,7 +3,7 @@ import {templateOptions} from './project-geometry-fixture.mjs'
 import assert from 'node:assert/strict'
 import {
   templates,fabrics,createWardrobe,createGarment,addGarment,duplicateGarment,
-  selectedGarment,moveGarment,removeGarment,setFabric,editRegion,
+  selectedGarment,moveGarment,removeGarment,setFabric,editRegion,setBandDigit,
   syncRegions,resetRegion,resetGarment,defaultRegion,normalizeWardrobe,packWardrobe
 } from '../../src/clothing/wardrobe.js'
 import {mirrorPanel} from '../../src/clothing/pattern.js'
@@ -220,4 +220,24 @@ test('an archived woven garment retains its saved sheen value',()=>{
   item.regions.whole.material={shader:'woven',specularStrength:.3}
   const reopened=normalizeWardrobe(packWardrobe(wardrobe))
   assert.equal(reopened.items[0].regions.whole.material.specularStrength,.3)
+})
+
+test('finger bands can reach the anatomical base crease without extending toe or ankle limits',()=>{
+  const w=createWardrobe(),item=addGarment(w,'accessory')
+  assert.equal(item.digit,'ring')
+  editRegion(item,'whole','fit','height',-44.5)
+  editRegion(item,'whole','fit','turn',-90)
+  assert.equal(item.regions.whole.fit.height,-44.5)
+  assert.equal(normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(w)))).items[0].regions.whole.fit.height,-44.5)
+  editRegion(item,'whole','fit','height',-100)
+  assert.equal(item.regions.whole.fit.height,-50)
+  setBandDigit(item,'bigtoe')
+  assert.equal(item.regions.whole.fit.height,0)
+  assert.deepEqual(normalizeWardrobe(packWardrobe(w)),w)
+  editRegion(item,'whole','fit','height',-44.5)
+  assert.equal(item.regions.whole.fit.height,0)
+  item.accessory.design.fit.height=-24
+  resetRegion(item,'whole')
+  assert.equal(item.regions.whole.fit.height,0)
+  assert.equal(resetGarment(w,item.id).regions.whole.fit.height,0)
 })

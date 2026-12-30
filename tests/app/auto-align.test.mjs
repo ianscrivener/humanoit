@@ -42,7 +42,9 @@ test('the fit recovers coupled slider responses, respects limits and rejects uns
   assert.equal((await go()).changed,0)
 })
 test('keeps pins, excludes height and hidden limbs, and respects mirror edits',()=>{
-  const ctx={body:{controls:[0,1,4,6,7].map(id=>({id})),jointNames:[]},
+  const controls=[{id:0,measure:'height'},{id:1,measure:'chest'},{id:4,measure:'waist'},
+    {id:6,measure:'legLength'},{id:7,measure:'hips'}]
+  const ctx={body:{controls:controls.map(c=>({...c,metric:true,pinnable:true})),jointNames:[]},
     bounds:Array.from({length:10},()=>({min:30,max:220})),fitIdentity:()=>({joints:[]}),poseMirror:true}
   const state={engine:'epic',targets:{4:63},angles:{upperarm_r:[2,0,0]}}
   const views=[{marks:[{key:13}],spans:[{region:'torso0.18'},{region:'torso0.5'}]}]
@@ -57,7 +59,7 @@ test('keeps pins, excludes height and hidden limbs, and respects mirror edits',(
 test('a released pin must improve on the pinned shape in the same T stance and camera',async()=>{
   const {fitBody}=await import('../../src/app/auto-align/fit-body.js')
   const {bodyCandidate}=await import('../../src/wizard/body.js')
-  const ctx={body:{engine:'epic',controls:[{id:21}],jointNames:[]},bounds:{21:{min:31,max:49}},
+  const ctx={body:{engine:'epic',controls:[{id:21,measure:'shoulders',metric:true,pinnable:true}],jointNames:[]},bounds:{21:{min:31,max:49}},
     fitIdentity(_,s){
       assert.equal(s.pose,'t')
       return {values:{21:s.targets[21]??36}}

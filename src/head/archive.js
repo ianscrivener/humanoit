@@ -27,7 +27,7 @@ async function readArchive(bytes,onProgress,signal){
   return db
 }
 function configure(db){
-  if(db.native.length!==(LIDS+LASH)*3||db.mirror.length!==HEAD)throw Error('Incompatible template dimensions')
+  if(db.native.length!==(LIDS+LASH)*3||(db.symmetry?.size??db.mirror?.length)!==HEAD)throw Error('Incompatible template dimensions')
   db.strongest=new Uint8Array(HEAD)
   const best=new Float32Array(HEAD)
   for(const [index,p] of db.patches.entries()){

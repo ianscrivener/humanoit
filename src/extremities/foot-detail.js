@@ -3,7 +3,7 @@
 import {toes,toeLabels} from './controls.js'
 import {dorsalContours} from './dorsal-contours.js'
 import {createToeOcclusion} from './toe-occlusion.js'
-import {normals} from '../math/mesh.js'
+import {patchNormals} from '../math/mesh.js'
 
 const toeTone=toes.flatMap((id,i)=>[
   [id+'Lightness',toeLabels[i]+' lightness',0,-50,50],
@@ -288,11 +288,22 @@ export function createFootDetail({body,mesh,rest=body.anchor,settings=sourceFoot
   for(const tendon of tendons)fitTendon(tendon,rest)
   const left=forefoot(ref,1),right=forefoot(ref,-1)
   const normal=new Float32Array(ref.length)
+  function cornerOffsets(indices,seen){
+    const offsets=[]
+    for(const i of indices)if(!seen[i]){
+      seen[i]=1
+      offsets.push(3*i)
+    }
+    return Uint32Array.from(offsets)
+  }
+  const ring=new Uint8Array(active.length)
+  const affected=cornerOffsets(triangles,ring)
   // Extended tendon paths may reach the dorsal toe caps. At their
   // roots, opposing web walls can be separated by less than a single
   // mesh edge. Fade extension on the sides and underside in bind space.
-  if(Object.values(sides).some(d=>d.toeExtensors||d.outerSweep)){
-    normals(ref,triangles,normal)
+  const feet=Object.values(sides)
+  if(feet.some(d=>d.toeExtensors||d.outerSweep)){
+    patchNormals(ref,triangles,affected,normal)
     for(const p of points){
       if(!p.d.toeExtensors&&!p.d.outerSweep)continue
       const {j}=p
@@ -311,18 +322,18 @@ export function createFootDetail({body,mesh,rest=body.anchor,settings=sourceFoot
   }
   // A displaced point also changes the normals of its immediate neighbours.
   // Include all incident faces in their original order, even across the edge.
-  let affected,faces
+  let faces,corners
   function shade(positions,source,out){
-    if(!affected){
-      const ring=new Set(triangles),list=[]
+    if(!faces){
+      const list=[]
       for(let k=0;k<tri.length;k+=3){
         const a=tri[k],b=tri[k+1],c=tri[k+2]
-        if(ring.has(a)||ring.has(b)||ring.has(c))list.push(a,b,c)
+        if(ring[a]||ring[b]||ring[c])list.push(a,b,c)
       }
-      affected=Uint32Array.from(ring,i=>i*3)
+      corners=cornerOffsets(list,new Uint8Array(active.length))
       faces=Uint32Array.from(list)
     }
-    normals(positions,faces,normal)
+    patchNormals(positions,faces,corners,normal)
     out.set(source)
     for(const k of affected){
       out[k]=normal[k];out[k+1]=normal[k+1];out[k+2]=normal[k+2]
@@ -341,19 +352,21 @@ export function createFootDetail({body,mesh,rest=body.anchor,settings=sourceFoot
   function toeShadows(positions){
     if(!occlude)return
     if(positions){
-      normals(positions,triangles,normal)
+      patchNormals(positions,triangles,affected,normal)
       occlude(positions,normal,shadow)
     }
     for(const {i,d} of points)visibility.array[visibility.itemSize*i+2]=positions?shadow[i]*.01*d.toeOcclusion:0
     visibility.needsUpdate=true
   }
   let lastTime
-  function update({positions,pressure,time=0,covered=false,digits}){
+  function update({positions,pressure,time=0,covered=false,digits,seatMask}){
     // Input must be the fresh posed mesh, before this layer's displacement.
-    normals(positions,triangles,normal)
+    patchNormals(positions,triangles,affected,normal)
     const lBend=left(positions),rBend=right(positions)
     const dt=time-lastTime
     lastTime=time
+    // The recovery factor is shared by every sample on the same foot.
+    for(const d of feet)d.decay=dt>=0&&dt<.25?Math.exp(-dt/d.recovery):0
     for(const tendon of tendons){
       if(!tendon.rest)continue
       const extension=1-tendonSpan(tendon,positions)/tendon.rest
@@ -375,7 +388,7 @@ export function createFootDetail({body,mesh,rest=body.anchor,settings=sourceFoot
       const floor=positions[j+1]
       const contact=clamp(pressure?.[i]??fade(floor,.004,.0004))
       // Recover exponentially after unloading. Seeking resets history.
-      p.load=dt>=0&&dt<.25?Math.max(contact,p.load*Math.exp(-dt/d.recovery)):contact
+      p.load=Math.max(contact,p.load*d.decay)
       // Stable routes are fixed to the reference skin. Local stretch changes
       // prominence, and briefly compressed sites refill after unloading.
       veins[i*4+3]=p.vessel*(.91+.16*tension-.15*compression)*(1-contact)*(1-.39*(p.load-contact))
@@ -389,7 +402,7 @@ export function createFootDetail({body,mesh,rest=body.anchor,settings=sourceFoot
       const rise=p.tendon*(.62+1.15*tension)*gain
       // Lighten only skin lifted by the underlying tendon. Use the same
       // deformation as the mesh, including cover, loading and joint strain.
-      const exposed=fade(floor,.001,.008)*(1-contact)
+      const exposed=fade(floor,.001,.008)*(1-contact)*(1-(seatMask?.[i]??0))
       const crest=(rise+.60*p.outer)*exposed*(covered?.28:1)
       const lift=.006*d.tendonLight*crest/(1.35+crest)
       footRelief.array[i*4+2]=p.lightness*p.toneMask+lift*mask
@@ -435,8 +448,7 @@ export function createFootDetail({body,mesh,rest=body.anchor,settings=sourceFoot
   function sameRest(next=body.anchor){
     // All strain edges and tendon samples belong to this fixed patch.
     // A new head or hand allocates a new rest array with identical feet.
-    for(const i of triangles){
-      const j=3*i
+    for(const j of affected){
       if(rest[j]!==next[j]||rest[j+1]!==next[j+1]||rest[j+2]!==next[j+2])return false
     }
     return true

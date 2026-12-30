@@ -4,6 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -28,14 +29,22 @@ def _build():
             # MSVC emits .obj, .lib and .exp files alongside its DLL. Keep all
             # of them out of the read-only installed application directory.
             tmp = Path(d) / ('body' + suffix)
-            if windows:
+            env = None
+            if windows and not shutil.which('cl.exe'):
+                # Setup installs this pinned compiler from PyPI, so a computer
+                # without Visual Studio can still build the library. A fixed
+                # CPU target keeps the same rounding on every machine.
+                cmd = [sys.executable, '-m', 'ziglang', 'c++', '-target', 'x86_64-windows-gnu',
+                       '-shared', '-O3', '-std=c++17', str(src), '-o', str(tmp)]
+                env = {**os.environ, 'ZIG_GLOBAL_CACHE_DIR': d, 'ZIG_LOCAL_CACHE_DIR': d}
+            elif windows:
                 cmd = ['cl.exe', '/nologo', '/std:c++17', '/EHsc', '/O2', '/LD',
                        str(src), '/Fe:' + str(tmp)]
             else:
                 cmd = [os.environ.get('CXX', 'c++'), '-O3', '-std=c++17', '-fPIC',
                        '-dynamiclib' if sys.platform == 'darwin' else '-shared',
                        str(src), '-o', str(tmp)]
-            subprocess.run(cmd, cwd=d, check=True, stdout=sys.stderr)
+            subprocess.run(cmd, cwd=d, env=env, check=True, stdout=sys.stderr)
             os.replace(tmp, dest)
     lib = c.CDLL(str(dest))
     p, i, f = c.c_void_p, c.c_int, c.c_float

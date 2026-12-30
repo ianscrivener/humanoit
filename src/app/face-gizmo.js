@@ -1,5 +1,6 @@
 import {Quaternion,Raycaster,Vector3} from 'three'
 import {prepareHandle} from '../head/handle-math.js'
+import {landmarkPosition} from '../head/landmark-support.js'
 import {clamp} from './ui.js'
 
 const basis=[new Vector3(1,0,0),new Vector3(0,1,0),new Vector3(0,0,1)]
@@ -29,8 +30,8 @@ function localSpace(ctx){
   return j>=0&&pose.rotations?new Quaternion().fromArray(pose.rotations,4*j)
     .multiply(new Quaternion().fromArray(pose.restRotations,4*j).invert()):new Quaternion()
 }
-function world(ctx,vertex){
-  return new Vector3().fromArray(ctx.model.positions,3*vertex).add(ctx.stage.figure.group.position)
+function world(ctx,mark){
+  return landmarkPosition(new Vector3(),ctx.model.positions,mark).add(ctx.stage.figure.group.position)
 }
 function pixels(ctx,point,w,h){
   const p=point.clone().project(ctx.stage.camera)
@@ -45,10 +46,10 @@ export function screenMove(ctx,mark,root,down,speed=clamp(ctx.s.head.markerSpeed
   // Freeze the grab plane. Re-projecting the moving face on every event
   // makes the result depend on the pointer path under perspective.
   const fixed=ctx.s?.look?.faceFidelity===true
-  const initialDepth=fixed?world(ctx,mark.vertex).project(camera).z:null
+  const initialDepth=fixed?world(ctx,mark).project(camera).z:null
   let px=down.clientX,py=down.clientY
   return e=>{
-    const depth=initialDepth??world(ctx,mark.vertex).project(camera).z
+    const depth=initialDepth??world(ctx,mark).project(camera).z
     const point=(x,y)=>new Vector3(2*(x-left)/w-1,1-2*(y-top)/h,depth).unproject(camera)
     const d=point(e.clientX,e.clientY).sub(point(px,py)).applyQuaternion(rotation)
     if(e.shiftKey){
@@ -61,7 +62,7 @@ export function screenMove(ctx,mark,root,down,speed=clamp(ctx.s.head.markerSpeed
   }
 }
 function scene(ctx,mark,w,h){
-  const point=world(ctx,mark.vertex),camera=ctx.stage.camera
+  const point=world(ctx,mark),camera=ctx.stage.camera
   const origin=pixels(ctx,point,w,h)
   const unitY=point.clone().project(camera)
   unitY.y+=2/h

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {toes} from '../../src/extremities/controls.js'
 import {nailTransmission} from '../../src/extremities/nail-contact.js'
-import {beds} from '../../src/extremities/nails.js'
+import {beds,nailBeds} from '../../src/epic/digits.js'
 import {syncToePlates,disposeToePlates} from '../../src/extremities/toe-plates.js'
 
 // Uniform grids on ten flat nail beds, with one joint per grid.
 function fixture(){
-  const body={engine:'epic',anchor:[],jointNames:[],jointBase:[],jointRotation:[],offsets:[],jointIds:[],nailMask:[]}
+  const body={nailBeds,engine:'epic',anchor:[],jointNames:[],jointBase:[],jointRotation:[],offsets:[],jointIds:[],nailMask:[]}
   for(const sign of [1,-1])for(const toe of toes){
     const id=body.jointNames.length
     body.jointNames.push(toe+'_02_'+(sign===1?'l':'r'))

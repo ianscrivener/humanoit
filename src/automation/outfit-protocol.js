@@ -30,7 +30,8 @@ const corner=point.extend({
 const offset=z.number().min(-5000).max(5000).optional()
 const spacing=z.number().min(5).max(100).optional()
 const panel=z.strictObject({
-  id:region,spacing,name:z.string().max(96).optional(),placement:z.enum(['front','back']).optional(),
+  id:region,spacing,name:z.string().max(96).optional(),placement:z.enum(['front','back','leftArm','rightArm']).optional()
+    .describe('Sleeves use wearer side. X wraps once with the center on the outer arm. Y runs from shoulder to wrist. Use rotation to turn around the arm.'),
   points:z.array(corner).min(3).max(256),grain:z.number().min(-360).max(360).optional(),
   offsetX:offset,offsetY:offset,offsetZ:offset,rotation:offset,layout:point.optional()
 })

@@ -1,5 +1,7 @@
 # A fast editable cut from a portrait
 
+For facial hair use [the beard and mustache workflow](beard.md) or `humanoit://beard`.
+
 Open the actual image. Describe the part, face opening, which ear shows, fringe, bend spacing, front ends and back separately. Pick structural paths before matching color. Use a new private folder outside Git. Start a wall clock before reading the photo when measuring speed. Record first render, last render, number of trials and defects separately.
 
 ## Reconstruct a reference hairstyle

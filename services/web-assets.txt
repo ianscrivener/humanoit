@@ -32,6 +32,7 @@ licenses/Unreal-Engine.txt
 licenses/index.html
 studio/micro-normal.bin
 thumbs/bodies/anime.webp
+thumbs/bodies/evan.webp
 thumbs/bodies/petite.webp
 thumbs/faces/anime.webp
 thumbs/faces/neutral.webp

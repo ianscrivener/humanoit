@@ -8,6 +8,7 @@ import {nightDesigns} from '../../src/clothing/night.js'
 import {normalizeWardrobe,packWardrobe,resetRegion} from '../../src/clothing/wardrobe.js'
 import {changeTop,wearOutfit} from '../../src/clothing/outfits.js'
 import {surfaceProfile} from '../../src/clothing/night-surface.js'
+import {fittingBody} from '../../src/clothing/support.js'
 import {cutPanels} from '../../src/clothing/stretch-fit.js'
 import {stateFor} from '../../src/app/runtime.js'
 import {calculate} from '../../src/app/models.js'
@@ -168,7 +169,7 @@ test('each cut has finite material groups and stable indices after a body refit 
   const initial=calculate(body,s)
   const edited=calculate(body,{...s,detail:{...s.detail,abdomen:15}})
   const posed=calculate(body,{...s,pose:'relaxed'})
-  const {positions,joints,stature,samples}=edited
+  const {positions,joints,stature,tapes}=edited
   for(const {id,type} of nightPresets){
     if(id!==type)continue
     const item=addGarmentPreset({look:{}},id)
@@ -181,8 +182,7 @@ test('each cut has finite material groups and stable indices after a body refit 
       for(const attr of Object.values(geometry.attributes))assert.ok(attr.array.every(Number.isFinite),id)
       // Only the worker's subset of inputs is available for drag release.
       const regions=Object.fromEntries(Object.entries(item.regions).map(([k,r])=>[k,{fit:r.fit}]))
-      const next=cutPanels({triangles:body.triangles,jointNames:body.jointNames},
-        {positions,joints,stature,samples:{4:samples?.[4]}},{type,regions})
+      const next=cutPanels(fittingBody(body),{positions,joints,stature,tapes},{type,regions})
       assert.equal(next.positions.length,layer.positions.length,id)
       assert.equal(next.indices.length,geometry.index.count,id)
       assert.ok(next.indices.every((v,i)=>v===geometry.index.array[i]),id)

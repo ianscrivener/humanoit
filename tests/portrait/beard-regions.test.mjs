@@ -115,3 +115,31 @@ test('distant skin motion lifts long guides beyond the adjacent rings without mo
   const trim={...look,faceGroom:[{...stroke,points:[stroke.points[0],[.046,1.524,.096]]}]}
   assert.deepEqual(draw(trim,positions),sample(patches,[0,1,2,3,4,5])(trim))
 })
+
+test('photo sites survive reload, suppress unmeasured roots and allow artist density edits',async()=>{
+  const {readFidelity}=await import('../../src/portrait/fidelity-file.js')
+  const {beardPatch}=await import('../../src/portrait/beard-fit.js')
+  const draw=sample(),base=draw()
+  const root=base.roots.find(r=>r.j===27)
+  const row=Buffer.alloc(7)
+  row.writeUInt32LE(root.id)
+  row.writeUInt16LE(65535,4)
+  const field={version:1,data:[row.toString('base64')]}
+  const pair=n=>[Array(n*3).fill(0),Array(n*3).fill(0)]
+  const fit={faceFidelity:true,faceGroomPhoto:{beard:pair(169),mustache:pair(55),beardSites:field}}
+  const loaded=readFidelity(JSON.parse(JSON.stringify(fit)))
+  assert.deepEqual(draw(loaded).roots.map(r=>r.id),[root.id])
+  assert.equal(draw({...loaded,beardDensity:0}).roots.length,0)
+  const stroke={region:'beard',tool:'density',value:0,points:[[.045,1.545,.095]],radius:20,strength:1,softness:0}
+  assert.equal(draw({...loaded,faceGroom:[stroke]}).roots.length,0)
+  assert.deepEqual(draw(loaded).roots.map(r=>r.id),[root.id])
+  assert.equal(draw().roots.length,base.roots.length)
+  const patch=beardPatch({},fit,{triangles:[0,1,2]})
+  assert.deepEqual(patch.faceGroomPhoto.beardSites,field)
+  delete fit.faceGroomPhoto.beardSites
+  assert.equal(beardPatch(patch,fit,{triangles:[0,1,2]}).faceGroomPhoto.beardSites,undefined)
+  for(const bad of [null,{...field,version:9},{version:1,data:['a'.repeat(2050)]},
+    {version:1,data:[Buffer.concat([row,row]).toString('base64')]},{version:1,data:['!!!!']}]){
+    assert.throws(()=>readFidelity({...fit,faceGroomPhoto:{...fit.faceGroomPhoto,beardSites:bad}}),/photo fit/)
+  }
+})

@@ -60,15 +60,22 @@ export function reviewCameras(bounds,portrait){
   })
 }
 
-function png(bytes,name){
+function canvasFor(frames){
   const canvas=document.createElement('canvas')
-  canvas.width=width
+  canvas.width=width*frames.length
   canvas.height=height
   const ctx=canvas.getContext('2d'),image=ctx.createImageData(width,height)
   const stride=width*4
-  for(let i=0,j=bytes.length-stride;i<bytes.length;i+=stride,j-=stride)
-    image.data.set(bytes.subarray(j,j+stride),i)
-  ctx.putImageData(image,0,0)
+  for(const [tile,bytes] of frames.entries()){
+    for(let i=0,j=bytes.length-stride;i<bytes.length;i+=stride,j-=stride)
+      image.data.set(bytes.subarray(j,j+stride),i)
+    ctx.putImageData(image,width*tile,0)
+  }
+  return canvas
+}
+
+function png(bytes,name){
+  const canvas=canvasFor([bytes])
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
     if(blob)resolve(new File([blob],name+'.png',{type:'image/png'}))
     else reject(new CommandError('Could not encode the review capture.'))
@@ -81,7 +88,9 @@ export async function reviewFrames(renderer,scene,figure,nodeId,portrait,pipelin
   const materials=previewMaterials()
   scene.background=new Color(0xeeeeee)
   scene.updateMatrixWorld()
-  const cameras=reviewCameras(reviewBounds(figure,nodeId),portrait)
+  const cameras=reviewCameras(reviewBounds(figure,nodeId),nodeId==='variation'?null:portrait)
+  // A crowd proposal pairs a full figure with the same face at portrait scale.
+  if(nodeId==='variation')cameras[1]=reviewCameras(new Box3(),portrait)[0]
   const prev=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel()
   const {needsUpdate,enabled}=renderer.shadowMap
   const target=new WebGLRenderTarget(width,height,{colorSpace:SRGBColorSpace,samples:4})
@@ -106,6 +115,11 @@ export async function reviewFrames(renderer,scene,figure,nodeId,portrait,pipelin
     renderer.setRenderTarget(prev,face,level)
     target.dispose()
     materials.dispose()
+  }
+  if(nodeId==='variation'){
+    const data=canvasFor(frames).toDataURL('image/png').split(',')[1]
+    if(!data)throw new CommandError('Could not encode the variation preview.')
+    return {mimeType:'image/png',data}
   }
   const [front,side]=await Promise.all([png(frames[0],nodeId+'-front'),png(frames[1],nodeId+'-side')])
   return {front,side}

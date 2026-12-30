@@ -121,7 +121,7 @@ export function saveAs(name,submit,message=''){
   })
 }
 
-export function launcher({closed=false,open}){
+export function launcher({closed=false,open,graphicsOption}){
   const create=()=>open({fresh:true})
   const projectTypes='.humanoit,.ultrahuman,.forma'
   async function pickFile(accept){
@@ -182,6 +182,7 @@ export function launcher({closed=false,open}){
       start('Open Project','Browse for a .humanoit file','FileBox',()=>run(()=>pickFile(projectTypes))),
       directory,templates,recent),
     div('pg-welcome-more',button('Import file',()=>run(()=>pickFile(projectTypes+',.zip,.json')),'FileUp','link'),library),
+    graphicsOption,
     div('pg-welcome-foot',span('pg-welcome-foot-dot'),status))
   const folder=folderControls(dialog,error,()=>{
     // A folder change invalidates every displayed file before the next

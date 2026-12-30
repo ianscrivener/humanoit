@@ -1,7 +1,9 @@
+import {globalScale} from '../character/global-scale.js'
 import {groomMismatch} from '../portrait/fiber-recipe.js'
 import {Matrix4,Vector3} from 'three'
 import {strToU8} from 'fflate'
 import {epicExportNotice} from '../epic/export-terms.js'
+import {usesCharacterPackage} from '../character/export-source.js'
 import {fiberBindings,fiberOutput} from './fiber-export.js'
 import {fiberGroups} from './fiber-roots.js'
 import {faceCapabilities} from './face-capabilities.js'
@@ -78,7 +80,7 @@ function snapshot(figure,bind,output){
   return {payload,manifest,rgba}
 }
 
-export async function faceCurveFiles(stage,bind='posed'){
+export async function faceCurveFiles(stage,bind='posed',state){
   const output=fiberOutput(stage.look)
   if(!output||output==='none')throw Error('Enable facial hair export in Brows & lashes first.')
   const read=()=>snapshot(stage.figure,bind,output)
@@ -92,17 +94,19 @@ export async function faceCurveFiles(stage,bind='posed'){
       manifest.fiberRecipe={version,topology,seed:stage.look.fiberSeed??0}
     }
   }
+  const scale=globalScale(state)
   const files={'bindings.json':strToU8(JSON.stringify(manifest))}
   if(manifest.curveCount){
     const {exportFaceAlembic}=await import('../hair-studio/alembicExport.ts')
     files[manifest.colorFile]=new Uint8Array(rgba.buffer)
-    files['groom.abc']=new Uint8Array(await exportFaceAlembic(payload).arrayBuffer())
+    files['groom.abc']=new Uint8Array(await exportFaceAlembic(payload,scale).arrayBuffer())
   }
   files['README.txt']=strToU8([
     'Humanoit · facial hair',
     manifest.curveCount?'Import groom.abc as static curves in metres, Y up, +Z forward. Width is diameter in metres.':
       'No exposed curves in this pose. Retained shaved follicles are listed in bindings.json.',
     bind==='neutral'?'Use animation.glb at its neutral bind.':'Use character.glb at its exported pose.',
+    ...(manifest.curveCount&&scale!==1?['Keep the Groom transform. Its '+scale+'× scale matches the GLB root.']:[]),
     'Hide matching GLB ribbons before drawing curves. Use clean skin without the optional groom composite.',
     'Colors are linear RGB. Per-point widths and colors follow the curve from root to tip.',
     'If your importer drops custom attributes, rgba.f32 has four little-endian floats per Alembic point.',
@@ -115,7 +119,7 @@ export async function faceCurveFiles(stage,bind='posed'){
     'During deformation rotate each path with its triangle frame about that anchor. Repeated indices identify an edge.',
     'UV uses the face tile with bottom-left origin. Missing UVs are null in JSON and (-1,-1) in Alembic.',
     'Live shading, interactive brushes and animation tracks stay in the editor. Keep the project for authoring.',
-    ...epicExportNotice
+    ...(!state||usesCharacterPackage(stage.figure.body,state,'faceCurves')?epicExportNotice:[])
   ].join('\n'))
   return files
 }

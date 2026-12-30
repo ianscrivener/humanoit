@@ -138,6 +138,16 @@ export function silhouetteMarks(pixels,portrait,manual,view,inspect){
       if(!shoulders&&y-top>h*.45&&span>1.18*width(y-run*3)&&span>peak*.98)shoulders=y-run*3
       peak=Math.max(peak,span)
       if(y-top<h*.26)continue
+      // Raised T arms leave both sides of the frame. The torso narrowing
+      // under them is not a neck. Stop where the shoulders spread instead.
+      // Hair cropped by the frame widens gradually and is still refused.
+      if(span===w&&y+run*3<end&&width(y+run*3)===w){
+        if(!shoulders&&span>1.18*width(y-run*3))shoulders=y-run*3
+        if(shoulders){
+          end=shoulders
+          break
+        }
+      }
       if(span<peak*.72&&width(y+run-1)<peak*.72){
         end=y
         break

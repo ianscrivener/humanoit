@@ -4,7 +4,8 @@ import {strFromU8,unzipSync} from 'fflate'
 import {bake,readStyle} from '../../src/hair-studio/bake.js'
 import {guides,settings,stride} from '../../src/hair-studio/curves.js'
 import {decodeAsset,fitDefaults} from '../../src/hair-studio/import.js'
-import {confirmHairExport,exportGroom} from '../../src/hair-studio/export-terms.js'
+import {confirmHairExport,exportGroom,researchHair} from '../../src/hair-studio/export-terms.js'
+import {validateGroom} from '../../src/hair-studio/curves.js'
 
 function fixture(groom,asset){
   const studio={asset,styled:{out:new Float32Array(stride),holds:Float32Array.of(.4)},
@@ -75,6 +76,16 @@ test('original styles and imported wigs export without terms and can be opened a
   assert.equal(prompts.length,0)
 })
 
+test('only hair marked as authored drops the portrait terms',()=>{
+  const strands={...custom(),strandOnly:true},asset={strandOnly:true,follicleIds:Uint32Array.of(0)}
+  assert.equal(researchHair(strands,asset),true)
+  assert.equal(researchHair({...strands,source:'authored'},asset),false)
+  assert.equal(researchHair({...strands,source:'safe-hair'},asset),true)
+  validateGroom({...strands,source:'authored'},true)
+  for(const groom of [{...strands,source:'safe-hair'},{...custom(),source:'authored'}])
+    assert.throws(()=>validateGroom(groom,true),/Invalid hairstyle/)
+})
+
 test('portrait notice is remembered across a tab reload',async t=>{
   const {prompts,files,storage}=browser(t)
   const ctx=portrait()
@@ -125,7 +136,7 @@ test('the browser filter blocks research hair in old projects and preserves user
 test('neutral exports check hair hidden by wireframe, while invisible hair stays out of geometry',()=>{
   const look={groom:{cut:'custom',strandOnly:true},hair:'studio',shade:'wire'}
   const studio={root:{visible:false}}
-  for(const kind of ['animation','game','voice']){
+  for(const kind of ['animation','game','vrm','voice']){
     assert.equal(exportGroom(look,studio,kind),look.groom)
     assert.equal(exportGroom({...look,showHair:false},studio,kind),null)
     assert.equal(exportGroom({...look,head:'scarf'},studio,kind),null)

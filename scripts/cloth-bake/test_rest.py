@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 
-from garment import settle_still
+from garment import check_stable, settle_still
 
 
 class RestTest(unittest.TestCase):
@@ -31,6 +31,23 @@ class RestTest(unittest.TestCase):
         _, steps, motion = self.solve(lambda: .0004)
         self.assertLessEqual(steps, 600)
         self.assertGreater(motion, 10.)
+
+    def test_unstable_result_names_step_and_displacement(self):
+        start = np.zeros((4, 3), np.float32)
+        check_stable(start, start, 1)
+        moved = start.copy()
+        moved[0, 1] = 25
+        with self.assertRaisesRegex(ValueError, 'at step 222, largest displacement 25000 mm$'):
+            check_stable(moved, start, 222)
+        moved[1] = np.nan
+        with self.assertRaisesRegex(ValueError, '25000 mm, 1 of 4 vertices lost$'):
+            check_stable(moved, start, 222)
+        moved[0, 1] = 1e30
+        with self.assertRaisesRegex(ValueError, 'over 1 km') as caught:
+            check_stable(moved, start, 222)
+        self.assertLess(len(str(caught.exception)), 160)
+        with self.assertRaisesRegex(ValueError, 'no valid positions'):
+            check_stable(np.full((4, 3), np.nan, np.float32), start, 3)
 
 
 if __name__ == '__main__':

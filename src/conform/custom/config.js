@@ -1,7 +1,12 @@
 // Body and optional face solve options for 3D scan targets.
 // Image landmarks and viewport constraints belong to the camera workflow.
-import {faceVertexCount,controlGroups,pipelines,maskNames} from './presets.js'
+import {faceVertexCount,controlGroups,pipelines,maskNames,customKeypoints,customFaceLandmarks} from './presets.js'
 import {packViews} from './camera.js'
+import {scanSlot} from './regions.js'
+import {anchorTable} from './anchors.js'
+
+export const pinAnchors=anchorTable(customKeypoints,54412,faceVertexCount)
+export const cameraAnchors=anchorTable(customFaceLandmarks,faceVertexCount,faceVertexCount)
 
 export const customDefaults=Object.freeze({
   iterations:13, icp:70, icpEnd:70, icpCurve:0, icpTol:50, icpTolEnd:50, icpTolCurve:0,
@@ -220,7 +225,7 @@ export function prepareFit(b,positionsCm,triangles,options={}){
     ...(manual.iterations&&manual.applyNeckSeamSmoothing?[{...manual,kind:3,name:'AdaptNeck',mask:-1}]:[]),
     ...(solveFace?[{kind:1,name:'Face',mask:-1,settings:faceDefaults}]:[]),
     ...(solveFace&&manual.applyNeckSeamSmoothing?[{...manual,kind:3,name:'AdaptNeck',mask:-1}]:[]),
-    {kind:4,name:'Refine',mask:maskNames.indexOf(pipeline==='body'?'body_only':'full_refinement'),settings:refinementDefaults}
+    {kind:4,name:'Refine',mask:scanSlot(maskNames,pipeline==='body'?'bodySurface':'wholeSurface'),settings:refinementDefaults}
   ]
   const stages=[]
   for(const s of steps){

@@ -40,7 +40,7 @@ function edges(body,long) {
 // The hem follows the average heading of the thighs rather than world down.
 function guide(m,bones,length,long) {
   const {positions:p,joints:j}=m
-  const waist=m.samples[4].map(([i,k,l,a,b,c])=>get(p,i).multiplyScalar(a).addScaledVector(get(p,k),b).addScaledVector(get(p,l),c))
+  const waist=m.tapes.waist.samples.map(([i,k,l,a,b,c])=>get(p,i).multiplyScalar(a).addScaledVector(get(p,k),b).addScaledVector(get(p,l),c))
   const top=waist.reduce((v,x)=>v.add(x),V()).multiplyScalar(1/waist.length)
   const up=V()
   for(let i=0;i<waist.length;i++)up.add(waist[i].clone().sub(top).cross(waist[(i+1)%waist.length].clone().sub(top)))

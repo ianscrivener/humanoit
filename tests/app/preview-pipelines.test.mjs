@@ -128,3 +128,17 @@ test('reject invalid saved pipeline fields before they reach WebGL or SVG',()=>{
     assert.throws(()=>normalizeProject({...state,look:{...state.look,pipelineSettings:data}}),/Invalid|Unknown/)
   }
 })
+
+test('realistic pigment separation survives a native archive and stays absent when disabled',async()=>{
+  const s=project('neutral'),real=activePipeline(s.look)
+  assert.equal(real.id,'realistic')
+  assert.equal(pipelineValues(real,s.look).dermisSplit,false)
+  for(const enabled of [true,false]){
+    setPipelineValues(s.look,real,{diffusion:54,deepDiffusion:true,dermisSplit:enabled})
+    const {look}=await readProject(await bundle(s))
+    assert.equal(resolvePipeline(look).look.realisticShading.dermisSplit,enabled)
+    assert.deepEqual(look.pipelineSettings.realistic,
+      {diffusion:54,deepDiffusion:true,...(enabled&&{dermisSplit:true})})
+  }
+  assert.throws(()=>setPipelineValues(s.look,real,{dermisSplit:'true'}),/Invalid Realistic/)
+})

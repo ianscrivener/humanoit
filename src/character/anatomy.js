@@ -21,7 +21,7 @@ export function activationMasks(b){
   return {regionNames:names,masks:new Uint8Array(values.buffer)}
 }
 
-export function twistJoints(jointNames){
+export function twistJoints(jointNames,distribution){
   const twists={}
   for(const side of ['_l','_r']){
     const id=(name)=>jointNames.indexOf(name+side)
@@ -35,5 +35,23 @@ export function twistJoints(jointNames){
   }
   if(Object.hasOwn(twists,-1)||Object.values(twists).some(t=>Object.values(t).some(([ids])=>ids.includes(-1))))
     throw Error('Missing twist joint')
+  // Older profiles use the default interpolation. A fitted profile supplies
+  // one complete set of weights by helper name so indices can stay local.
+  if(distribution!==undefined){
+    const weights=distribution?.weights
+    if(distribution?.version!==1||!weights||typeof weights!=='object'||Array.isArray(weights))
+      throw Error('Invalid twist distribution')
+    let count=0
+    for(const rules of Object.values(twists))for(const [ids,values] of Object.values(rules)){
+      for(const [i,id] of ids.entries()){
+        const name=jointNames[id],v=weights[name]
+        if(!Object.hasOwn(weights,name)||!Number.isFinite(v)||v<0||v>1||(i&&v<=values[i-1]))
+          throw Error('Invalid twist weight')
+        values[i]=v
+        count++
+      }
+    }
+    if(Object.keys(weights).length!==count)throw Error('Unknown twist weight')
+  }
   return twists
 }

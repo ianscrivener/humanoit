@@ -1,0 +1,4 @@
+.community-share label{gap:4px}
+.community-share input{width:100%;border:1px solid var(--pg-border-2);padding:5px 8px;background:var(--fill);border-radius:4px}
+.community-share [role=alert]{color:var(--strong)}
+.community-share a,.content-package a{color:inherit}

@@ -1,4 +1,5 @@
 import {Box3,Vector3} from 'three'
+import {headLandmarks} from '../epic/head-landmarks.js'
 import {headFrame} from '../head/projection.js'
 import {allExpressionPresets} from '../head/catalog.js'
 
@@ -21,8 +22,8 @@ export function gazeChanged(before,after){
 // Same space as the portrait attachments: the eyes are detached and
 // follow the welded cheeks, brow and nose, not the viewport camera.
 function frame(points){
-  const middle=new Vector3().fromArray(points,3*9958).lerp(new Vector3().fromArray(points,3*15954),.5)
-  return headFrame(points).setPosition(middle)
+  const middle=new Vector3().fromArray(points,3*headLandmarks.left.cheek).lerp(new Vector3().fromArray(points,3*headLandmarks.right.cheek),.5)
+  return headFrame(points,headLandmarks).setPosition(middle)
 }
 function eyeFrames({head,positions}){
   if(!head?.eyeLeft?.length||!head.eyeRight?.length)return null

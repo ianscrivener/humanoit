@@ -1,6 +1,6 @@
 // Normal compression is superseded by a newer edit. At the maximum delay
 // freeze one requested snapshot and let new requests start the next batch.
-export function projectAutosave(ctx,store,recovery,fingerprint,pack,commit){
+export function projectAutosave(ctx,store,recovery,fingerprint,pack,commit,same=Object.is){
   let pending,sealed,timer,running=false
   const last=new WeakMap(),failures=new WeakMap()
   function cancel(){
@@ -52,7 +52,7 @@ export function projectAutosave(ctx,store,recovery,fingerprint,pack,commit){
     try{
       if(!valid(ticket))return cancel()
       if(busy()){ticket.due=Date.now()+500;return}
-      if(ticket.signature!==fingerprint(ctx.s))return cancel()
+      if(!same(ticket.signature,fingerprint(ctx.s)))return cancel()
       if(Date.now()>=ticket.first+20000)sealed=ticket
       const snapshot=ctx.snapshot(true)
       const bytes=await pack(snapshot)
@@ -61,7 +61,7 @@ export function projectAutosave(ctx,store,recovery,fingerprint,pack,commit){
       if(busy()){pending.due=Date.now()+500;return}
       // A later acknowledged edit has its own recovery record. Never commit
       // across an unrelated change (e.g. Undo with no corresponding request).
-      if(pending.signature!==fingerprint(ctx.s))return cancel()
+      if(!same(pending.signature,fingerprint(ctx.s)))return cancel()
       await commit(ticket,snapshot,bytes)
       if(pending===ticket)completed(ticket.origin)
       else if(sealed===ticket&&pending){

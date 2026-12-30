@@ -1,3 +1,5 @@
+import {seededLashRows} from '../character/lash-layout.js'
+import {sampleLashCells,lashNormals} from '../character/lash-surface.js'
 import {normals} from '../math/mesh.js'
 import {applyLashSlot} from '../studio/material-slots.js'
 import {dentition} from './dentition.js'
@@ -9,14 +11,15 @@ import {lashRoot,projectEyeMargins} from './cornea.js'
 import * as T from 'three'
 import {random,smooth} from './surface.js'
 
-function refresh(geo){
+function refresh(geo,fans){
   geo.attributes.position.needsUpdate=true
   // These are densely packed indexed triangles. Reuse the normal buffer
   // directly when the face changes on every sample.
   const {position}=geo.attributes
   if(!geo.attributes.normal)geo.setAttribute('normal',new T.BufferAttribute(new Float32Array(position.array.length),3).setUsage(T.DynamicDrawUsage))
   const normal=geo.attributes.normal
-  normals(position.array,geo.index.array,normal.array)
+  if(fans)lashNormals(fans,position.array,normal.array)
+  else normals(position.array,geo.index.array,normal.array)
   normal.needsUpdate=true
   geo.computeBoundingSphere()
   if(geo.boundingBox)geo.computeBoundingBox()
@@ -60,13 +63,14 @@ function globe(obj,key,layout){
   }
 }
 
-function updatePositions(g,vertex,src){
+function updatePositions(g,vertex,src,fans){
   const dst=g.attributes.position.array
   for(let i=0,k=0;i<vertex.length;i++){
     const v=vertex[i]*3
     dst[k++]=src[v];dst[k++]=src[v+1];dst[k++]=src[v+2]
   }
-  refresh(g)
+  if(fans)sampleLashCells(fans,dst,3)
+  refresh(g,fans)
   // The atlas can collapse both corners of a tapered tip into one point.
   // Borrow a non-degenerate neighbour's normal for those vertices only.
   if(g.userData.lashBindings){
@@ -136,13 +140,11 @@ function lashClusters(refs,{lashBase,strips},segments){
 // strip follows the LOD0 eyelash rig and the selected shape variation.
 export function lashFibres(group,head,data){
   const fallback=group.getObjectByName('Lashes')
-  const {strips,stripTop,stripCounts}=head.layout
+  const {strips}=head.layout
   const rand=random(218782)
   const refs=[],uv=[],index=[],rgb=[]
   const segments=10
-  let cursor=0
-  for(let s=0;s<stripCounts.length;s++){
-    const top=stripTop[s],steps=stripCounts[s]
+  for(const {cursor,steps,top} of seededLashRows(head.layout)){
     const count=top?2+(rand()<.32?1:0):1+(rand()<.49?1:0)
     for(let i=0;i<count;i++){
       const across=(i+.11+rand()*.78)/count
@@ -158,12 +160,12 @@ export function lashFibres(group,head,data){
         if(k)index.push(v-2,v-1,v,v-1,v+1,v)
       }
     }
-    cursor+=steps*2
   }
   const g=geometry(rgb,new Uint16Array(index),new Float32Array(uv),new Float32Array(rgb))
   const cluster=lashClusters(refs,head.layout,segments)
   const obj=new T.Mesh(g,fallback.material)
   obj.name='Articulated lashes'
+  obj.lashRows=refs.map(ref=>ref.top)
   obj.receiveShadow=true
   fallback.parent.add(obj)
   let detailed

@@ -1,5 +1,5 @@
 import {apparelDecision,checkApparelEvidence,isApparel,isPiece as piece,proofSlot,restartApparel,updateApparel} from './apparel.js'
-import {checkHeadEvidence,faceViews,recordHeadVerdict} from './head.js'
+import {acceptHead,checkHeadEvidence,faceViews,recordHeadVerdict} from './head.js'
 
 // Stable across wizards so an older uploaded guide can't masquerade as the built-in one.
 export const fittingTemplateId='7e77cde2-ee69-4998-b9fc-e30656dea6bf'
@@ -296,8 +296,9 @@ function transition(state,event){
     return next
   }
   if(type==='acceptDraft'){
-    check(isApparel(node.id),'Choose a garment or Clothing.')
-    apparelDecision(nodes,node,event,revision)
+    check(isApparel(node.id)||node.id==='head','Choose Head, a garment or Clothing.')
+    if(node.id==='head')acceptHead(node,event,revision)
+    else apparelDecision(nodes,node,event,revision)
     node.status='approved'
     unlock(nodes)
     return next
@@ -340,6 +341,7 @@ function transition(state,event){
         // The artist may already have explained the problem in this chat.
         if(event.text?.trim()||images.length)post(node,'user')
         node.decision='rejected'
+        delete node.accepted
         node.status='ready'
         node.summary='Rejected. Read the latest feedback and submit a revised comparison.'
         delete node.legacyReview

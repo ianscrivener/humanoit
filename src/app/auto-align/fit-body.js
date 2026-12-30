@@ -1,3 +1,4 @@
+import {bodyControl} from '../../character/body-controls.js'
 import {fitProfile} from './fit-profile.js'
 import {fitGlutes} from './fit-glutes.js'
 import {fitNeck} from './fit-neck.js'
@@ -32,12 +33,13 @@ export async function fitBody(ctx,original,views,modes,progress,pinnedState){
     }
   }
   const baseline=scores(model(original))
+  const stature=bodyControl(ctx.body,'height',{metric:true})
   for(const mode of modes){
     if(mode==='glutes')continue
     await progress('Preparing '+mode+' fit',true)
     const m=model(state)
     const before=scores(m)
-    const height=m.creatorValues?.[0]
+    const height=stature&&m.creatorValues?.[stature.id]
     for(const view of views)view.sample(m)
     const pose=mode==='pose'
     const controls=pose?poseControls(ctx,state,views,support):bodyControls(ctx,state,m,views)
@@ -68,7 +70,7 @@ export async function fitBody(ctx,original,views,modes,progress,pinnedState){
       }
       // A single image scale cannot determine stature. Counteract
       // indirect changes through correlated leg and torso sliders.
-      if(!pose&&height!=null)residual.push((m.creatorValues[0]-height)*2)
+      if(!pose&&height!=null)residual.push((m.creatorValues[stature.id]-height)*2)
       return {model:m,residual}
     },(pass,i,n)=>progress('Fitting '+mode+' · pass '+(pass+1)+(n?' · '+(i+1)+'/'+n:'')))
     const {start,count}=result

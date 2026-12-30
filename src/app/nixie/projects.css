@@ -739,6 +739,8 @@ dialog.pg-project-launcher:not([open]),dialog.pg-project-modal:not([open]){displ
   .pg-welcome-brand img{width:24px;height:24px}
 }
 .pg-welcome-aside{overflow-y:auto}
+.pg-safe-graphics{display:flex;align-items:center;gap:7px;margin-top:10px;color:var(--pg-text-2);font-size:12px;cursor:pointer}
+.pg-safe-graphics input{margin:0;accent-color:var(--pg-accent)}
 .pg-welcome-more{display:flex;gap:6px;margin-top:12px}
 .pg-welcome-more .link[aria-pressed=true]{color:var(--pg-accent-2)}
 .pg-welcome-start-btn[aria-pressed=true] .pg-welcome-start-icon{color:var(--pg-accent-2)}

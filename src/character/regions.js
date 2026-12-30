@@ -1,3 +1,4 @@
+import {controlFrame} from './body-tree.js'
 // A cubic transition depends on sagittal symmetry, height, depth and
 // relative motion. Vanish at both endpoints so other regions are unaffected.
 export function neckFeatures(base,id,w){
@@ -67,8 +68,8 @@ export function characterRegions(body){
   const parents=body.parents
   for(let j=0;j<body.jointNames.length;j++){
     energy.fill(0)
+    const parent=parents?controlFrame(body,j):-1
     for(let i=0;i<count;i++){
-      const parent=parents?.[j]??-1
       for(let k=0;k<3;k++){
         const inherited=parent<0?0:jointBasis[(3*parent+k)*count+i]
         energy[channel[shapeCount+i]]+=(jointBasis[(3*j+k)*count+i]-inherited)**2

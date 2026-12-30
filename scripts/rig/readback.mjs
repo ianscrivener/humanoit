@@ -16,6 +16,7 @@ import {calculate} from '../../src/app/models.js'
 import {loadClip} from '../../src/motion/clip.js'
 import {animateIdentity} from '../../src/motion/frame.js'
 import {HEAD} from '../../src/head/archive.js'
+import {headLandmarks} from '../../src/epic/head-landmarks.js'
 import {headFrame} from '../../src/head/index.js'
 import {dentition} from '../../src/portrait/dentition.js'
 import {follower} from '../../src/portrait/surface.js'
@@ -48,7 +49,7 @@ const p=new T.Vector3(),v=p.clone(),q=p.clone(),w=new T.Quaternion(),r=w.clone()
 const lookup=new Int32Array(base.positions.length/3).fill(-1)
 for(const [i,key] of b.baseIndex.entries())lookup[key]=i
 const group=new T.Group(),follow=follower(b.anchor,group)
-const rot=new T.Matrix3().setFromMatrix4(base.rest.headProjection?new T.Matrix4().fromArray(base.rest.headProjection):headFrame(base.restPositions).multiply(headFrame(b.anchor).invert()))
+const rot=new T.Matrix3().setFromMatrix4(base.rest.headProjection?new T.Matrix4().fromArray(base.rest.headProjection):headFrame(base.restPositions,headLandmarks).multiply(headFrame(b.anchor,headLandmarks).invert()))
 const obj={file,bind:{},poses:{},clips:{}}
 function errors(surface,rest,from,to,step=1){
  let n=0,sum=0,max=0,idx=-1,disp=0

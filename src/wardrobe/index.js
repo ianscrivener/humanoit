@@ -1,4 +1,5 @@
 import {Group} from 'three'
+import {garmentSupport} from '../clothing/support.js'
 import {createTailored} from './tailor.js'
 import {contactLimit} from './ease.js'
 import {createSatin} from './satin.js'
@@ -24,6 +25,7 @@ export function createWardrobe(body){
   let disposed=false
   function add(slot,id,m,look,limit,coat){
     if(!id||id==='none')return
+    if(id!=='custom'&&garmentSupport(body,m,{type:id}).status!=='available')return
     if(id!=='custom'&&!stock.has(id)&&factories[id])stock.set(id,factories[id](body))
     const piece=id==='custom'?imports.get(slot):stock.get(id)
     if(!piece)return

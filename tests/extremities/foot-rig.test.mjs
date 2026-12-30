@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {resolveAsset} from '../../services/epic-paths.mjs'
 import {readEpic} from '../../src/epic/archive.js'
+import {attachSoles} from '../../src/epic/soles.js'
 import {createShape} from '../../src/epic/shape.js'
 import {createPoser,loadPoseSkin,createBindCleanup} from '../../src/posing/index.js'
 import {createFootCapture} from '../../src/extremities/capture.js'
@@ -12,6 +13,7 @@ import {toes} from '../../src/extremities/controls.js'
 
 const bytes=file=>readFileSync(resolveAsset('public/'+file))
 const body=await readEpic({bytes:bytes('epic/form-v1.bin')})
+attachSoles(body)
 body.poseSkin=await loadPoseSkin({bytes:bytes('posing/skin-v1.bin')})
 const rest=createBindCleanup(body)(createShape(body).fit({}))
 const capture=createFootCapture(body,{rest})

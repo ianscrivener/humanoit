@@ -2,6 +2,7 @@
 
 Uses the NeDO learned optimizer. Simulation geometry is in metres, Y up.
 """
+import base64
 import contextlib
 import json
 import sys
@@ -337,6 +338,12 @@ def solve(job):
     return result
 
 
+def field(value, dtype):
+    if isinstance(value, str):
+        return np.frombuffer(base64.b64decode(value, validate=True), dtype=dtype)
+    return value
+
+
 def solve_job(job):
     if 'motion' in job:
         from knit_motion import bake_motion
@@ -345,8 +352,8 @@ def solve_job(job):
     if job['type'] not in ('jacket', 'sweater', 'knitCrew', 'hoodie'):
         raise ValueError('Choose a jacket, sweater or pullover')
     knit = job['type'] != 'jacket'
-    p, f = mesh(job['positions'], job['indices'])
-    body = Body(job['bodyPositions'], job['bodyIndices'])
+    p, f = mesh(field(job['positions'], '<f4'), field(job['indices'], '<u4'))
+    body = Body(field(job['bodyPositions'], '<f4'), field(job['bodyIndices'], '<u4'))
     regions, (rest, faces, zones, grip), pullover = pattern(job, p, f)
     if pullover is not None and 'supports' in job:
         body = Supports(body, job['supports'])

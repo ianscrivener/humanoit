@@ -10,6 +10,7 @@ import {photoGuide} from './precision-reference.js'
 import {digitSamples} from './digit-measure.js'
 import {handles,handleDrag,screenMove} from './face-gizmo.js'
 import {landmarkPicker} from './landmark-picker.js'
+import {landmarkPosition} from '../head/landmark-support.js'
 import {readStroke} from '../head/strokes.js'
 import {regionName} from './blend.js'
 import * as T from 'three'
@@ -232,9 +233,9 @@ export function overlay(ctx,root){
     let out='',selected=''
     for(const mark of markers){
       const {id,vertex,mirror}=mark
-      const a=point(m.positions,vertex)
+      landmarkPosition(p,m.positions,mark)
+      const a=pos(p.x,p.y,p.z)
       if(!visible(a))continue
-      p.fromArray(m.positions,3*vertex)
       normal.fromArray(m.normals,3*vertex)
       facing.copy(cam).sub(p).normalize()
       const active=id===ctx.marker,paired=ctx.s.head.symmetry&&mirror===ctx.marker
@@ -422,7 +423,8 @@ export function overlay(ctx,root){
       window.removeEventListener('blur',end);window.removeEventListener('keydown',end,true)
       orbit.enabled=enabled;dragging=false;dragKey=undefined
       if(edited&&e.type!=='pointerup'&&ctx.pending){
-        ctx.s.head=ctx.pending.s.head;ctx.pending=null
+        // Undo entries share the press state. Live edits need their own copy.
+        ctx.s.head=structuredClone(ctx.pending.s.head);ctx.pending=null
         ctx.draw();ctx.panel(true);ctx.repaint()
       }
       else if(edited)ctx.edit(()=>{},'end',{panel:!sculpt})

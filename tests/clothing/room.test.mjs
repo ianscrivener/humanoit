@@ -11,8 +11,9 @@ import {templates} from '../../src/clothing/wardrobe.js'
 import {bodyPacket,packetFromProject,readWearer,restore} from '../../scripts/fit/room-packet.mjs'
 import {render,scene} from '../../scripts/fit/room-render.mjs'
 
+const tapes={waist:{cm:70,samples:[[0,1,2,.25,.25,.5]]}}
 const packet=bodyPacket({jointNames:['head'],triangles:[0,1,2]},{
-  positions:[-.5,0,0,.5,0,0,0,1,0],joints:[0,.5,0],rotations:[0,0,0,1],stature:169})
+  positions:[-.5,0,0,.5,0,0,0,1,0],joints:[0,.5,0],rotations:[0,0,0,1],stature:169,tapes})
 const part={region:'trim',positions:[-150,0,40,150,0,40,0,125,40],indices:[0,1,2]}
 const item={type:'projectProp',id:'pin',geometry:{version:1,anchor:'head',parts:[part]}}
 const file={version:1,items:[item,{...item,id:'second'}]}
@@ -28,6 +29,7 @@ test('archive loading strips pose without touching original',async()=>{
 })
 
 test('packet contains body sections and transforms in mm and detects changes',()=>{
+  assert.equal(packet.dimensions.waistY,500)
   assert.deepEqual(packet.joints[0].xyz,[0,500,0])
   assert.deepEqual(packet.sections.find(row=>row.y===500).segments,[250,0,-250,0])
   assert.equal(restore(JSON.parse(JSON.stringify(packet))).ref.joints[1],.5)
@@ -79,7 +81,7 @@ test('packetFromProject accepts installed and embedded athletic sources and reje
       assert.equal(pose,'a')
       assert.equal(detail.muscleDefinition,35)
       return {positions:[-.5,0,0,.5,0,0,0,1,detail.muscleDefinition/1000],
-        joints:[.2,.8,0,.6,.8,0],rotations:[0,0,0,1,0,0,0,1],stature:169}
+        joints:[.2,.8,0,.6,.8,0],rotations:[0,0,0,1,0,0,0,1],stature:169,tapes}
     }
   }
   const create=athletic=>packetFromProject(archive,async()=>({root,library:{},athletic}))
@@ -92,7 +94,7 @@ test('packetFromProject accepts installed and embedded athletic sources and reje
 
 test('reject malformed frames before slicing or serializing and on restore even with a valid hash',()=>{
   const body={jointNames:['head'],triangles:[0,1,2]}
-  const ref={positions:[0,0,0,1,0,0,0,1,0],joints:[0,1,0],rotations:[0,0,0,1],stature:169}
+  const ref={positions:[0,0,0,1,0,0,0,1,0],joints:[0,1,0],rotations:[0,0,0,1],stature:169,tapes}
   assert.throws(()=>bodyPacket(body,{...ref,joints:[0,NaN,0]}),/joint/)
   assert.throws(()=>bodyPacket(body,{...ref,rotations:[0,0,Infinity,1]}),/joint/)
   assert.throws(()=>bodyPacket(body,{...ref,stature:Infinity}),/dimensions/)

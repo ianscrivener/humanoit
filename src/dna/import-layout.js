@@ -64,27 +64,77 @@ async function solvers(layers,face){
   return t
 }
 
-// Separate body files use their own vertex numbers, including a shared neck
-// seam. Match each quad to the editor's welded surface, one corner ahead.
-export function bodyCorrespondence(quads,topology,count){
+// Separate body DNA numbers the neck seam independently. Its quad corners
+// start one step ahead of the welded surface. Only the incoming vertex IDs
+// are translated here. The editor's geometry is never changed.
+export function bodyCorrespondence(quads,topology,count,subdivided=false){
   const r=new Reader(topology),size=r.u32()
   requireDNA(size<=topology.length/12,'Invalid vertex table.')
   const ids=Uint32Array.from({length:size},()=>r.u32())
   for(let i=0;i<2;i++){r.expect(size);r.take(size*4)}
   const n=r.u32(),start=quads.length-4*n
   requireDNA(start>=0,'Missing body surface.')
-  const map=new Uint16Array(count).fill(65535)
-  for(let i=start;i<quads.length;i+=4){
+  const source=new Uint32Array(n*4)
+  for(let i=0;i<source.length;i+=4){
     r.expect(4,'quad corner')
     for(let j=0;j<4;j++){
-      const v=ids[r.u32()],w=quads[i+(j+1)%4]
-      requireDNA(v<count&&w<65535&&(map[v]===65535||map[v]===w),'Incompatible body correspondence.')
-      map[v]=w
+      const v=ids[r.u32()]
+      requireDNA(v<count,'Incompatible body correspondence.')
+      source[i+(j+1)%4]=v
     }
   }
   r.done()
+  const map=new Uint16Array(count).fill(65535)
+  function bind(v,w){
+    requireDNA(w<65535&&(map[v]===65535||map[v]===w),'Incompatible body correspondence.')
+    map[v]=w
+  }
+  if(subdivided)matchBodyRings(source,quads.subarray(start),bind)
+  else for(let i=0;i<source.length;i++)bind(source[i],quads[start+i])
   requireDNA(!map.includes(65535),'Incomplete body surface.')
   return map
+}
+
+// Subdivision keeps polygon centers in point order but rotates each ring
+// independently. Identify the rotation by the neighboring center across
+// each edge. A single occurrence of an edge denotes the open neck seam.
+function matchBodyRings(source,target,bind){
+  function rings(q){
+    const list=[],adjacent=new Map()
+    for(let i=0;i<q.length;){
+      const center=q[i+2],id=list.length+1
+      const n=q[i+7]===center?4:3
+      const corners=[],mids=[]
+      for(let j=0;j<n;j++,i+=4){
+        const at=k=>q[i+(k+(n===4?j:0))%4]
+        requireDNA(at(2)===center,'Invalid subdivision center.')
+        corners.push(at(0))
+        const m=at(1)
+        mids.push(m)
+        adjacent.set(m,(adjacent.get(m)??0)+id)
+      }
+      for(let j=0;j<n;j++){
+        const k=i-4*n+4*j+(3+(n===4?j:0))%4
+        requireDNA(q[k]===mids[(j+n-1)%n],'Invalid subdivision edge.')
+      }
+      list.push({id,center,corners,mids})
+    }
+    for(const r of list)r.neighbors=r.mids.map(m=>adjacent.get(m)-r.id)
+    return list
+  }
+  const before=rings(source),after=rings(target)
+  requireDNA(before.length===after.length,'Different body subdivisions.')
+  for(const [i,a] of before.entries()){
+    const b=after[i],n=a.mids.length
+    const shifts=b.neighbors.map((_,k)=>k).filter(k=>a.neighbors.every((v,j)=>v===b.neighbors[(j+k)%n]))
+    requireDNA(n===b.mids.length&&shifts.length===1,'Ambiguous body correspondence.')
+    bind(a.center,b.center)
+    for(let j=0;j<n;j++){
+      const k=(j+shifts[0])%n
+      bind(a.corners[j],b.corners[k])
+      bind(a.mids[j],b.mids[k])
+    }
+  }
 }
 
 const combinedUV=[453944,117984,42632,12400]
@@ -135,7 +185,10 @@ export async function bodyImportLayout(layers,body,fixed){
   r.done()
   if(!fixed)requireDNA(await digest(await Promise.all(checks))===geometry[variant],'Incompatible body surface.')
   if(separate){
-    t.bodyIndex0=bodyCorrespondence(body.quads,t.body0Topology,counts[0])
+    // DNA numbers the original subdivision rings. Neither fitted edge
+    // revision changes those vertex IDs, but both can break a ring.
+    const source=body.chartSource??body
+    t.bodyIndex0=bodyCorrespondence(source.quads,t.body0Topology,counts[0],body.nativeOnly)
     requireDNA(await fingerprint(t.bodyIndex0)==='2773c14e2719393950bb5df5ba12eb2edc45fefce7835acec9fe026f9566afae','Incompatible body order.')
   }
   return t
@@ -162,8 +215,8 @@ export async function faceImportLayout(layers){
   t.rotation=joints.xyz(n,720)
   joints.done()
   if(!await standardRotation(t.defn)){
-    const {converted}=await import('../character/compatibility.js')
-    t.rotation=(await converted('face-schema')).rotation
+    const {referenceRotation}=await import('../character/project-migration.js')
+    t.rotation=await referenceRotation()
   }
   const names=new TextDecoder().decode(prefix).match(/\w+_lod\d_mesh/g)
   requireDNA(names?.length===50,'Invalid face mesh names.')

@@ -1,3 +1,4 @@
+import {mirrorVertex} from './symmetry.js'
 import {createSculpt} from './sculpt.js'
 
 // Every drag starts from its own immutable BeginDragState. Store its actual
@@ -54,7 +55,7 @@ export function makeStrokeTool(db,listing,identity){
       // The high-weight neighbouring pins are a Humanoit extension.
       // Never reinterpret an earlier stroke using this algorithm.
       const targets=new Map([[mark.vertex,d]])
-      if(sym&&mirror!==mark.id)targets.set(db.mirror[mark.vertex],[-d[0],d[1],d[2]])
+      if(sym&&mirror!==mark.id)targets.set(mirrorVertex(db,mark.vertex),[-d[0],d[1],d[2]])
       pinnedSolve(state,markers,targets,before)
     }else{
       if(!db.dmt)throw Error('Wait for the Creator solver to finish loading.')

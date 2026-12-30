@@ -14,8 +14,8 @@ export async function bakeMotion(body,model,state,clip,{start=0,end=clip.length,
   // output rate. Fractional samples must not alter the next source tick.
   let tick=0,frame
   const evaluate=t=>{
-    const source=player.pose(t,t===0)
-    return settings?dynamics.step(source,settings,tools,t):source
+    if(!settings)return player.pose(t,t===0)
+    return dynamics.step(player.forDynamics(t,t===0),settings,tools,t)
   }
   for(let i=0;i<frames;i++){
     const t=start+i/fps
@@ -43,7 +43,7 @@ export async function solveContacts(body,model,state,clip,settings,tools,progres
   for(let i=0;i<frames;i++){
     const time=i/fps
     before.push({contact:dynamics.snapshot()??null,cages:player.physics?.snapshot()})
-    const source=player.pose(time,i===0)
+    const source=player.forDynamics(time,i===0)
     const {loads,feet,touch}=dynamics.step(source,settings,tools,time).dynamics
     samples.push({loads,pads:feet.map(f=>f.padLoad),touch:touch.count})
     if(i%15===0)await progress?.(i+1,frames)

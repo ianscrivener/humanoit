@@ -1,3 +1,6 @@
+import {validAge} from '../character/age.js'
+import {faceWraps} from '../head/operations.js'
+import {checkWrap} from '../head/wrap.js'
 // The optional metadata only restores editor controls. Native geometry,
 // joints, UVs, normal vectors, skinning and behavior always come first.
 const field='forma.body.v1'
@@ -8,11 +11,32 @@ const safeText=t=>typeof t==='string'&&t.length<=128&&!/[<>\x00-\x1f\x7f]/.test(
 const nativeKey=t=>typeof t==='string'&&/^ue:[A-Za-z0-9_-]{1,95}$/.test(t)
 const linkedFace=t=>typeof t==='string'&&/^dna:[0-9a-f]{64}$/.test(t)
 const safeKey=k=>nativeKey(k)||linkedFace(k)||/^[A-Za-z0-9][\w.-]{0,95}$/.test(k)&&!['constructor','prototype'].includes(k)
-export function settings(value,depth=0){
+export function settings(value,depth=0,wraps){
+  if(wraps?.has(value))return true
   if(depth>8)return false
-  if(Array.isArray(value))return value.length<=1024&&value.every(t=>settings(t,depth+1))
-  if(record(value))return Object.entries(value).every(([key,t])=>safeKey(key)&&settings(t,depth+1))
+  if(Array.isArray(value))return value.length<=1024&&value.every(t=>settings(t,depth+1,wraps))
+  if(record(value))return Object.entries(value).every(([key,t])=>safeKey(key)&&settings(t,depth+1,wraps))
   return value===null||typeof value==='boolean'||finite(value,1e5)||nativeKey(value)||linkedFace(value)||(safeText(value)&&/^[a-zA-Z0-9 #._-]*$/.test(value))
+}
+export function validHeadSettings(value){
+  const wraps=faceWraps(value)
+  try{for(const layer of wraps)checkWrap(layer)}catch{return false}
+  return settings(value,0,wraps)
+}
+// Keep the usual 64 KiB editor budget. Only checked offsets may occupy
+// additional space in a descriptor. Body and face DNA have the same
+// one-MiB text limit. The records contain only ASCII.
+export const descriptorLimit=1024*1024
+export function withinBudget(record,text,face=false){
+  if(text.length<=65536)return true
+  const head=face?record.head:record.state?.head
+  if(!head||text.length>descriptorLimit)return false
+  const wraps=faceWraps(head)
+  if(!wraps.size&&!(face&&head.localSmoothing))return false
+  return JSON.stringify(record,function(key,value){
+    if(key==='wrap'&&wraps.has(value)||face&&key==='localSmoothing'&&this===head)return
+    return value
+  }).length<=65536
 }
 const fields=['version','engine','preset','name','targets','prior','detail','pose','amount','correctives','angles','translations','reference','blend','look','head','digits',
   'ranges','custom','clean','parametric','bodyDelta','solved','sourceRaw','poseAngles','poseOffsets','poseGround','fittedArms','scale','measurements','camera','material']
@@ -29,7 +53,8 @@ function projectState(b,s){
   if(s.translations!=null&&(!record(s.translations)||!Object.entries(s.translations).every(([k,v])=>b.jointNames.includes(k)&&vector(v,3,4))))return null
   if(s.poseOffsets!=null&&(!record(s.poseOffsets)||!Object.entries(s.poseOffsets).every(([k,v])=>
     b.jointNames.includes(k)&&vector(v,6,4)&&v.slice(3).every(x=>x>-.99))))return null
-  if(!record(s.detail)||!settings(s.detail)||!settings(s.digits??null)||!settings(s.head??null))return null
+  if(!record(s.detail)||!settings(s.detail)||!settings(s.digits??null)||!validHeadSettings(s.head??null))return null
+  if('age' in s.detail&&!validAge(s.detail.age))return null
   if(linkedFace(s.head?.preset)&&!b.head?.hasIdentity?.(s.head.preset))return null
   if(!record(s.blend)||!finite(s.blend.amount,100)||!safeText(s.blend.region))return null
   const design=Object.hasOwn(b.presets,s.blend.key)
@@ -62,16 +87,16 @@ export async function metadata(b,m,state,layers){
   const prior=Array.from(m.rest?.x??b.fitter.fitter.fromRaw(m.raw))
   if(!vector(prior,b.fitter.fitter.D,100))return result
   const hashes=await Promise.all(['defn','geom','bhvr'].map(k=>hash(layers[k])))
-  const text=JSON.stringify({hashes,prior,state:projectState(b,state)})
-  if(text.length<65536)result.set(field,text)
+  const data={hashes,prior,state:projectState(b,state)},text=JSON.stringify(data)
+  if(withinBudget(data,text))result.set(field,text)
   return result
 }
 export async function restore(b,descriptor,layers){
   const raw=descriptor.meta.get(field)
-  if(!raw||raw.length>65536)return {}
+  if(!raw||raw.length>descriptorLimit)return {}
   try{
     const data=JSON.parse(raw)
-    if(!vector(data.prior,b.fitter.fitter.D,100))return {}
+    if(!vector(data.prior,b.fitter.fitter.D,100)||!withinBudget(data,raw))return {}
     const hashes=await Promise.all(['defn','geom','bhvr'].map(k=>hash(layers.get(k).payload)))
     if(!hashes.every((v,i)=>v===data.hashes[i]))return {}
     return {prior:data.prior,state:projectState(b,data.state)}

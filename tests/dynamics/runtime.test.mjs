@@ -1,9 +1,12 @@
+import {lowerLeg} from '../../src/extremities/lower-leg.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {rig} from '../../scripts/qa/shape.mjs'
 import {calculate,project} from '../../src/app/models.js'
 import {createDynamics,profile} from '../../src/dynamics/engine.js'
 import {openBake} from '../../src/dynamics/cache.js'
+import {animateIdentity} from '../../src/motion/frame.js'
+import {footTests} from '../../src/motion/foot-tests.js'
 
 const body=await rig(),state=project('asian'),model=calculate(body,state)
 const maxDiff=(a,b)=>a.reduce((m,x,i)=>Math.max(m,Math.abs(x-b[i])),0)
@@ -23,6 +26,26 @@ test('both feet carry load, toe joints move, authored geometry is preserved',()=
   assert.deepEqual(j,model.joints)
   assert.ok(sim.step(model,{lateral:85}).dynamics.loads[0]>1.7)
   assert.equal(profile({weight:900}).weight,300)
+})
+
+test('a changed face buffer does not apply sole compression twice',()=>{
+  const s=project('asian')
+  s.digits={left:{padResponse:100,padCompression:80,ankleFlex:-22,archFlex:12},right:{}}
+  const m=calculate(body,s)
+  assert.ok(m.plantarRest?.length)
+  const before=m.positions.slice(),raw=before.slice()
+  for(const {indices,samples} of m.plantarRest){
+    indices.forEach((k,i)=>raw.set(samples.subarray(i*3,i*3+3),k))
+  }
+  const once=createDynamics(body,m).step({...m,positions:raw,plantarRest:undefined},{})
+  const sim=createDynamics(body,m)
+  for(const positions of [m.positions,m.positions.slice()]){
+    sim.reset()
+    const frame=sim.step({...m,positions},{})
+    assert.equal(maxDiff(once.positions,frame.positions),0)
+    assert.equal(maxDiff(once.normals,frame.normals),0)
+    assert.deepEqual(positions,before)
+  }
 })
 
 test('flight, manual support and time-local load keys',()=>{
@@ -85,6 +108,28 @@ test('local refinement shares edge samples, preserves UV seams and leaves distan
   assert.deepEqual(released.normals,shading)
 })
 
+test('whole-body support is a checkpointed readout, not a force applied to the pose',()=>{
+  const sim=createDynamics(body,model),plain=createDynamics(body,model)
+  const trial={supportAudit:{carriedMass:10,carrySide:24,carryForward:4}}
+  for(const time of [0,.01,.03]){
+    const snapshot=sim.snapshot()
+    const before=plain.step(model,{self:false},{},time)
+    const after=sim.step(model,{self:false},trial,time)
+    assert.deepEqual(after.positions,before.positions)
+    assert.deepEqual(after.joints,before.joints)
+    assert.deepEqual(after.dynamics.loads,before.dynamics.loads)
+    const support=after.dynamics.support
+    assert.equal(support.body.time,time===.03 ? .01 : 0)
+    assert.ok(!before.dynamics.support)
+    assert.ok(Math.abs(support.body.mass-80)<.001)
+    assert.ok(Math.abs(support.applied.force[1]-80*9.81)<.01)
+    assert.ok(support.ankles[0].vertical>support.ankles[1].vertical)
+    sim.restore(snapshot)
+    assert.deepEqual(sim.step(model,{self:false},trial,time).dynamics.support,support)
+  }
+  assert.ok(!sim.step(model,{self:false},{},.04).dynamics.support)
+})
+
 test('ring stays continuous through the knee and tools share a single patch',()=>{
   const sim=createDynamics(body,model),ring={key:'thigh_l',t:1,width:30,depth:2.5}
   const high=sim.step(model,{},{ring}).refinement.positions.slice()
@@ -114,4 +159,70 @@ test('moving refined surfaces round trip with changing topology and a released f
     assert.ok(maxDiff(surface.positions,expected[i])<.00005)
     assert.ok(surface.normals.every(Number.isFinite))
   }
+})
+
+test('a held calf probe spends its depth once, releases and restores from the same checkpoint',async()=>{
+  const projectState=project('neutral')
+  for(const key of ['left','right'])
+    Object.assign(projectState.digits[key],{calfResponse:100,calfMass:33})
+  const m=calculate(body,projectState)
+  const leg=lowerLeg(body,m.rest,0)
+  const cost=p=>12*(p.t-.63)**2+1+p.b
+  const k=leg.points.reduce((a,b)=>cost(a)<cost(b)?a:b).k
+  const probe={vertex:k/3,depth:5,radius:27,balance:true}
+  const sim=createDynamics(body,m),free=createDynamics(body,m)
+  for(let i=0;i<29;i++){
+    const target=free.step(m,{self:false,calfVolume:true},{},i/60)
+    const tools=i>=3&&i<=16?{probe}:{}
+    const previous=sim.snapshot()
+    const at=()=>sim.step(m,{self:false,calfVolume:true},tools,i/60)
+    const frame=at(),[l,r]=frame.calfMotion
+    let depth=0
+    for(let j=k;j<k+3;j++)depth+=(target.positions[j]-frame.positions[j])*target.normals[j]
+    if(tools.probe){
+      const patch=frame.dynamics.probe.tissue
+      assert.ok(patch.force>0&&patch.travel>0&&patch.center>0&&patch.center<.005)
+      assert.ok(Math.abs(depth-.005)<.0004)
+      assert.ok(l.volume.cover.minJ>.36&&!r.volume.cover.contact)
+    }
+    if(i===12){
+      const original=frame.positions.slice()
+      sim.restore(previous)
+      assert.deepEqual(at().positions,original)
+    }
+    if(i===28)assert.ok(Math.abs(depth)<.0002)
+  }
+})
+
+test('a live body can defer its calf solve, but not a captured contact or a plain preview',()=>{
+  const s=project('asian')
+  s.dynamics={calfVolume:true,self:false}
+  Object.assign(s.digits.left,{calfResponse:100,calfDefinition:45,padResponse:85})
+  const m=calculate(body,s)
+  const clip={body:true,external:true,sampler:()=>()=>({}),bind:()=>(t,d)=>{
+    d[9*body.jointNames.indexOf('calf_l')+3]=.18*Math.sin(8*t)
+    d[1]=.01*Math.sin(12*t)
+  }}
+  const player=sample=>animateIdentity(body,m,s,sample,{faceTrack:false})
+  for(const toeSpring of [0,60]){
+    s.digits.left.toeSpring=toeSpring
+    const plain=player(clip),live=player(clip)
+    const a=createDynamics(body,m),b=createDynamics(body,m)
+    for(const [t,volume] of [[0,true],[.02,true],[.04,false],[.06,true]]){
+      s.dynamics.calfVolume=volume
+      const pose=plain.pose(t),source=live.forDynamics(t)
+      assert.equal(!!pose.calfMotion[0].volume,volume)
+      assert.ok(!source.calfMotion)
+      const base=a.step(pose,s.dynamics,{},t),f=b.step(source,s.dynamics,{},t)
+      assert.ok(!f.pendingLegs&&!f.calfMotion[1])
+      assert.equal(!!f.calfMotion[0].volume,volume)
+      assert.deepEqual(f.joints,base.joints)
+      assert.deepEqual(f.dynamics.loads,base.dynamics.loads)
+      assert.ok(maxDiff(f.positions,base.positions)<.000001)
+      assert.ok(maxDiff(f.normals,base.normals)<.0001)
+    }
+    assert.ok(live.pose(.06,true).calfMotion[0].volume)
+  }
+  const kneel=player(footTests.FootKneel).forDynamics(2,true)
+  assert.ok(kneel.footsie&&kneel.calfMotion[0].volume&&!kneel.pendingLegs)
 })

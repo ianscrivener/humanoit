@@ -1,21 +1,23 @@
+import {mirrorVertex} from './symmetry.js'
 import {nativeIdentity} from './library.js'
 import {HEAD} from './archive.js'
+import {landmarkSupports} from './landmark-support.js'
 const regionNames={
   skullTop:'Crown',skullSide:'Temple',skullBack:'Back of head',forhead:'Brow ridge',
   forheadTop:'Forehead',cheekbone:'Cheekbone',cheek:'Cheek',eye:'Eye',ear:'Ear',
   mouth:'Mouth',chin:'Chin',jaw:'Jaw',nose:'Nose',neck:'Neck'
 }
 const features={
-  2879:'Lower lip',2909:'Upper lip',2935:'Nasal bridge',2949:'Forehead',2982:'Under chin',
-  2988:'Throat',3022:'Occiput',3027:'Upper nape',3033:'Nape',3121:'Lower lip contour',
-  3667:'Smile line',3891:'Outer eye corner',4019:'Inner eye corner',4050:'Upper lid',
-  4384:'Earlobe',5111:'Cheekbone',5117:'Inner brow',5118:'Brow tail',5120:'Brow arch',
-  5239:'Forehead side',5339:'Jaw angle',5369:'Cheek',5542:'Chin width',6099:'Upper lip contour',
-  6135:'Mouth corner',6405:'Lip line',7518:'Outer lid fold',7547:'Inner lid fold',
-  7636:'Lower lid',8020:'Lower helix',8143:'Upper helix',9819:'Nasal root',9921:'Zygomatic arch',
-  10731:'Cranial width',10985:'Jaw line',11424:'Nostril wing',11754:'Neck width',
-  12691:'Lip seal',16044:'Glabella',16642:'Crown',16958:'Chin point',17088:'Nose tip',
-  17148:'Nose base',22111:'Tragus',22588:'Nose sidewall',23051:'Temple',23251:'Occipital width'
+  landmark_05:'Lower lip',landmark_06:'Upper lip',landmark_07:'Nasal bridge',landmark_08:'Forehead',landmark_09:'Under chin',
+  landmark_20:'Throat',landmark_21:'Occiput',landmark_22:'Upper nape',landmark_23:'Nape',landmark_24:'Lower lip contour',
+  landmark_25:'Smile line',landmark_26:'Outer eye corner',landmark_27:'Inner eye corner',landmark_28:'Upper lid',
+  landmark_29:'Earlobe',landmark_30:'Cheekbone',landmark_31:'Inner brow',landmark_32:'Brow tail',landmark_33:'Brow arch',
+  landmark_34:'Forehead side',landmark_35:'Jaw angle',landmark_36:'Cheek',landmark_37:'Chin width',landmark_38:'Upper lip contour',
+  landmark_39:'Mouth corner',landmark_40:'Lip line',landmark_41:'Outer lid fold',landmark_42:'Inner lid fold',
+  landmark_43:'Lower lid',landmark_44:'Lower helix',landmark_45:'Upper helix',landmark_46:'Nasal root',landmark_47:'Zygomatic arch',
+  landmark_48:'Cranial width',landmark_49:'Jaw line',landmark_50:'Nostril wing',landmark_51:'Neck width',
+  landmark_55:'Lip seal',landmark_63:'Glabella',landmark_64:'Crown',landmark_66:'Chin point',landmark_68:'Nose tip',
+  landmark_69:'Nose base',landmark_76:'Tragus',landmark_77:'Nose sidewall',landmark_78:'Temple',landmark_79:'Occipital width'
 }
 const title=id=>regionNames[id.replace(/_[LR]$/,'')]||id
 const suffix=id=>id.endsWith('_L')?' · L':id.endsWith('_R')?' · R':''
@@ -38,12 +40,18 @@ function limits(db,p){
 }
 export function markerSet(db){
   const gizmos=[]
+  if(db.patches[0].border)db.markerSamples=landmarkSupports(db)
+  const sample=mark=>{
+    const support=db.markerSamples?.get(mark.vertex)
+    if(support)mark.support=support
+    return mark
+  }
   for(const p of db.patches){
     const vertex=db.markers['gizmo_'+p.id]
     p.mirror=other(p.id)
     if(db.bounds)p.limits=limits(db,p)
     if(vertex===undefined)continue
-    gizmos.push({id:p.id,vertex,label:title(p.id)+suffix(p.id),mirror:p.mirror,region:p.id,limits:p.limits})
+    gizmos.push(sample({id:p.id,vertex,label:title(p.id)+suffix(p.id),mirror:p.mirror,region:p.id,limits:p.limits}))
   }
   const base=Object.entries(db.markers).filter(([name])=>name.startsWith('landmark_')).sort(([a],[b])=>a.localeCompare(b))
   const original=new Map(base.map(([id,v])=>[v,id]))
@@ -64,26 +72,26 @@ export function markerSet(db){
     for(const item of added){
       const v=Number(item?.vertex??item)
       add(v)
-      if(symmetry)add(db.mirror[v])
+      if(symmetry)add(mirrorVertex(db,v))
     }
     const omit=new Set(removed.map(String))
     const out=[]
     for(const [vertex,id] of ids){
-      const opposite=db.mirror[vertex]
+      const opposite=mirrorVertex(db,vertex)
       const mirror=ids.get(opposite)
       if(omit.has(id)||omit.has(String(vertex))||(symmetry&&(omit.has(mirror)||omit.has(String(opposite)))))continue
       const region=db.patches[db.strongest[vertex]].id
       const side=opposite===vertex?'':db.native[3*vertex]>0?' · L':' · R'
-      const name=features[vertex]||features[opposite]||title(region)+' '+vertex
-      out.push({id,vertex,mirror,region,label:name+side,custom:!original.has(vertex)})
+      const name=features[original.get(vertex)]||features[original.get(opposite)]||title(region)+' '+vertex
+      out.push(sample({id,vertex,mirror,region,label:name+side,custom:!original.has(vertex)}))
     }
     key=next;cache=out
     return out
   }
   const keyFor=v=>original.get(v)||'vertex_'+v
   function pair(v){
-    if(!Number.isInteger(v)||v<0||v>=HEAD||db.mirror[v]>=HEAD||db.mirror[db.mirror[v]]!==v)throw Error('Choose a point on the editable face.')
-    const other=db.mirror[v]
+    const other=mirrorVertex(db,v)
+    if(!Number.isInteger(v)||v<0||v>=HEAD||other>=HEAD||mirrorVertex(db,other)!==v)throw Error('Choose a point on the editable face.')
     return v===other?[v]:[v,other]
   }
   function writeLayout(h,v,add){
@@ -105,22 +113,22 @@ export function markerSet(db){
 }
 
 export function measurements(db){
-  const points=db.points
+  const {points,markers}=db
   const gauges=[
-    ['headWidth','Head width',10731,16739],
-    ['faceHeight','Forehead to chin',2949,16958],
-    ['cheekWidth','Cheekbone span',9921,15919],
-    ['jawWidth','Jaw width',5339,2268],
+    ['headWidth','Head width',markers.landmark_48,markers.landmark_65],
+    ['faceHeight','Forehead to chin',markers.landmark_08,markers.landmark_66],
+    ['cheekWidth','Cheekbone span',markers.landmark_47,markers.landmark_62],
+    ['jawWidth','Jaw width',markers.landmark_35,markers.landmark_02],
     ['innerEyes','Inner eye distance',points.pt_eye_corner_inner_l,points.pt_eye_corner_inner_r],
     ['outerEyes','Outer eye distance',points.pt_eye_corner_outer_l,points.pt_eye_corner_outer_r],
     ['eyeWidthL','Eye width · L',points.pt_eye_corner_inner_l,points.pt_eye_corner_outer_l],
     ['eyeWidthR','Eye width · R',points.pt_eye_corner_inner_r,points.pt_eye_corner_outer_r],
-    ['noseLength','Nose bridge to tip',2935,17088],
-    ['noseWidth','Nose width',11424,17468],
+    ['noseLength','Nose bridge to tip',markers.landmark_07,markers.landmark_68],
+    ['noseWidth','Nose width',markers.landmark_50,markers.landmark_70],
     ['mouthWidth','Mouth width',points.pt_mouth_corner_l,points.pt_mouth_corner_r],
     ['lipHeight','Lip height',points.pt_lip_upper_outer_m,points.pt_lip_lower_outer_m],
-    ['philtrum','Philtrum length',17148,points.pt_lip_upper_outer_m],
-    ['chinHeight','Chin height',2879,16958]
+    ['philtrum','Philtrum length',markers.landmark_69,points.pt_lip_upper_outer_m],
+    ['chinHeight','Chin height',markers.landmark_05,markers.landmark_66]
   ]
   return m=>{
     const p=m.positions

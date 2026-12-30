@@ -1,13 +1,14 @@
 import {BufferAttribute,BufferGeometry,Vector3} from 'three'
-import {normals} from '../math/mesh.js'
+import {surfaceNormals} from '../character/surface-flow.js'
 import {HEAD} from '../head/archive.js'
 
-// Calculate normal deltas on the welded source topology. The exported UV
+// Calculate normal deltas on the fitted welded mesh. The exported UV
 // split copies are identical, including the seams around the ears and lips.
 export function shapeNormals(g,b,m){
   if(!g.morphAttributes.position?.length)return
   const ids=b.baseIndex,base=m.positions,temp=base.slice(),normal=new Float32Array(base.length)
-  const src=normals(base,b.triangles)
+  const field=surfaceNormals(b)
+  const src=field(base)
   g.morphAttributes.normal=g.morphAttributes.position.map(attr=>{
     const delta=attr.array
     for(let i=0;i<ids.length;i++){
@@ -15,7 +16,7 @@ export function shapeNormals(g,b,m){
       if(k>=HEAD*3)continue
       for(let t=0;t<3;t++)temp[k+t]=base[k+t]+delta[i*3+t]
     }
-    normals(temp,b.triangles,normal)
+    field(temp,normal)
     const dst=new Float32Array(delta.length)
     for(let i=0;i<ids.length;i++){
       const k=ids[i]*3

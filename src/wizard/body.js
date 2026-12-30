@@ -3,6 +3,12 @@ import {pinned} from '../app/fit-targets.js'
 const portrait=name=>['neck_01','neck_02','head'].includes(name)
 const poseKeys=['angles','translations','poseOffsets']
 const extras=['poseGround','fittedArms','footContact','keepRootHeight']
+// Stances a new project can start with. An untouched default is not an
+// artist's stance. Any joint edit, offset or strength change still is.
+const defaultStances=['t','relaxed','asianReference','asianFitted',undefined]
+// Height, fat, sex and muscle describe the whole body. They stay fixed
+// in a fit without holding any single contour.
+const globalPins=['body.0','body.27','body.28','body.29']
 
 export function bodyInputs(s){
   const pins=Object.keys(s.targets??{}).filter(id=>pinned(s,id)).map(id=>'body.'+id)
@@ -10,7 +16,7 @@ export function bodyInputs(s){
   if(s.poseOffsets&&!Object.keys(s.poseOffsets).length)offsets.push('poseOffsets')
   for(const key of extras)if(s[key]!=null)offsets.push(key)
   if((s.amount??100)!==100)offsets.push('amount')
-  if(!['t','relaxed',undefined].includes(s.pose))offsets.push('pose')
+  if(!defaultStances.includes(s.pose))offsets.push('pose')
   return {pins,offsets,pose:s.pose??'unknown',amount:s.amount??100,
     keepPose:offsets.some(path=>!path.startsWith('angles.')||!portrait(path.slice(7)))}
 }
@@ -43,7 +49,7 @@ function bodyStep(ctx,node,inputs,solve){
     label='Body locked'
     action.push('Open an editable, unrigged working copy.')
   }else{
-    const constrained=inputs.pins.length||inputs.keepPose
+    const constrained=inputs.keepPose||inputs.pins.some(id=>!globalPins.includes(id))
     label=rejected?'Revise Body':!solve?'Fit Body':solve.applied?'Verify Body fit':'Investigate unchanged Body'
     if(constrained){
       if(inputs.keepPose&&inputs.pose!=='t')action.push('Draft uses a neutral T without these joint corrections. Fit and save a full T on your working copy before review.')

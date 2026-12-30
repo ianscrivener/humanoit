@@ -1,3 +1,4 @@
+import {globalScale,fittedHeight} from '../character/global-scale.js'
 import {surveyReport} from '../survey/index.js'
 import {point} from '../survey/slices.js'
 
@@ -14,6 +15,9 @@ export function measurementRows({body:b,s,model:m,bounds},diagnostics){
     rows.push({...calculated,id:'face.'+g.id,group:'Face',label:g.label,unit:'mm',fitted:g.value,value:g.value})
   if(s.engine==='epic')for(const r of surveyReport(b,m,{diagnostics}))
     rows.push({...calculated,id:'survey.'+r.id,group:'Survey · '+r.status,label:r.label,unit:r.unit,value:r.value??null})
+  const scale=globalScale(s),height=fittedHeight(b,m)
+  if(scale!==1&&Number.isFinite(height))
+    rows.push({...calculated,id:'output.height',group:'Output',label:'Scaled height',unit:'cm',value:height*scale})
   return rows
 }
 
@@ -32,7 +36,13 @@ export function measurementReport(ctx){
     if(typeof entry==='number')vertex('body.'+key,key,entry)
     else for(const [name,index] of Object.entries(entry))vertex('body.'+key+'.'+name,key+' '+name,index)
   }
-  for(const {name,index} of body.keypoints??[])vertex('body.'+name,name,index)
+  for(const {name,index,anchor} of body.keypoints??[]){
+    if(!anchor)vertex('body.'+name,name,index)
+    else{
+      const [i,j,k,a,b,c]=anchor,p=model.positions
+      add('body.'+name,name,[0,1,2].map(q=>1000*(p[3*i+q]*a+p[3*j+q]*b+p[3*k+q]*c)))
+    }
+  }
   for(const {id,label,vertex:index} of body.head?.markers(s.head)??[])vertex('face.'+id,label,index)
   return {measurements,landmarks,space:'posed',unit:'mm',up:'Y'}
 }

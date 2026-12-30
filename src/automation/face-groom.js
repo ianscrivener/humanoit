@@ -12,6 +12,9 @@ function revision({s}){
   return revisions.get(s).id
 }
 
+export {revision as groomRevision}
+export function forgetBrushView(ctx){views.delete(ctx.s)}
+
 function list(ctx){
   const {look}=ctx.s
   return {revision:revision(ctx),enabled:look.faceFidelity===true,

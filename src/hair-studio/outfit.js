@@ -1,3 +1,4 @@
+import {supportedGarments} from '../clothing/support.js'
 import {surfaceFamily} from '../clothing/definitions.js'
 import {fullFitKey} from '../clothing/drape.js'
 import {createLayer} from '../clothing/layers.js'
@@ -10,7 +11,9 @@ import {garmentSurfaces} from './contact.js'
 // a project that has never been shown dressed. Never alter the playhead.
 export function fittedOutfit(ctx,records,make=createLayer){
   let saved
-  function worn(){return ctx.s.wardrobe?.items.filter(item=>item.visible&&surfaceFamily(item)!=='jewelry')??[]}
+  function worn(frame){
+    return supportedGarments(ctx,frame).filter(item=>item.visible&&surfaceFamily(item)!=='jewelry')
+  }
   function key(frame,items){
     return JSON.stringify([frame.rotations&&fullFitKey(frame.rotations),frame.joints&&fullFitKey(frame.joints),
       items.map(i=>[i.id,i.type,i.side,i.pattern,i.drape?.key,Object.values(i.regions).map(r=>[r.fit,r.physical,r.contact])])])
@@ -23,7 +26,7 @@ export function fittedOutfit(ctx,records,make=createLayer){
     if(frame.preview)return
     // Live clips move the same vertex buffers. Dynamic uses its own group.
     if(frame.loadPreview||frame.hairPlayback||ctx.motion.active){saved=null;return}
-    const items=worn()
+    const items=worn(frame)
     if(!items.length){saved=null;return}
     const layers=[]
     // Match layer creation order and detached fitting, inside to outside.
@@ -35,7 +38,7 @@ export function fittedOutfit(ctx,records,make=createLayer){
     saved={key:key(frame,items),rest:frame.rest,layers}
   }
   function read(frame){
-    const items=worn()
+    const items=worn(frame)
     if(!items.length){saved=null;return []}
     const id=key(frame,items)
     if(saved?.rest===frame.rest&&saved?.key===id)return saved.layers
@@ -71,7 +74,7 @@ export function fittedOutfit(ctx,records,make=createLayer){
         result.set(id,fit)
       }
     }
-    if(frame&&ctx.s.look?.clothing===false&&worn().some(item=>fitted(item.id))){
+    if(frame&&ctx.s.look?.clothing===false&&worn(frame).some(item=>fitted(item.id))){
       read(frame)
       for(const fit of saved?.fits??[])result.set(fit.id,fit)
     }

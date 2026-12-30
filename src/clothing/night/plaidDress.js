@@ -1,6 +1,6 @@
 // A bias-cut sundress with a folded V neckline, a fitted midriff and two
 // offset handkerchief skirts. All pattern dimensions are in wearer's mm.
-import {CatmullRomCurve3,DataTexture,LinearFilter,LinearMipmapLinearFilter,RepeatWrapping,SRGBColorSpace,Vector3} from 'three'
+import {CatmullRomCurve3,DataTexture,LinearFilter,LinearMipmapLinearFilter,RepeatWrapping,SRGBColorSpace,Texture,Vector3} from 'three'
 import {waistHeight} from '../pattern-fit.js'
 import {bodyColliders} from '../cloth-contact.js'
 import {bell,crease,grid,mix,settle,smooth,tape} from '../sand-finish.js'
@@ -75,9 +75,9 @@ function tartan(){
   t.needsUpdate=true
   return t
 }
-let plaid,users=0
-export function finish(material){
-  material.map=plaid??=tartan()
+let plaid,placeholder,users=0
+export function finish(material,region,{precompile}={}){
+  material.map=precompile?placeholder??=new Texture():plaid??=tartan()
   const compile=material.onBeforeCompile,baseKey=material.customProgramCacheKey()
   material.customProgramCacheKey=()=>baseKey+'-bias-twill'
   material.onBeforeCompile=shader=>{
@@ -110,6 +110,7 @@ export function finish(material){
         }
       `)
   }
+  if(precompile)return
   users++
   function release(){
     material.removeEventListener('dispose',release)

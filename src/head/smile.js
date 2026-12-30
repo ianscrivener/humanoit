@@ -1,3 +1,4 @@
+import {cheekSites} from './symmetry.js'
 import {HEAD} from './archive.js'
 
 // Corrective in the welded template's millimetre frame. Cache the weights
@@ -47,7 +48,7 @@ export function cheekCorrective(rest,mirror){
   const patches=[]
   for(const sign of [1,-1]){
     const point=id=>3*(sign>0?id:mirror?.[id])
-    const nose=point(11424),corner=point(6135),cheek=point(5111)
+    const [nose,corner,cheek]=cheekSites.map(point)
     const x0=sign*rest[nose],x1=sign*rest[corner]
     const y0=rest[nose+1],y1=rest[corner+1],height=y0-y1
     if(!(height>.008&&height<.07&&x1>.008&&x1<.06&&x0>0))continue

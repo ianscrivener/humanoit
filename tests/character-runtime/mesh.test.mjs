@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { auditMesh } from '../../scripts/character-runtime/validator.mjs'
+import { auditMesh } from '../../src/character/audit-mesh.js'
 
 const CUBE = [0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7]
 const mesh = (...faces) => new Uint32Array(faces.flat())

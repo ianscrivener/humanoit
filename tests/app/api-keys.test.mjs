@@ -59,6 +59,72 @@ test('settings route requires local same-origin writes and returns only booleans
   assert.equal(read.headers.get('cache-control'),'no-store')
   assert.deepEqual(await read.json(),status)
   assert.deepEqual(await (await post({gemini:null})).json(),{gemini:false,tripo:true})
+  assert.deepEqual(await (await post({meshy:'meshy-fixture',meshyEnabled:true})).json(),
+    {gemini:false,tripo:true,meshy:true,meshyEnabled:true})
+  assert.deepEqual(await (await post({meshy:null})).json(),{gemini:false,tripo:true,meshyEnabled:true})
+})
+
+test('Meshy requires opt-in and consent, deduplicates paid work, and retrieves a validated GLB',async t=>{
+  const {root,store}=await fixture(t)
+  const env=providerConfig({},store),dir=join(root,'jobs')
+  const calls=[]
+  const glb=Buffer.alloc(12)
+  glb.write('glTF')
+  glb.writeUInt32LE(2,4)
+  glb.writeUInt32LE(glb.length,8)
+  let asset=glb,modelUrl='https://assets.example.test/model.glb',status='IN_PROGRESS'
+  const fetcher=async(url,opts)=>{
+    calls.push({url:String(url),opts})
+    if(url==='https://api.meshy.ai/openapi/v2/image-to-3d')return Response.json({id:'meshy-task'},{status:202,headers:{'Retry-After':'7'}})
+    if(url==='https://api.meshy.ai/openapi/v2/tasks/meshy-task')
+      return Response.json({status,progress:40,output:{model_urls:{glb:modelUrl}}})
+    if(String(url)===modelUrl)return new Response(asset)
+    throw Error('Unexpected URL')
+  }
+  const service=createService(env,dir,fetcher)
+  const input={provider:'meshy',requestId:crypto.randomUUID(),image:'data:image/png;base64,AAAA'}
+  store.save({meshy:'test-meshy'})
+  assert.equal(service.status.meshy,false)
+  await assert.rejects(service.submit('shape',{...input,approved:true}),/Enable Meshy/)
+  store.save({meshyEnabled:true})
+  assert.equal(service.status.meshy,true)
+  await assert.rejects(service.submit('shape',input),/Approve/)
+  await assert.rejects(service.submit('shape',{...input,approved:true,image:'https://example.test/photo.png'}),/PNG or JPEG/)
+  assert.deepEqual(calls,[])
+  const approved={...input,approved:true}
+  const saved={task:'meshy-task',retryAfter:7}
+  assert.deepEqual(await Promise.all([service.submit('shape',approved),service.submit('shape',approved)]),[saved,saved])
+  assert.deepEqual(await createService(env,dir,fetcher).submit('shape',approved),saved)
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].opts.headers.Authorization,'Bearer test-meshy')
+  assert.match(calls[0].opts.headers['User-Agent'],/^humanoit\/\d/)
+  assert.deepEqual(JSON.parse(calls[0].opts.body),
+    {image_url:input.image,ai_model:'latest',should_texture:false,should_remesh:true,target_polycount:100000,target_formats:['glb']})
+  await assert.rejects(service.poll('../meshy-task','meshy'),/Invalid Meshy job/)
+  assert.deepEqual(await service.poll(saved.task,'meshy'),{progress:40,retryAfter:5})
+  status='FAILED'
+  await assert.rejects(service.poll(saved.task,'meshy'),/did not succeed/)
+  status='SUCCEEDED'
+  assert.deepEqual(await service.poll(saved.task,'meshy'),glb)
+  assert.equal(calls.at(-1).opts.headers.Authorization,undefined)
+  asset='glTF'
+  await assert.rejects(service.poll(saved.task,'meshy'),/Expected a binary GLB/)
+  modelUrl='http://assets.example.test/model.glb'
+  await assert.rejects(service.poll(saved.task,'meshy'),/Invalid Meshy model URL/)
+  store.save({meshyEnabled:false})
+  await assert.rejects(service.poll(saved.task,'meshy'),/Enable Meshy/)
+})
+
+test('an uncertain Meshy submission is not repeated after a restart',async t=>{
+  const {root,store}=await fixture(t)
+  store.save({meshy:'test-meshy',meshyEnabled:true})
+  const env=providerConfig({},store),dir=join(root,'jobs')
+  const input={provider:'meshy',approved:true,requestId:crypto.randomUUID(),image:'data:image/png;base64,AAAA'}
+  let attempts=0
+  const fetcher=async()=>{attempts++;throw Error('Lost response')}
+  await assert.rejects(createService(env,dir,fetcher).submit('shape',input),/Lost response/)
+  await assert.rejects(createService(env,dir,fetcher).submit('shape',input),/submission uncertain/)
+  assert.equal(attempts,1)
 })
 
 test('live hair and lip services use saved keys, ignore legacy keys and pick up removals',async t=>{

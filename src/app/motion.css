@@ -45,6 +45,13 @@
 .motion-list .motion-item[aria-pressed=true]{color:var(--strong);background:var(--soft);border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
 .motion-list .ic{width:12px}
 .motion-list .motion-seconds{margin-left:auto;opacity:.84}
+.prompt-text{width:100%;resize:vertical;min-height:58px;background:var(--fill);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px 8px;font:inherit;font-size:12px;line-height:1.4}
+.prompt-panel a{color:var(--strong);text-underline-offset:3px}
+.prompt-row{display:flex;align-items:center;gap:8px}
+.prompt-length{display:flex;flex:none;align-items:center;gap:6px;font-size:11px;color:var(--sub)}
+.prompt-seconds{width:44px;height:27px;background:var(--fill);color:var(--ink);border:1px solid var(--line);border-radius:4px;text-align:right;padding:0 6px}
+.motion-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.motion-item .motion-seconds{flex:none}
 .motion-panel{container-type:inline-size}
 @container (max-width:279px){.motion-list:not(.technical) .motion-seconds,.motion-look .ic{display:none}.motion-look{gap:2px}.motion-buttons .tool{width:24px}.motion-buttons .select{margin-left:1px}.motion-frames,.motion-clock{font-size:9px}}
 

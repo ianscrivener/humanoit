@@ -17,7 +17,8 @@ import './studio.css'
 import {download,button,tool,h,div,span,select,clamp,pressed,attr,$} from '../app/ui.js'
 import {faceBalance} from './balance/panel.js'
 import {createViewport} from './viewport.js'
-import {faceDocument,faceJSON,readFaceFile,parseFace,sharedKey,draftKey} from './document.js'
+import {knownEngine} from '../app/studio-presets.js'
+import {faceDocument,faceJSON,readFaceFile,openFaceDocument,parseFace,sharedKey,draftKey} from './document.js'
 import {groups,curves,definition,locationName,newPoints} from './features.js'
 import {appearanceControls} from '../portrait/complexion.js'
 import {maxPoints} from '../head/precision.js'
@@ -43,6 +44,7 @@ const slot=()=>photos[Math.abs(view.yaw)>.9?1:0]
 let gizmo,stage,head,view,doc,tab='Points',group='Eyes',active=3896,mirror=true,visible=true,add=false,clay=false,expression='',align=false,drag,baseline=false
 let balance,proposal
 let undo=[],redo=[],previous,lastDocument,frame=0,dirty=true
+let keepDraft=false
 const layer=()=>doc.head.precision
 const pair=id=>head.mirrorVertex(id)
 const value=id=>layer().points[id]??[0,0,0,definition.get(id)?.r??definition.get(pair(id))?.r??22]
@@ -66,7 +68,8 @@ function checkpoint(){
   const next=JSON.stringify(doc)
   if(next!==previous){
     if(previous){undo.push(previous);if(undo.length>80)undo.shift()}
-    redo=[];previous=next;localStorage.setItem(draftKey,next)
+    redo=[];previous=next
+    if(!keepDraft)localStorage.setItem(draftKey,next)
   }
   $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length
 }
@@ -75,7 +78,7 @@ function travel(back){
   if(!list.length)return
   ;(back?redo:undo).push(previous)
   previous=list.pop();doc=JSON.parse(previous);header()
-  localStorage.setItem(draftKey,previous)
+  if(!keepDraft)localStorage.setItem(draftKey,previous)
   update()
 }
 function update(){checkpoint();title.value=doc.name;inspector();paint()}
@@ -84,7 +87,7 @@ function paint(shape=true){
   if(frame)return
   frame=requestAnimationFrame(()=>{
     frame=0
-    if(dirty)stage.fit(proposal?{...doc,head:proposal}:baseline?{...doc,head:{...doc.head,precision:null,anatomy:null}}:doc,expression,clay)
+    if(dirty)stage.fit(proposal?{...doc,head:proposal}:baseline?{...doc,head:{...doc.head,precision:null,anatomy:null,wrap:undefined}}:doc,expression,clay)
     dirty=false
     stage.render()
     gizmo.update()
@@ -426,7 +429,7 @@ function header(){
   const open=tool('FileUp','Import face',()=>file('.json',async f=>{
     const data=await readFaceFile(f)
     await head.enableCreator()
-    doc=parseFace(data,head);dentalReturn=undefined;expression='';header();update()
+    doc=await openFaceDocument(data,head);dentalReturn=undefined;expression='';header();update()
   }))
   const exp=tool('Download','Export face',()=>{
     try{download(faceJSON(doc),doc.name+'.face.json','application/json')}
@@ -517,9 +520,16 @@ async function boot(){
   if(params.has('region')){chooseRegion(params.get('region'));tab='Shape'}
   try{
     const raw=params.has('from')?localStorage.getItem('forma.face.entry'):localStorage.getItem(draftKey)
-    if(raw){await head.enableCreator();doc=parseFace(JSON.parse(raw),head)}
-    if(params.has('from'))doc.look.hair='none'
-  }catch(e){notify('Could not restore this face. '+e.message)}
+    if(raw){await head.enableCreator();doc=await openFaceDocument(JSON.parse(raw),head)}
+    if(params.has('from')){
+      doc.look.hair='none'
+      keepDraft=knownEngine(JSON.parse(localStorage.getItem(draftKey)))!=='epic'
+      if(keepDraft)notify('Draft autosave is off to preserve a face from another engine.')
+    }
+  }catch(e){
+    keepDraft=true
+    notify('Could not restore this face. '+e.message+' Draft autosave is off.')
+  }
   const bar=h('header');bar.id='bar'
   const base=div('base');base.id='base'
   host.append(img,overlay)

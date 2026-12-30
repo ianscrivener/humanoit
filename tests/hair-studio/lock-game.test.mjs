@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {unzipSync,strFromU8,unzlibSync} from 'fflate'
-import {Quaternion,Vector3} from 'three'
+import {Group,Quaternion,Vector3} from 'three'
 import {chunks} from '../../src/rig/sparse.js'
 import {N,stride,settings} from '../../src/hair-studio/curves.js'
 import {buildLocks} from '../../src/hair-studio/locks/build.js'
 import {gamePackage,staticMesh} from '../../src/hair-studio/locks/game.js'
+import {withBakedHair} from '../../src/hair-studio/bake.js'
 import {frameFringe,midCoverage} from '../../src/hair-studio/locks/game-core.js'
 import {gameRig,clipFor} from '../../src/hair-studio/locks/game-rig.js'
 
@@ -234,4 +235,36 @@ test('mid-distance masks retain loose sections and neighbors in shell gaps while
     .025,1.62,.01,.045,1.62,.01,.14,1.62,.01,.16,1.62,.01,.14,1.49,.01,.16,1.49,.01)
   const cards={positions,cards:[{first:0,count:2,columns:2},{first:2,count:6,columns:2}]}
   assert.deepEqual([...midCoverage(cards,core)],[1,1,1,1,0,0,1,1])
+})
+
+// A static viewport retains the last rendered frame until the stage is redrawn.
+// Use the real fitted-card mesh and Three scene objects, not a private groom.
+for(const outcome of ['success','cancel','error']){
+  test(`baked export restores and renders the original groom on ${outcome}`,async()=>{
+    const parent=new Group(),root=new Group(),renders=[]
+    parent.add(root)
+    const studio={root,locks:bake,ensureLocks:async()=>bake,view:{fibers}}
+    const ctx={s:{look},stage:{figure:{studio},render(){renders.push({visible:root.visible,children:parent.children.length})}}}
+    const failure=new Error('export failed')
+    const action=()=>withBakedHair(ctx,async()=>{
+      assert.equal(root.visible,false)
+      assert.equal(parent.children.length,2)
+      ctx.stage.render()
+      if(outcome==='error')throw failure
+      return outcome==='success'
+    })
+    if(outcome==='error')await assert.rejects(action,(err)=>err===failure)
+    else assert.equal(await action(),outcome==='success')
+    assert.equal(root.visible,true)
+    assert.deepEqual(parent.children,[root])
+    assert.deepEqual(renders,[{visible:false,children:2},{visible:true,children:1}])
+  })
+}
+
+test('baked export does not refresh or change a deliberately hidden groom',async()=>{
+  const parent=new Group(),root=new Group();root.visible=false;parent.add(root)
+  const ctx={s:{look},stage:{figure:{studio:{root,ensureLocks(){assert.fail('hidden groom was baked')}}},render(){assert.fail('unnecessary redraw')}}}
+  assert.equal(await withBakedHair(ctx,()=>42),42)
+  assert.equal(root.visible,false)
+  assert.deepEqual(parent.children,[root])
 })

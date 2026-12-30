@@ -5,7 +5,8 @@ import {normals} from '../../math/mesh.js'
 import {readFaceFitModel} from '../face-fit-model.js'
 import {projectRegions} from '../face-projection.js'
 import {applySkin} from '../fit-skeleton.js'
-import {schedule} from './config.js'
+import {schedule,pinAnchors} from './config.js'
+import {scanPoint,constrainPoint} from './anchors.js'
 
 function startRegions(patches,seed){
   let cursor=0
@@ -49,6 +50,23 @@ function solve(a,b,damping){
   if(!b.every(Number.isFinite))throw Error('The face constraints do not determine a stable fit.')
 }
 
+// Accumulate the lower triangle of the normal equations. Keep the order of
+// the sums, since a saved fit has to reproduce the same coefficients.
+function addRow(a,rhs,n,d,weight,error){
+  for(let i=0,k=0;i<n;i++,k+=n){
+    const f=weight*d[i]
+    rhs[i]+=f*error
+    for(let j=0;j<=i;j++)a[k+j]+=f*d[j]
+  }
+}
+function addPoint(a,rhs,n,x,y,z,weight,ex,ey,ez){
+  for(let i=0,k=0;i<n;i++,k+=n){
+    const fx=weight*x[i],fy=weight*y[i],fz=weight*z[i]
+    rhs[i]=rhs[i]+fx*ex+fy*ey+fz*ez
+    for(let j=0;j<=i;j++)a[k+j]=a[k+j]+fx*x[j]+fy*y[j]+fz*z[j]
+  }
+}
+
 // Each overlapping patch sees the same residual at a blended point.
 // Weighting its local system by its share of that point gives a separable
 // upper bound on the squared error of the combined displacement.
@@ -61,13 +79,6 @@ function update(p,mean,change,state,rows,prior,smooth,damping){
   const x=vec(),y=vec(),z=vec(),axis=vec(),a=new Float64Array(n*n),rhs=vec()
   const inv=quaternion.clone().conjugate(),u=new Vector3(),gap=new Vector3()
   if(n>modes)x[modes]=y[modes+1]=z[modes+2]=1
-  function add(d,weight,error){
-    for(let i=0;i<n;i++){
-      const f=weight*d[i]
-      rhs[i]+=f*error
-      for(let j=0,k=n*i;j<=i;j++)a[k+j]+=f*d[j]
-    }
-  }
   for(let i=0;i<ids.length;i++){
     const v=ids[i]-JOINTS,w=p.weights[i]
     if(v<0||v>=HEAD||!w)continue
@@ -88,14 +99,14 @@ function update(p,mean,change,state,rows,prior,smooth,damping){
     if(terms)for(let h=0;h<terms.length;h+=5){
       u.fromArray(terms,h).applyQuaternion(inv)
       for(let j=0;j<n;j++)axis[j]=u.x*x[j]+u.y*y[j]+u.z*z[j]
-      add(axis,w*terms[h+3],terms[h+4])
+      addRow(a,rhs,n,axis,w*terms[h+3],terms[h+4])
     }
     if(overlap){
       // A vertex with no correspondence still constrains continuity.
       // Stored translations use mm. The shape model uses cm.
       gap.set(px+change[t]-.1*translation[0],py+change[t+1]-.1*translation[1],
         pz+change[t+2]-.1*translation[2]).applyQuaternion(inv)
-      add(x,w*smooth,gap.x-lx);add(y,w*smooth,gap.y-ly);add(z,w*smooth,gap.z-lz)
+      addPoint(a,rhs,n,x,y,z,w*smooth,gap.x-lx,gap.y-ly,gap.z-lz)
     }
   }
   for(let j=0;j<modes;j++){
@@ -133,8 +144,8 @@ export async function createFacePass(b,cfg,closest,frame){
     let sum=0,pin=0
     for(let i=0;i<HEAD;i++)sum+=closest(data,3*i).distance**2
     for(const [i,x,y,z] of pins){
-      const k=3*i
-      pin+=(x-data[k])**2+(y-data[k+1])**2+(z-data[k+2])**2
+      const [a,b,c]=scanPoint(data,i,pinAnchors.get(i))
+      pin+=(x-a)**2+(y-b)**2+(z-c)**2
     }
     metrics[offset]=10*Math.sqrt(sum/HEAD)
     metrics[offset+1]=10*Math.sqrt(pin/(pins.length||1))
@@ -171,9 +182,10 @@ export async function createFacePass(b,cfg,closest,frame){
         }
       }
       for(const [i,x,y,z] of pins){
-        plane(i,x,y,z,100*pin,1,0,0)
-        plane(i,x,y,z,100*pin,0,1,0)
-        plane(i,x,y,z,100*pin,0,0,1)
+        const anchor=pinAnchors.get(i)
+        constrainPoint(data,i,anchor,x,y,z,100*pin,plane,1,0,0)
+        constrainPoint(data,i,anchor,x,y,z,100*pin,plane,0,1,0)
+        constrainPoint(data,i,anchor,x,y,z,100*pin,plane,0,0,1)
       }
       cfg.camera?.constrain(data,null,camera,ratio,plane)
       for(const p of model.patches)

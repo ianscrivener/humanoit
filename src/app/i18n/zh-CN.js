@@ -11,6 +11,7 @@ export default {
     guard:/\p{Script=Han}/u,
     joiner:' · ',
     prefixes:{
+      'Apply ':'应用 ',
       'joint ':'关节 · ','Pin ':'固定','Release ':'取消固定','Reset ':'重置',
       'Increase ':'增加','Decrease ':'减少','Add ':'添加','Hide ':'隐藏','Show ':'显示',
       'Edit ':'编辑','Remove ':'移除','Select ':'选择','Save ':'保存','Focus ':'聚焦',
@@ -68,6 +69,9 @@ export default {
       " fps live":" 帧/秒（实时）",
       " identity":" 形态",
       " locks · ":" 个发束 · ",
+      " locks":" 个发束",
+      " fibers":" 根发丝",
+      " points each":" 个点",
       " physics ":" 物理 ",
       " rejected":" 已驳回",
       " sequence":" 序列",
@@ -142,7 +146,10 @@ export default {
       'Preparing ':'正在准备 ','Reading ':'正在读取 ','Reducing ':'正在精简 ','Resetting ':'正在重置 ',
       'Settled ':'已稳定 ','Testing ':'正在测试 ','Trimmed ':'已修剪 ','Untitled ':'未命名 ',
       'Breast ':'胸部 ','Glute ':'臀部 ','Eyelash ':'睫毛 ','Balance ':'平衡 ',
-      'Mark ':'标记 ','Match ':'匹配 ','Step ':'步骤 ','From ':'从 '
+      'Mark ':'标记 ','Match ':'匹配 ','Step ':'步骤 ','From ':'从 ',
+      'Apply ':'应用 ','Manage ':'管理 ',
+      'Brow color ':'眉色 ','Beard color ':'胡须颜色 ','Color ':'颜色 ',
+      'Research only · ':'仅供研究 · '
     },
     qualifiers:['Proportions','Brows','Brow muscles','Eye shape','Nose','Cheeks','Mouth','Jaw and chin','Ears'],
     restore:{pattern:/^Restore (.+) to starting point$/,render:label=>'将'+label+'恢复到初始状态'},
@@ -158,7 +165,15 @@ export default {
       [/^Frame (\d+) \/ (\d+)$/, '第 $1 帧，共 $2 帧'],
       [/^With sculpt ([-.\d]+ .+)$/, '雕刻后 $1'],
       [/^([.\d]+) MB installer \+ up to (\d+) MB of editor files after approval$/, '安装程序 $1 MB，授权后最多再下载 $2 MB 编辑器文件'],
-      [/^([.\d]+) MB installer · keeps existing packages$/, '安装程序 $1 MB，保留现有资源包']
+      [/^([.\d]+) MB installer · keeps existing packages$/, '安装程序 $1 MB，保留现有资源包'],
+      [/^Nano Banana · generating (\d+) of (\d+)…$/, 'Nano Banana · 正在生成第 $1 个，共 $2 个…'],
+      [/^Hairstyle (\d+)$/, '发型 $1'],
+      [/^SAFE-Hair runs locally\. Allow 1–2 minutes, or longer on the first run\.$/, 'SAFE-Hair 在本地运行。大约需要 1–2 分钟，首次运行可能更久。'],
+      [/^SAFE-Hair runs locally with (.+)\. Allow 1–2 minutes, or longer on the first run\.$/, 'SAFE-Hair 在本地以 $1 运行。大约需要 1–2 分钟，首次运行可能更久。'],
+      [/^Meshy job · (.+)$/, 'Meshy 任务 · $1'],
+      [/^Earlier job · (.+)$/, '先前任务 · $1'],
+      [/^Delete (.+) from library$/, '从资源库删除 $1'],
+      [/^The motion provider answered with an error \((\d+)\)\.$/, '动作生成服务返回错误（$1）。']
     ]
   }
 }

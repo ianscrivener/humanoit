@@ -1,6 +1,7 @@
 // Adapt local, self-contained skeletal clips to Humanoit's fitted joint frames.
 import {Matrix4,LoadingManager,AnimationMixer,LoopOnce,Quaternion,Vector3,Euler} from 'three'
 import {createPoser} from '../posing/index.js'
+import {footPlacer,standing} from './foot-place.js'
 const normalize=s=>s.replace(/^.*[:|]/,'').replace(/^mixamorig\d*_?/i,'').replace(/[^a-z0-9]/gi,'').toLowerCase()
 const names={pelvis:'Hips',spine_01:'Spine1',spine_03:'Spine2',spine_05:'Chest',neck_01:'Neck1',neck_02:'Neck2',head:'Head'}
 for(const [side,s] of [['Left','l'],['Right','r']]){
@@ -91,22 +92,35 @@ export async function readMotion(buffer,file='Dance.glb'){
     })
     const scale=(r.joints[3*ids.pelvis+1]-r.joints[3*ids.foot_l+1])/sourceHeight
     const qMatrix=new Matrix4(),p=new Vector3(),q=new Quaternion(),e=new Euler()
+    // Foot paths need toe joints and a standing rest pose. An FBX without a
+    // skinned mesh has no bind pose. Its rest is the first frame, even mid-jump.
+    const still=k=>rest.get(map[k])?.p,bound=!/\.fbx$/i.test(file)||bindWorld.size
+    const balls=bound&&standing(still)&&{l:new Vector3(),r:new Vector3()}
+    const place=balls&&footPlacer(b,r,{hip,balls:{l:still('ball_l'),r:still('ball_r')}},scale)
     return (time,d)=>{
       action.paused=false;mixer.setTime(time);root.updateMatrixWorld(true)
       for(let i=0;i<world.length;i++){
-        const a=mapped[i],parent=b.parents[i],k=9*i
+        const a=mapped[i],parent=b.parents[i]
         if(!a){
           world[i].copy(local[i]);if(parent>=0)world[i].premultiply(world[parent])
           continue
         }
         world[i].setFromRotationMatrix(qMatrix.extractRotation(a.node.matrixWorld)).multiply(a.offset).normalize()
+      }
+      p.setFromMatrixPosition(map.pelvis.matrixWorld).sub(hip).multiplyScalar(scale)
+      if(place){
+        for(const side of ['l','r'])balls[side].setFromMatrixPosition(map['ball_'+side].matrixWorld)
+        place(world,p,balls)
+      }
+      for(let i=0;i<world.length;i++){
+        if(!mapped[i])continue
+        const parent=b.parents[i],k=9*i
         q.copy(world[i])
         if(parent>=0)q.premultiply(world[parent].clone().invert())
         q.premultiply(local[i].clone().invert())
         e.setFromQuaternion(q,'ZYX')
         d[k+3]=e.x;d[k+4]=e.y;d[k+5]=e.z
       }
-      p.setFromMatrixPosition(map.pelvis.matrixWorld).sub(hip).multiplyScalar(scale)
       p.applyQuaternion(world[b.parents[ids.pelvis]].clone().invert()).toArray(d,9*ids.pelvis)
     }
   }

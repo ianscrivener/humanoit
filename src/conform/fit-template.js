@@ -1,4 +1,5 @@
 import {assembly} from '../dna/archive.js'
+import {sampleTemplate} from '../character/scan-program.js'
 import {optimizer} from './fit-step.js'
 import {applySkin,residuals,solverCounts} from './fit-skeleton.js'
 import {seedPose,estimateEnds} from './fit-volume.js'
@@ -53,6 +54,19 @@ export function selection(table,known,body){
   }
   return used
 }
+// Stored masks describe complete surfaces. A sparse import has no target
+// for an absent vertex, even when that vertex belongs to a fitted cell.
+export function templateSamples(record,known,body){
+  const mask=record[body?'body':'combined']
+  if(record.version!==undefined&&record.version!==1||!(mask instanceof Uint8Array)||
+     mask.length!==known.length||!mask.every(v=>v<=1))throw Error('Invalid template sample mask')
+  if(mask.reduce((n,v)=>n+v,0)<3)throw Error('The selected template mask has too few corresponding vertices.')
+  const selected=mask.map((v,i)=>v&&known[i])
+  // A sparse import can miss nearly every prepared sample. Retain all
+  // supplied points in that case, without creating zero-valued targets.
+  return selected.reduce((n,v)=>n+v,0)>=3?selected:known
+}
+
 export function templateSolver(b){
   const {names,axes,rig,evaluate,step}=optimizer(b)
   async function run({positions,ids,scale,flags,strength,inputAngles}){
@@ -66,10 +80,11 @@ export function templateSolver(b){
     const body=positions.length===30455*3&&known.subarray(24049).every(Boolean)
     let selected=known
     if(flags&1){
-      if(import.meta.env?.HUMANOIT_PROFILE_ONLY){
+      if(b.scanProgram===1)selected=sampleTemplate(b,known)
+      else if(import.meta.env?.HUMANOIT_PROFILE_ONLY){
         const {converted}=await import('../character/compatibility.js')
         const points=await converted('samples')
-        selected=points[body?'body':'combined']
+        selected=templateSamples(points,known,body)
       }else selected=selection(await assembly(),known,body)
     }
     const samples=[]

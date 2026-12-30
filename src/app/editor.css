@@ -238,6 +238,9 @@ button.tool[aria-pressed=true],button.secondary[aria-pressed=true],button.chip[a
 .stage-bottom .ref-toggle{border-left:1px solid var(--pg-border-2);border-radius:0;padding:0 8px;height:24px;gap:5px;font:500 12px var(--pg-interface-font);color:var(--sub)}
 .stage-bottom .ref-toggle[aria-pressed=true]{color:var(--accent);background:var(--soft);border-radius:4px;box-shadow:inset 0 0 0 1px #845440}
 .zoom-readout{min-width:40px;font-size:11px;color:var(--text)}
+.graphics-notice{position:absolute;z-index:3;bottom:12px;left:50%;transform:translateX(-50%);pointer-events:none;
+  width:max-content;max-width:90%;padding:6px 10px;border-radius:6px;background:var(--hud);color:var(--hud-text);font-size:12px;text-align:center}
+.viewport:has(.sequence-transport) .graphics-notice{bottom:58px}
 .stage-status{position:absolute;right:14px;bottom:12px;font:10px var(--mono);color:var(--guides);pointer-events:none}
 .preview-diagnostics{
  position:absolute;left:10px;bottom:10px;z-index:4;pointer-events:none;
@@ -351,7 +354,7 @@ button.danger{color:#ed8a7e}button.primary.danger{background:#ae3755;color:white
 .donor.blank{color:var(--faint);background:var(--fill)}
 .blend-orbit{stroke:#e4dbff;stroke-width:1.5;fill:#4f396932;stroke-dasharray:3 3}
 .donor{width:max-content}
-.atlas.line{min-height:44px;padding:0 8px 10px;margin-bottom:3px}.atlas .select{max-width:95px}
+.atlas.line{min-height:44px;padding:0 8px 10px;margin-bottom:3px}.atlas .select{max-width:95px}.game-bones .select{max-width:62%}
 .tool-panel .skin-panel{background:transparent;color:var(--text);--muted:var(--sub);font-size:12px}
 .tool-panel .sk-intro{padding:10px var(--gap);gap:9px}
 .tool-panel .skin-panel details,.tool-panel .sk-files{border-color:var(--line)}
@@ -385,8 +388,14 @@ button.danger{color:#ed8a7e}button.primary.danger{background:#ae3755;color:white
  .stage :is(.show-clothes,.show-hair) .tlabel:after{font-size:11px;margin-left:4px}
  .show-clothes .tlabel:after{content:"Clothes"}
  .show-hair .tlabel:after{content:"Hair"}
+ :lang(de) .show-clothes .tlabel:after{content:"Kleidung"}
+ :lang(de) .show-hair .tlabel:after{content:"Haare"}
  :lang(zh-CN) .show-clothes .tlabel:after{content:"服装"}
  :lang(zh-CN) .show-hair .tlabel:after{content:"毛发"}
+ :lang(tr) .show-clothes .tlabel:after{content:"Giysi"}
+ :lang(tr) .show-hair .tlabel:after{content:"Saç"}
+ :lang(id) .show-clothes .tlabel:after{content:"Pakaian"}
+ :lang(id) .show-hair .tlabel:after{content:"Rambut"}
 }
 @container stage (max-width:610px){
  .stage-right .snap,.cam-selector>.ic:first-child{display:none}

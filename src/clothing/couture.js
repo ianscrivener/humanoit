@@ -130,12 +130,19 @@ export function createCouture(body,item,identity,refresh){
       const acrossArm=new Vector3().crossVectors(axis,normal)
       let radius=0
       const load=smooth((axis.y+.85)/.85)
-      if(load>0)for(let i=0;i<skin.length;i+=3){
-        a.fromArray(skin,i).sub(shoulder).applyQuaternion(inv)
-        const along=a.dot(axis)
-        if(along<extent*.2||along>extent*.6)continue
-        a.addScaledVector(axis,-along)
-        if(a.length()<extent*.4)radius=Math.max(radius,a.dot(normal))
+      if(load>0){
+        const {x:sx,y:sy,z:sz}=shoulder,{x:qx,y:qy,z:qz,w:qw}=inv,{x:ex,y:ey,z:ez}=axis,{x:nx,y:ny,z:nz}=normal
+        const lo=extent*.2,hi=extent*.6,width=extent*.4,outside=.53*extent*extent
+        for(let i=0;i<skin.length;i+=3){
+          const vx=skin[i]-sx,vy=skin[i+1]-sy,vz=skin[i+2]-sz
+          if(vx*vx+vy*vy+vz*vz>outside)continue
+          const tx=2*(qy*vz-qz*vy),ty=2*(qz*vx-qx*vz),tz=2*(qx*vy-qy*vx)
+          const x=vx+qw*tx+qy*tz-qz*ty,y=vy+qw*ty+qz*tx-qx*tz,z=vz+qw*tz+qx*ty-qy*tx
+          const along=x*ex+y*ey+z*ez
+          if(along<lo||along>hi)continue
+          const px=x+ex*-along,py=y+ey*-along,pz=z+ez*-along
+          if(Math.sqrt(px*px+py*py+pz*pz)<width)radius=Math.max(radius,px*nx+py*ny+pz*nz)
+        }
       }
       lift[side]={axis,pivot,radius,load,extent,normal,acrossArm}
     }

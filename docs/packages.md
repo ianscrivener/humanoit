@@ -4,21 +4,49 @@
 
 The local web editor opens Petite without the Companion installer or package setup. The first load requests a manifest and about 83 MB of character files. Reopening checks the manifest and reuses verified browser cache entries. Clearing site data or switching origins requires another download. The [content library](#humanoit-content-library), landmark models and anatomy load when used.
 
-Set `HUMANOIT_PREVIEW_HOME` in `.env.local` to a private directory outside the checkout. An explicit `HUMANOIT_HOME` takes precedence. The directory must contain `PrivateAssets/CharacterRuntime`, `PrivateAssets/Materials` and `PrivateAssets/Library`. To stage the three optional tools from verified local packages, run `node scripts/character-runtime/stage-features.mjs <packages-directory> <preview-home>`. Restart the preview after changing the character data.
+To make this directory, run `npm run setup:local`. See [local setup](local-setup.md). Or set `HUMANOIT_PREVIEW_HOME` in `.env.local` to a private directory outside the checkout. An explicit `HUMANOIT_HOME` takes precedence. The directory must contain `PrivateAssets/CharacterRuntime`, `PrivateAssets/Materials` and `PrivateAssets/Library`. To stage the optional tools from verified local packages, run `node scripts/character-runtime/stage-features.mjs <packages-directory> <preview-home>`. It also stages `lower-leg.bin` when present. To stage only this atlas, append `lowerLeg` to the command. A missing leg atlas does not block staging the other tools; a corrupt file fails verification. Restart the preview after changing the character data.
+
+**Feet → Calf** requests the processed atlas from `library/<sha256>` on first use, not at startup. The full `test:web` inventory check expects all staged objects. If the browser library is unavailable, **Settings → Integrations → Packages → Lower leg anatomy → Set up with Companion** lets you review and download just this package. A connected, compatible Companion can supply a verified local copy. No pairing or installation happens when opening Calf. Without either source you can use procedural sections and choose **Retry atlas** after repairing the package.
 
 Run `npm run dev` or run `npm run build:web` followed by `npm run preview:web`. Use `npm run test:web` after building. The local server provides the private files separately. The static build alone cannot serve a character. A release needs approved sources for the character manifest, objects, worker inputs and library objects. Keep private preview files out of release artifacts.
+
+### Petite facial origin and surface
+
+The face rig and regional fitting solver use the head vertices of Petite’s fitted body bind. The local server converts older verified previews in memory before it creates the browser manifest. To persist the smaller profile, choose a new directory under the private review folder and run
+
+```sh
+node scripts/character-runtime/upgrade-petite.mjs "$SOURCE_PREVIEW" "$HOME/Humanoit/PrivateAssets/Review/petite-preview"
+```
+
+Set `HUMANOIT_PREVIEW_HOME` in `.env.local` to the new directory. The converter leaves the source and saved projects untouched. It removes the two stored head surfaces from `face.student`, keeps the detached parts and rig channels, and writes the rig frame and neck calibration to `model.json`. The calibration uses the earlier rig as a reference. Character data and migration records remain private and subject to the existing [notices](../LICENSES.md).
+
+The preview builds the mesh from Petite’s fitted vertex positions. Six counts describe the corner, edge and center samples in the head and body. Humanoit finds the quads, orders each ring from its lowest corner and checks for a closed, connected surface. This first subdivision matches the previous template with a different face order. The [full upgrade](#upgrade-the-full-private-preview) resolves the material seams on this subdivision and then reconnects the fitted mesh.
+
+The converter removes the exported triangle array from the calibration. The preview accepts no triangle list or traversal table as a geometry input. It generates the texture layout from the rebuilt surface. Separate private migration records can still contain older layouts for importing projects. Old paint follows welded corners, and standalone body DNA uses adjacent polygons to match the incoming vertex numbers. Facial hair strokes keep their spatial positions, although individual procedural hairs can move when triangle order changes.
+
+For a private comparison of small pivot changes, append `--rig-variation` to the conversion command and use a fresh destination. The converter shifts selected paired limb and finger pivots by at most 0.01 mm and selected facial leaf pivots by at most 0.002 mm. Each pair receives one fixed offset along its bone directions. The preview contains no per-frame randomness. This option retains the existing rig’s provenance, hierarchy, weights, motion response and notices. It cannot be applied twice to the same rig. To switch back, select the original preview directory.
+
+For a hosted release, update the character manifest and web client together. The browser also recognizes the original hosted revision `72b4b9ad` and keeps its face, triangle order and material chart together. Projects saved against that revision can reopen without a profile conversion. Its exports still use the original package notices. Other revisions require the converted profile. The local conversion runs only on the Node server. Check older fitted and imported characters against the original preview before release because their coordinates can shift slightly.
 
 ### Saving and compatibility
 
 The browser builds animation rigs from the saved neutral identity. A new joints-only rig needs no generated files. A rig with expressions stores the fitted shapes with the project. Existing version 1 rigs retain their original attachments. Keep an original project copy when moving between editor versions.
 
-Browser face exports can use the editable `.face.json` format. A private preview with the matching migration records also supports binary face output, six-part templates, custom mesh fitting and template conforming. A calibrated profile supplies the Athletic blend and Muscle definition controls. Connecting Companion alone does not add these resources to the browser build.
+Browser face exports can use the editable `.face.json` format. The fitted preview generates six-part OBJ templates with the current mesh and UVs. Cells split across UV islands export as two triangles. The full upgrade generates the masks and samples for custom fitting and template conforming. Private migration records add binary face output and support imports with the earlier vertex order. A calibrated profile supplies the Athletic blend and Muscle definition controls. Connecting Companion alone does not add these resources to the browser build.
 
-The [v1.1 file inventory](#file-inventory) checks the older Companion pack. The browser preview generates skin relief when the original maps are absent and reads Athletic from a calibrated character profile. You can start a new Petite project without the legacy Momentum maps. Running `npm run projects:migrate` converts existing files only. It cannot fetch missing optional maps or create the preview directory from a v1.1 install.
+The [v1.1 file inventory](#file-inventory) checks the older Companion pack. The browser preview generates skin relief when local detail maps are absent and reads Athletic from a calibrated character profile. You can start a new Petite project without the legacy Momentum maps. Running `npm run projects:migrate` converts existing files only. It cannot fetch missing optional maps or create the preview directory from a v1.1 install.
 
 ### Release configuration
 
-The packaged browser server accepts an approved version 1 manifest as JSON in `HUMANOIT_CHARACTER_MANIFEST`. Without it, character routes return 404. Each file must be available at `character/<sha256>` in the configured object store. The server resolves the three named worker inputs from those same objects. Library files including face matching, pose matching and anatomy use `library/<sha256>`. The build never uploads these objects. Preview files and paths must stay private.
+The packaged browser server uses two approved version 1 manifests supplied as JSON. Keep `HUMANOIT_CHARACTER_MANIFEST` and its objects available for existing tabs, their workers and local setup at `/character/`. Set `HUMANOIT_FITTED_CHARACTER_MANIFEST` for the current web editor at `/character/fitted/`. Both the editor and its workers use that prefix. If the fitted variable is absent, the editor falls back to the original profile. Without the original variable both routes return 404.
+
+Each file must be available at `character/<sha256>` in the configured object store. The server resolves the three named worker inputs from the corresponding manifest. Library files including face matching, pose matching and anatomy use `library/<sha256>`. The build never uploads these objects. Preview files and paths must stay private.
+
+To verify a rebuilt Petite release, run `node scripts/qa/petite-export.mjs http://127.0.0.1:5848` against the running preview and `node scripts/qa/petite-export.mjs https://humanoit.dev` after deployment. Compare the reported character revisions. The check saves a new Petite in temporary browser storage and exports the default rigged GLB. It cancels and fails on an agreement prompt. A new project on the original hosted revision still triggers that prompt even with the latest editor code.
+
+## Local beard fitting
+
+The [photo fit script](../skills/humanoit-hair/references/beard.md) reuses the verified **Face landmarks** package. Supply a private binary mask or an authorized local detector checkpoint. Companion ships the MCP guide. Python, detector libraries, weights and fit output stay on the operator’s machine. No detector download is offered in the editor.
 
 ## Companion character packs
 
@@ -36,7 +64,49 @@ If a local compressor produces different bytes for a new rig or DNA archive, Com
 
 The editor includes 12 eye preset illustrations, 15 makeup previews, six eyelash previews and the bite diagram. It generates the sculpt handles, lash color picker, iris patterns, sclera, tear film and default lip relief locally. Humanoit also generates the foundation and concealer, eight eye looks, four blush shapes, three lipstick shapes and six eyelash coverage maps on the device. The local iris picker uses the existing color coordinates. Saved eyes can show a slight change in shade. The head model still supplies eyelash geometry. Older cached texture files can stay in place.
 
-Humanoit generates both tooth arches, gums and enamel colors locally for the viewport and mesh exports. The shared face package still supplies the animated jaw attachments, tongue and throat. Native DNA export retains the fixed mouth topology required by that format. No separate tooth variants, inspection solver, dental material or enamel maps are needed.
+Humanoit generates both tooth arches, gums and enamel colors locally for the viewport and mesh exports. In the standard Companion workflow, the shared face package supplies the jaw attachments, tongue and throat. Native DNA export retains the fixed mouth topology required by that format. No separate tooth variants, inspection solver, dental material or enamel maps are needed.
+
+The private Petite preview with generated dental supports uses 3,287 samples from the procedural crowns and gums, plus 959 samples for the tongue and throat. Six gum samples carry jaw motion. The preview retains the existing jaw bones and motion calibration. It reads the previous jaw frames, template layouts and sculpt correspondence from private migration records only when opening older data. The generated template has 8,344 triangles. HFIT v2 stores this dental layout.
+
+For a private Petite profile with generated dental supports, run `node scripts/character-runtime/upgrade-petite.mjs ~/Humanoit/PrivateAssets/Review/dental ~/Humanoit/PrivateAssets/Review/eyes --eye-refresh` with the actual source path and a fresh destination under `~/Humanoit/PrivateAssets/Review`. This refits each 770-point globe, adjusts the lash guides and smooths selected facial weights once. HFIT v3 includes the fitted eyes. Keep the private `ProjectMigration` directory with this profile to open older attachments and eye templates. The original control rig, lash layouts and source weighting still contribute to the result. Keep the converted files out of Git, the web build and Companion.
+
+For the next private preview run `node scripts/character-runtime/upgrade-petite.mjs ~/Humanoit/PrivateAssets/Review/eyes ~/Humanoit/PrivateAssets/Review/face --facial-refit`. Use the output of the eye refresh as input and choose a fresh destination. The conversion refits skin weights, lash bindings and expression gains once. It keeps rigid regions attached to a single joint. The resulting profile still uses the source rig hierarchy, expression and corrective mappings, skin influences and lash correspondences during normal editing. Keep this profile private with the same migration records and export notices.
+
+To refit the private sculpt regions, run `node scripts/character-runtime/upgrade-petite.mjs ~/Humanoit/PrivateAssets/Review/face ~/Humanoit/PrivateAssets/Review/sculpt --sculpt-refit` with the facial refit as input and a fresh review directory. Keep the copied migration records with the result. Earlier profiles still open without conversion.
+
+At the sculpt stage the editor reconstructs dominant region weights from the remaining share at each point and computes mirror pairs from the fitted quad surface. It derives lash strip order and eyelid assignments from the ribbon geometry. The conversion also fits pupil movement to the current cornea and omits corrective rules whose external neck inputs are always zero. Stop here only for comparison. The full upgrade also refits region membership, falloff, the neck mask, rig and lash attachments.
+
+### Upgrade the full private preview
+
+Use the following command with an existing private profile and a new destination. It detects completed stages and runs the remaining conversions in order. Both early point-based previews and previews that have completed the sculpt refit are supported.
+
+```sh
+DEST="$HOME/Humanoit/PrivateAssets/Review/petite-fitted"
+node scripts/character-runtime/upgrade-petite.mjs "$SOURCE_PREVIEW" "$DEST" --complete
+HUMANOIT_HOME="$DEST" npm run dev
+```
+
+The conversion fits facial motion to a new hierarchy, adds pose and expression drivers, and samples the fitted surface for editing, neck blending, measurements and lash attachments. It adjusts the shape and motion predictors in the fitted frame. The artist’s bind mesh and the public control names stay fixed.
+
+The hierarchy conversion verifies the anatomical rules and removes the packed parent table. The subsequent `--structure` step moves leaf helpers to their limb segments. Animation, scan fitting and export evaluate the new hierarchy while preserving the control frames used by old poses.
+
+The same step projects mirror strokes onto the reflected surface, fits eyelash roots along each lid and recalibrates scan landmarks, contours and template samples. Existing sculpt pins and guide addresses stay valid. Older previews continue to load their previous representation.
+
+The `--fitted-mesh` step unifies the fitting and display meshes. It runs automatically with `--complete`. A preview that already finished `--structure` can also run this step on its own with a fresh destination. The converter checks the material layout, mouth lining and every welded corner. Existing previews keep their original version until upgraded.
+
+The editor, measurement workers, scan fitter, mirror brush and OBJ exporter use the same fitted surface. The editor pairs adjacent triangles into new quads and can turn a diagonal when the fitted surface and UV chart allow it. It preserves measurement anchors, scan curves, the lip contact region and the area used by the facial smoothing brush. The new surface keeps the same point addresses. Previous OBJ revisions, paint and saved projects remain readable.
+
+The final `--rebuild-controls` step runs automatically with `--complete` or on its own after `--fitted-mesh`. The editor locates face handles and landmarks within the fitted head regions. It resolves measured scan locations on the surface and traces contours along quad edges. The four fitting workflows now generate their stages, six masks and template samples without the old `passes` or `samples` files. Reopening a project keeps its saved fit. Running a new scan fit can place points slightly differently.
+
+If the optional binary face writer is installed, the converter measures its response to deformations. The version 3 record stores these measurements. The writer reconstructs the lower detail surface and normals on first use. Earlier calibration still informs the result. Local corrections at changed edges preserve finger and toe folds, pressure and shading. The skin detail predictor retains its training filter.
+
+When the Footsie 2 binding and its import chart are installed, the upgrade converts the optional tissue depth samples to welded point IDs in the private `foot-cover-v1` record. The inspector can then measure cover without loading the old chart. Older previews and late installations resolve those samples from the matching chart when the package attaches. A different triangle order cannot safely interpret the package’s original corner numbers.
+
+Keep the entire destination together. `PrivateAssets/Materials/Fitted` holds the generated texture charts and two verified shading maps. Loading a fitted profile checks that the generated triangles still address the same chart corners. The converter validates local compatibility records and carries them into the new home, including the charts needed for importing earlier files and paint. It never writes to the input home or project files. Keep the previous home to switch back.
+
+Keep `PrivateAssets/LegacyImports-v1` alongside the profile if you need historical template imports or rounded face records. The local server reconstructs and verifies one requested reference at a time. Normal startup does not mount the old charts or the full validation schemas. Re-running project migration keeps the installed detail maps and the fitted eye, dental and foot conversions.
+
+The editor and agent check the loaded profile, character attachments and relevant optional records at export. Native exports from a fully rebuilt profile skip the character package dialog. The dialog remains for older profiles, imported DNA, version 1 rigs and exports that use older package records. Companion’s optional speech solver still uses local MetaHuman models. A speech animation or project containing a speech take retains its check. No agreement is accepted automatically. Separate asset checks still apply. Keep the applicable [notices](../LICENSES.md) and keep profile data, migration records and review renders out of Git, the web build and Companion.
 
 ### What a new computer still needs
 
@@ -70,6 +140,7 @@ The [publisher manifest](../services/character-pins.json) identifies 23 inputs f
 | Soft Porcelain v1 | Optional Humanoit skin, 16.9 MB. Select **Style → Skin → Library**. Gray controls roughness and optionally bump detail. Skin JSON and projects save the selection and controls. Each computer needs the same verified maps. |
 | Face and pose landmarks | [Google MediaPipe](../public/licenses/MediaPipe.txt). Face and pose matching fetch 3.76 and 9.40 MB respectively on first use. Inference runs in the browser. |
 | Facial anatomy | [BodyParts3D](../public/licenses/BodyParts3D.txt). Upper face simulation and inspection use a 260 KB atlas prepared from 15 welded, simplified and compressed surfaces from the 20130619 archive. Without the atlas, use the joint rig. |
+| Lower leg anatomy | [BodyParts3D](../public/licenses/BodyParts3D.txt). The browser caches the verified 435 KB atlas. Companion fetches 45 pinned left leg surfaces from the same release (about 1.6 MB by HTTP range), verifies each OBJ, welds and packs them locally. Both paths use the same output digest. |
 | Lip relief | The editor generates a 512 × 256 height field. A custom lip map takes precedence until you remove it. |
 | Legacy Momentum | [Meta MHR v1.2.2](../public/body/NOTICE.txt). `scripts/body/pack.py` creates `Addons/body/momentum.fmr` from local inputs. With the rig alone, `packages:check` reports 1/3. Studio also reads `Addons/studio/momentum.skin` for skin optics and `Addons/studio/momentum.ao` for ambient occlusion. Neither map has a public download or build script. |
 | Stocking detail | Sakura Rabbit’s Stocking Tears project. Weave, folds, tear masks and contact data are local only. Rights review pending. No automatic download. Basic tears work without this package. |
@@ -147,7 +218,9 @@ On the website, browsing the library loads previews. Selecting an item downloads
 - **Face → Shape → Face presets → Lexi or Sora 05** applies the editable face and appearance settings. You can include saved lighting. Hair, clothing and expression stay in place.
 - **Hair → Hairstyle → Library → Shadow Blonde · Layered Waves** applies the 20,000-strand cut with its painted roots and saved edits. The package includes a mannequin preview. Applying the style copies the editable source into the project. Existing workspace files and personal styles remain independent.
 
-**Humanoit Starter v6** is included with the editor. Expand it in Packages to see the Petite and Anime bodies, Neutral and Anime faces, one hand identity, four foot identities and the clothing presets.
+**Humanoit Starter v7** is included with the editor. Expand it in Packages to see the Petite, Anime and Evan bodies, Neutral and Anime faces, one hand identity, four foot identities and the clothing presets.
+
+Choose **Evan** in the starter gallery for a broader male build, an editable face and a short side part. Evan uses the standard character installation. The body fitter starts from a height of 181 cm and a chest circumference of 104 cm, leaving the measurement controls unpinned.
 
 [Open the Anime starter](editor.md#start-with-anime) to use an editable fit, gesture, illustrated face and complete outfit. The two Anime cards are available with the standard character installation. Opening the complete Anime starter on the website downloads Shadow Blonde on first use. Reopening a saved project keeps its own hairstyle.
 
@@ -211,7 +284,9 @@ To upgrade a private profile that already has the Muscle definition field, run `
 
 Keep a copy of the original project. For a workstation with an authorized previous installation, run `npm run projects:migrate` once with the preview path configured as above. The converter reads installed package files. It does not install software, download packages, change saves or remove the old installation. If a required input is missing, use the previous Companion's package settings on that workstation, then rerun the command. Restart the preview and check **Settings → Packages → Optional local resources**. Open the original and use Save As for the first converted copy.
 
-The local server reads the converted files in `PrivateAssets/ProjectMigration` separately from the character runtime. Keep this directory with the preview, including when moving the preview to a new machine. Private conversion still supplies fitting layouts and passes, face and body compatibility records and nine skin detail maps. Each detail map is resampled once into the Petite layout with its tangent normals reoriented. When opening a project with untagged texture overrides, the editor converts the images using the combined fitting template. Save As keeps the converted images in the new bundle. Projected face photos and repeatable skin swatches need no conversion. The eye overlays use the live lid curves. Saving a project does not embed those files. Keep conversion output private and out of source control, release manifests, web builds and installers. Other machines need their own compatible installation.
+The local server reads the converted files in `PrivateAssets/ProjectMigration` separately from the character runtime. Keep this directory with the preview, including when moving the preview to a new machine. Project migration supplies fitting layouts, fitting passes and character compatibility records. It preserves verified body detail maps and fitted eye and dental edits already in the profile. It no longer converts the old skin pack. Each of the nine optional body tiles stores a normal map in RGB and crease shading in alpha. Profiles without a detail set use procedural relief. Keep the tiles with their matching UV layout.
+
+When opening a project with untagged texture overrides, the editor converts the images using the combined fitting template. Save As keeps the converted images in the new bundle. Projected face photos and repeatable skin swatches need no conversion. The eye overlays use the live lid curves. Saving a project does not embed those files. Keep conversion output private and out of source control, release manifests, web builds and installers. Other machines need their own compatible installation.
 
 Version 3 bundles with retired presets can recover their editable body and face from their own verified version 1 rig. The original full-length FaceROM selection is unavailable. A project that also selected the expression review reel keeps that reel. Custom or unknown ranges are rejected.
 

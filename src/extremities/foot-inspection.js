@@ -44,7 +44,7 @@ export function inspectionSurface(body,side,chart){
     }
     return {low,peak,pressure:!!pressure}
   }
-  return {foot,positions,indices:new Uint32Array(faces),values,update,measure}
+  return {foot,positions,indices:new Uint32Array(faces),map,values,update,measure}
 }
 
 // Sample different rays only. This is a point spacing guide; a surface

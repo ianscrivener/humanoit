@@ -10,10 +10,11 @@ const passes=[
 export const facePasses=passes.map(p=>p.label)
 
 function frame(ctx){
-  const {camera,cropGate,cropDepth}=ctx.stage
+  // A dolly can move the depth precision plane without changing the lens.
+  const {camera,cropGate,cropDepth,lensNear}=ctx.stage
   return {
     view:ctx.view.save(ctx.crop,ctx.side),rotation:camera.quaternion.clone(),
-    lens:[camera.type,camera.fov,camera.aspect,camera.zoom,camera.near,cropGate,cropDepth,
+    lens:[camera.type,camera.fov,camera.aspect,camera.zoom,lensNear??camera.near,cropGate,cropDepth,
       camera.view?.enabled?JSON.stringify(camera.view):''].join('|')
   }
 }

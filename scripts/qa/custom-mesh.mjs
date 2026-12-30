@@ -115,10 +115,18 @@ try{
   await shot('applied')
   await click('Undo (⌘Z)');await wait();assert.deepEqual(await state(),initial)
   await click('Redo (⇧⌘Z)');await wait();assert.deepEqual(await state(),after)
-  // Exercise the export prompt without accepting a publisher agreement.
-  // Reopen through the local library in this isolated browser profile.
-  await click('Export');await page.getByRole('button',{name:/Editable project/}).click()
-  await btn('Cancel',page.locator('.license-dialog')).click()
+  // A native scan writes an editable state. A legacy DNA fit still needs
+  // its notice. Never accept an agreement in a browser test.
+  const fitted=await page.evaluate(()=>forma.runtime.root.fittedControls===true&&forma.s.attachments.body?.format==='creator-body')
+  await click('Export')
+  const file=fitted?page.waitForEvent('download'):null
+  await page.getByRole('button',{name:/Editable project/}).click()
+  if(fitted){
+    const project=await file
+    assert.match(project.suggestedFilename(),/\.humanoit$/)
+    await project.delete()
+    assert.equal(await page.locator('dialog.license-dialog').count(),0)
+  }else await btn('Cancel',page.locator('.license-dialog')).click()
   await wait()
   await page.evaluate(()=>forma.save(true))
   await page.goto(url.replace('&preset=asian',''));await wait()

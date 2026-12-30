@@ -54,6 +54,8 @@ The report gives rest dimensions in millimetres. Check axial span, maximum width
 
 Use exact IDs, units, steps and locks from the live catalog. Send one small `humanoit_set_controls` batch with each last value as `expected`. Remeasure and render the same pose. If a control changes a neighbor or the opposite side, isolate that dependency before adding compensating edits. Check surface edits in Studio shading. On short feet, sole rounding, toe row offset and instep projection can reach safety limits before the slider ends. If an extra step has no visible effect, compare a lower setting and inspect the profile before changing adjacent controls.
 
+For short toenails, start with the **Natural short** chip under **Feet → Shape → Nails**. It changes only the nails.
+
 | Visible miss | First discriminating test and correction |
 | --- | --- |
 | Toes look like evenly spaced cylinders | Restore individual widths. Use `toePacking` for identity, `toeGather` for gesture. `toeSpacing` adds spacing in mm. Compare each gap at base, joint and tip. Check contact again after relief. |

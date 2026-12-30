@@ -6,7 +6,7 @@ import {toes,fingers} from '../../src/extremities/controls.js'
 
 // Mirror two rows of synthetic toe strips separated by 0.4 mm. No body
 // packages are needed. Hand bones complete the sculptor's joint lookup.
-function fixture(){
+function fixture(withThumb=false){
   const jointNames=['root'],joints=[0,0,0],rotations=[0,0,0,1]
   const positions=[],triangles=[],jointIds=[],weights=[],offsets=[0]
   for(const sign of [1,-1]){
@@ -17,7 +17,20 @@ function fixture(){
       return jointNames.push(id+suffix)-1
     }
     joint('hand',.35,0,1)
-    for(const name of fingers)for(let i=1;i<=3;i++)joint(name+'_0'+i,.35,i*.02,1)
+    for(const name of fingers)for(let i=1;i<=3;i++){
+      const bent=withThumb&&name==='thumb'&&i===2
+      joint(name+'_0'+i,.35,i*.02,bent?.992:1)
+    }
+    if(withThumb){
+      joint('thumb_03_half',.35,.06-1e-7,1)
+      joint('thumb_03_pip',.35,.06+1e-7,1)
+      const start=positions.length/3
+      for(const [x,y,z] of [[.35,1.003,.07],[.36,1.005,.07],[.35,1.005,.08]]){
+        positions.push(sign*x,y,z)
+        jointIds.push(jointNames.indexOf('thumb_03'+suffix));weights.push(1);offsets.push(weights.length)
+      }
+      triangles.push(start,start+1,start+2)
+    }
     joint('foot',.1,0,.07)
     joint('ball',.1,.1)
     for(const [i,id] of toes.entries()){
@@ -42,6 +55,18 @@ function fixture(){
 const point=(a,i)=>new Vector3().fromArray(a,3*i)
 const q=(m,i)=>new Quaternion().fromArray(m.rotations,4*i).normalize()
 const close=(a,b,tolerance=1e-6)=>assert.ok(Math.abs(a-b)<tolerance,a+' vs '+b)
+
+test('depth moves nearly coincident thumb helpers with their hinge on both sides',()=>{
+  const {rest,shape,index}=fixture(true)
+  const fitted=shape({thumbDepth:10})
+  const displacement=id=>point(fitted.joints,index(id)).sub(point(rest.joints,index(id)))
+  for(const side of ['_l','_r']){
+    const pivot=displacement('thumb_03'+side)
+    assert.ok(pivot.length()>.0002)
+    for(const name of ['thumb_03_half','thumb_03_pip'])
+      assert.ok(displacement(name+side).distanceTo(pivot)<2e-7)
+  }
+})
 
 test('individual headings and big toe roll travel with the rest frame on both sides',()=>{
   const {rest,shape,index}=fixture(),snapshot=structuredClone(rest)

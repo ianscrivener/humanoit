@@ -8,7 +8,8 @@ import {extendSeam} from '../fit-template.js'
 import {estimateEnds} from '../fit-volume.js'
 import {faceVertexCount} from './presets.js'
 import {prepareSurface} from './runtime.js'
-import {alignCustom,schedule} from './config.js'
+import {alignCustom,schedule,pinAnchors} from './config.js'
+import {scanPoint,constrainPoint,pullPoint} from './anchors.js'
 
 function surface(source,weld,flip){
   const {positions,triangles}=prepareSurface(source,weld,flip)
@@ -44,8 +45,8 @@ function measure(data,first,last,closest,keypoints){
     sum+=distance**2;count++;max=Math.max(distance,max)
   }
   for(let i=0;i<keypoints.length;i+=4){
-    const k=keypoints[i]*3
-    for(let j=0;j<3;j++)pins+=(data[k+j]-keypoints[i+j+1])**2
+    const id=keypoints[i],point=scanPoint(data,id,pinAnchors.get(id))
+    for(let j=0;j<3;j++)pins+=(point[j]-keypoints[i+j+1])**2
   }
   return [count,10*Math.sqrt(sum/count),10*max,keypoints.length?10*Math.sqrt(4*pins/keypoints.length):0]
 }
@@ -196,8 +197,8 @@ export function scanFitter(b,bytes){
             goal[k+2]=data[k+2]+f*(point.z-data[k+2])
           }
           if(pin)for(let i=0;i<keypoints.length;i+=4){
-            const k=keypoints[i]*3
-            for(let c=0;c<3;c++)goal[k+c]+=(keypoints[i+1+c]-goal[k+c])*pin/(pin+strength)
+            const id=keypoints[i]
+            pullPoint(goal,id,pinAnchors.get(id),keypoints.subarray(i+1,i+4),pin,strength)
           }
           cam?.correct(data,goal,schedule2D,(iter-1)/Math.max(1,total-1),strength)
           const offset=residuals(frame.state,reference,goal,frame.blend)
@@ -237,7 +238,7 @@ export function scanFitter(b,bytes){
           }
           if(schedule2D)count+=cam.constrain(data,joints(),schedule2D,ratio,add)
           if(pin)for(let h=0;h<keypoints.length;h+=4)
-            add(keypoints[h],keypoints[h+1],keypoints[h+2],keypoints[h+3],pin)
+            constrainPoint(data,keypoints[h],pinAnchors.get(keypoints[h]),keypoints[h+1],keypoints[h+2],keypoints[h+3],pin,add)
         })
         let amount=1
         for(let i=447;i<580;i++)if(Math.abs(change[i])>.65)amount=Math.min(amount,.65/Math.abs(change[i]))

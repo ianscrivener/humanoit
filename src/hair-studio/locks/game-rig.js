@@ -179,9 +179,11 @@ function skin(clip,centers,first,stations,jointCount,radius){
     other[i]=a+k
     blend[i]=Math.max(0,(j-lo)/(hi-lo))
   }
+  const {starts,items,cell,nx,ny,nz,x0,y0,z0}=stationGrid(centers,active.length,radius)
+  const reach=radius*1.000001,mask=new Int32Array((active.length+31)>>5),falloffs=new Float64Array(active.length)
   return function bind({lockIds,stations:knots,positions,streaks}){
     const joints=new Uint8Array(lockIds.length*4),weights=new Uint8Array(joints.length)
-    const votes=new Float64Array(jointCount)
+    const votes=new Float64Array(jointCount),top=Math.min(4,jointCount)
     for(let i=0;i<lockIds.length;i++){
       const at=lockIds[i]*N+knots[i],base=4*i
       if(!positions){
@@ -197,14 +199,34 @@ function skin(clip,centers,first,stations,jointCount,radius){
       if(!streaks&&(!knots[i]||!active[at])){weights[base]=255;continue}
       votes.fill(0)
       const x=positions[i*3],y=positions[i*3+1],z=positions[i*3+2]
-      for(let j=0;j<active.length;j++){
-        const k=3*j,dx=x-centers[k],dy=y-centers[k+1],dz=z-centers[k+2]
-        const distance=dx*dx+dy*dy+dz*dz
-        const falloff=1-distance/(radius*radius)
-        if(falloff<=0)continue
-        const weight=falloff**3
-        votes[anchors[j]]+=weight*(1-blend[j])
-        votes[other[j]]+=weight*blend[j]
+      const xa=cell(x-reach,x0,nx),xb=cell(x+reach,x0,nx),ya=cell(y-reach,y0,ny),yb=cell(y+reach,y0,ny)
+      const za=cell(z-reach,z0,nz),zb=cell(z+reach,z0,nz)
+      let lo=mask.length,hi=-1
+      for(let cz=za;cz<=zb;cz++)for(let cy=ya;cy<=yb;cy++){
+        const row=nx*(cy+ny*cz)
+        for(let id=starts[row+xa],end=starts[row+xb+1];id<end;id++){
+          const j=items[id],k=3*j,dx=x-centers[k],dy=y-centers[k+1],dz=z-centers[k+2]
+          const distance=dx*dx+dy*dy+dz*dz
+          const falloff=1-distance/(radius*radius)
+          if(falloff<=0)continue
+          falloffs[j]=falloff
+          const word=j>>5
+          mask[word]|=1<<(j&31)
+          if(word<lo)lo=word
+          if(word>hi)hi=word
+        }
+      }
+      for(let word=lo;word<=hi;word++){
+        let bits=mask[word]
+        if(!bits)continue
+        mask[word]=0
+        while(bits){
+          const low=bits&-bits,j=(word<<5)|(31-Math.clz32(low))
+          bits^=low
+          const weight=falloffs[j]**3
+          votes[anchors[j]]+=weight*(1-blend[j])
+          votes[other[j]]+=weight*blend[j]
+        }
       }
       if(!streaks){
         // Fade into a pinned contour over five knots. This prevents a
@@ -215,15 +237,26 @@ function skin(clip,centers,first,stations,jointCount,radius){
         }
         if(free<1)votes[0]+=votes.reduce((a,b)=>a+b,0)*(1/free-1)
       }
-      const order=Array.from(votes.keys()).sort((a,b)=>votes[b]-votes[a])
+      let o0=-1,o1=-1,o2=-1,o3=-1,o4=-1,v0=-Infinity,v1=-Infinity,v2=-Infinity,v3=-Infinity,v4=-Infinity
+      for(let id=0;id<jointCount;id++){
+        const v=votes[id]
+        if(!(v>v4))continue
+        if(v>v0){o4=o3;v4=v3;o3=o2;v3=v2;o2=o1;v2=v1;o1=o0;v1=v0;o0=id;v0=v}
+        else if(v>v1){o4=o3;v4=v3;o3=o2;v3=v2;o2=o1;v2=v1;o1=id;v1=v}
+        else if(v>v2){o4=o3;v4=v3;o3=o2;v3=v2;o2=id;v2=v}
+        else if(v>v3){o4=o3;v4=v3;o3=id;v3=v}
+        else{o4=id;v4=v}
+      }
       // A weight should approach zero when another joint displaces it
       // from the top four. Leave rounding error on the strongest joint.
-      const floor=votes[order[4]]??0
-      const top=order.slice(0,4),total=top.reduce((s,id)=>s+votes[id]-floor,0)
+      const floor=o4<0?0:v4
+      const order=[o0,o1,o2,o3]
+      let total=0
+      for(let n=0;n<top;n++)total+=votes[order[n]]-floor
       if(!total){weights[base]=255;continue}
       let left=255
-      for(let n=top.length-1;n>=0;n--){
-        const id=top[n],w=n?Math.round(255*(votes[id]-floor)/total):left
+      for(let n=top-1;n>=0;n--){
+        const id=order[n],w=n?Math.round(255*(votes[id]-floor)/total):left
         if(w)joints[base+n]=id
         weights[base+n]=w
         left-=w
@@ -231,4 +264,26 @@ function skin(clip,centers,first,stations,jointCount,radius){
     }
     return {joints,weights}
   }
+}
+
+function stationGrid(centers,count,size){
+  let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity
+  for(let j=0;j<count;j++){
+    const x=centers[3*j],y=centers[3*j+1],z=centers[3*j+2]
+    if(x<x0)x0=x;if(x>x1)x1=x
+    if(y<y0)y0=y;if(y>y1)y1=y
+    if(z<z0)z0=z;if(z>z1)z1=z
+  }
+  const nx=Math.max(1,Math.floor((x1-x0)/size)+1),ny=Math.max(1,Math.floor((y1-y0)/size)+1)
+  const nz=Math.max(1,Math.floor((z1-z0)/size)+1)
+  const cell=(v,o,n)=>Math.min(n-1,Math.max(0,Math.floor((v-o)/size)))
+  const slots=new Uint32Array(count),starts=new Uint32Array(nx*ny*nz+1),items=new Uint32Array(count)
+  for(let j=0;j<count;j++){
+    slots[j]=cell(centers[3*j],x0,nx)+nx*(cell(centers[3*j+1],y0,ny)+ny*cell(centers[3*j+2],z0,nz))
+    starts[slots[j]+1]++
+  }
+  for(let c=0;c<nx*ny*nz;c++)starts[c+1]+=starts[c]
+  const fill=starts.slice(0,-1)
+  for(let j=0;j<count;j++)items[fill[slots[j]]++]=j
+  return {starts,items,cell,nx,ny,nz,x0,y0,z0}
 }

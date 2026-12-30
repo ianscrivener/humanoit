@@ -257,12 +257,22 @@ class Solver:
                           self.mesh.id, self.hints, self.no_hints, *self.planes])
 
     def advance(self, prev, body, next_body, inertia, iterations):
-        previous = wp.array(prev, dtype=wp.vec3)
-        inertial = wp.array(inertia, dtype=wp.vec3)
-        self.body.assign(next_body)
-        self.mesh.refit()
-        self.body_planes(previous, wp.array(body, dtype=wp.vec3))
-        candidate = self.project(previous, wp.clone(inertial))
+        if getattr(self, 'scratch', None) is None:
+            self.scratch = [wp.empty(self.n, wp.vec3) for _ in range(4)]
+            self.prev_body = wp.empty(len(self.body), wp.vec3)
+            self.posed = None
+        previous, inertial, first, second = self.scratch
+        previous.assign(np.asarray(prev, np.float32))
+        inertial.assign(np.asarray(inertia, np.float32))
+        posed = np.array(next_body, np.float32)
+        if self.posed is None or not np.array_equal(posed, self.posed):
+            self.body.assign(posed)
+            self.mesh.refit()
+            self.posed = posed
+        self.prev_body.assign(np.asarray(body, np.float32))
+        self.body_planes(previous, self.prev_body)
+        wp.copy(first, inertial)
+        candidate = self.project(previous, first)
         points = candidate.numpy()
         for _ in range(iterations):
             self.base_gradient(candidate, inertial, previous)
@@ -270,7 +280,9 @@ class Solver:
             update, self.history = self.native.network_forward(
                 self.net, self.grad.numpy(), self.history, self.mask, self.graph)
             update[self.mask] = 0
-            candidate = self.project(candidate, wp.array(points + update, dtype=wp.vec3))
+            proposed = second if candidate is first else first
+            proposed.assign(np.asarray(points + update, np.float32))
+            candidate = self.project(candidate, proposed)
             accepted = candidate.numpy()
             self.history.last_update = accepted - points
             points = accepted

@@ -1,4 +1,5 @@
 import {channels,tiles,textureSlots,bitmap} from '../studio/overrides.js'
+import {faceChromaSlot,faceChromaControl,validateFaceChromaPNG} from '../skin/face-chroma.js'
 import {chestKeys,fabricKeys} from '../skin/texture-layers.js'
 import {saveAsset} from './storage.js'
 import {materialNav,materialPanel} from './material-panel.js'
@@ -6,27 +7,30 @@ import {inheritSource} from '../studio/material-slots.js'
 import {attr,button,div,info,readFile,section,span,toggle,component,tool} from './ui.js'
 import './texture-panel.css'
 
-const label={BaseColor:'Base color',Roughness:'Roughness',Normal:'Normal',Cavity:'Cavity',Occlusion:'Occlusion',Mask:'Mask'}
+const label={Chroma:'Chroma',BaseColor:'Base color',Roughness:'Roughness',Normal:'Normal',Cavity:'Cavity',Occlusion:'Occlusion',Mask:'Mask'}
 const present=s=>{s.look.shade='studio';s.look.textureOverrides=true}
 async function changeMap(ctx,slot,clear=false){
-  const file=clear?null:await readFile('.png,.jpg,.jpeg,.webp')
+  const chroma=slot===faceChromaSlot
+  const file=clear?null:await readFile(chroma?'.png':'.png,.jpg,.jpeg,.webp')
   if(!file&&!clear)return
   return ctx.task('Preparing texture…',async()=>{
     const state=ctx.snapshot()
     if(clear){
       for(const key of slot?[slot]:textureSlots)delete state.attachments[key]
-      if(!textureSlots.some(id=>state.attachments[id]))state.look.textureOverrides=false
+      if(chroma)delete state.look.mapFaceChromaStrength
+      else if(!textureSlots.some(id=>state.attachments[id]))state.look.textureOverrides=false
     }else{
       const raw=new Uint8Array(await file.arrayBuffer())
+      if(chroma)validateFaceChromaPNG(raw)
       const image=await bitmap(raw)
       const dimensions={width:image.width,height:image.height}
       if(ctx.runtime.root.nativeOnly)dimensions.chart='petite-v1'
       image.close()
       state.attachments[slot]=await saveAsset(raw,file.name,dimensions)
-      present(state)
+      if(!chroma)present(state)
     }
     await ctx.replace(state,{id:ctx.saveId,keep:true,fit:false})
-    ctx.notify(file?'Applied '+file.name:'Texture overrides removed')
+    ctx.notify(file?'Applied '+file.name:chroma?'Face chroma removed':'Texture overrides removed')
   })
 }
 function field(ctx,tile,key){
@@ -58,10 +62,27 @@ export function texturePanel(ctx){
     ctx.focus(on?'mouth':'head')
   }))
   box.append(intro)
+  if(ctx.body.head){
+    const attached=ctx.s.attachments[faceChromaSlot]
+    const rows=[field(ctx,'Face','Chroma')]
+    const status=attached?span('line-label','Attached'):null
+    if(attached){
+      rows.push(component(ctx,faceChromaControl,s=>s.look))
+      ctx.watch(()=>{
+        const layer=ctx.stage.figure.surface.uniforms.customFaceChroma.value
+        status.textContent=layer.x<0?'Empty':layer.y>0?'Active · '+Math.round(100*layer.y)+'%':'Off'
+      })
+    }
+    rows.push(info('Use a face chroma data PNG to adjust skin and lip color independently of texture overrides. Set strength to zero to preview the original color.'))
+    box.append(section(ctx,'Face chroma · 1001',rows,!!attached,status))
+  }
   for(const [i,tile] of tiles.entries()){
     const id='map'+tile+'Strength'
     const rows=channels.map(k=>field(ctx,tile,k))
     rows.push(component(ctx,{id,label:'Strength',min:0,max:100,unit:'%',default:100,step:1},s=>s.look))
+    if(tile==='Face'&&ctx.body.head)rows.push(component(ctx,{id:'mapFaceDetail',label:'Skin detail over maps',min:0,max:100,unit:'%',default:0,step:1},s=>s.look))
+    if(tile==='Face'&&ctx.body.head&&ctx.s.attachments?.mapFaceNormal)
+      rows.push(component(ctx,{id:'mapFaceScatter',label:'Normal map in skin scattering',min:0,max:100,unit:'%',default:0,step:1},s=>s.look))
     box.append(section(ctx,tile+' · '+(1001+i),rows,true))
   }
   if(ctx.body.head)box.append(

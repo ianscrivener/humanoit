@@ -1,7 +1,8 @@
 // Stabilize compression on the palm side of each hinge. Anchoring patches
 // to the source surface keeps pressure continuous as a bend is animated.
 import {Quaternion,Vector3} from 'three'
-import {topology,smooth,normals} from '../math/mesh.js'
+import {digitSmoothing,digitNormals} from './smoothing.js'
+import {topology,smooth} from '../math/mesh.js'
 import {fingers,toes,controlsFor} from './controls.js'
 import {createFootRig} from './foot-rig.js'
 import {createToeContact} from './pads.js'
@@ -12,8 +13,8 @@ const band=(x,a,b)=>smooth(b,a,Math.abs(x))
 // surface folds back against itself in material space. Use that same mask
 // throughout a gesture so a near-contact cannot flicker across frames.
 function toeClearance(data){
-  const {anchor:p,triangles,jointNames,jointIds,offsets}=data
-  const normal=normals(p,triangles)
+  const {anchor:p,jointNames,jointIds,offsets}=data
+  const normal=digitNormals(data)
   const free=new Float32Array(p.length/3),owner=new Int8Array(free.length)
   const samples=[]
   // Interdigital contact is a separate constraint. Only the same digit
@@ -55,7 +56,7 @@ function toeClearance(data){
 
 export function createFolds(data){
   const {anchor,jointNames,jointRotation,jointBase}=data
-  const {offsets,neighbors}=data.topology??topology(anchor.length/3,data.triangles)
+  const ring=digitSmoothing(data.topology??topology(anchor.length/3,data.triangles),data.edgeRotations)
   const p=new Vector3()
   const sides=['left','right'].map((side,h)=>{
     const sign=h?-1:1,tag=h?'_r':'_l'
@@ -97,16 +98,11 @@ export function createFolds(data){
   // Gauss-Seidel relaxation with alternating sweep order. Extra plantar passes
   // approach the same target gradually as the whole-foot gesture rises.
   function relax(pos,i,amount){
-    const k=i*3,w=mask[i],end=offsets[i+1]
-    let x=0,y=0,z=0
-    for(let q=offsets[i];q<end;q++){
-      const v=neighbors[q]*3
-      x+=pos[v];y+=pos[v+1];z+=pos[v+2]
-    }
-    const m=w/(end-offsets[i])
-    x=source[k]*(1-w)+x*m
-    y=source[k+1]*(1-w)+y*m
-    z=source[k+2]*(1-w)+z*m
+    const k=i*3,w=mask[i],sum=ring(i,pos)
+    const m=w/sum.count
+    let x=source[k]*(1-w)+sum.x*m
+    let y=source[k+1]*(1-w)+sum.y*m
+    let z=source[k+2]*(1-w)+sum.z*m
     if(amount===undefined){
       pos[k]=x;pos[k+1]=y;pos[k+2]=z
       return

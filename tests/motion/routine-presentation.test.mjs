@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {BufferGeometry,Float32BufferAttribute,Mesh,Raycaster,Sphere,Vector3} from 'three'
+import {BufferGeometry,Float32BufferAttribute,InterleavedBuffer,InterleavedBufferAttribute,Mesh,Raycaster,Sphere,Vector3} from 'three'
 import {isDynamicFrame,updateBodyBounds} from '../../src/studio/figure.js'
 import {updateFloorShadow} from '../../src/studio/stage.js'
 
@@ -63,4 +63,26 @@ test('the live body retains tight Three bounds and picking, the exact player ret
   mesh.material.dispose()
   geometry.dispose()
   reference.dispose()
+})
+
+test('tight playback bounds respect morph targets and non-packed positions',()=>{
+  const g=new BufferGeometry()
+  function check(){
+    g.computeBoundingSphere()
+    const expected=g.boundingSphere
+    g.boundingSphere=null
+    updateBodyBounds(g,{facePlayback:true})
+    assert.deepEqual(g.boundingSphere,expected)
+  }
+  // Padding values aren't coordinates, even during face playback.
+  const data=new InterleavedBuffer(new Float32Array([0,0,0,99,1,0,0,99,0,2,0,99]),4)
+  g.setAttribute('position',new InterleavedBufferAttribute(data,3,0))
+  check()
+  g.setAttribute('position',new Float32BufferAttribute([1,2,0,1,3,0,0,1,-3],3))
+  g.morphAttributes.position=[new Float32BufferAttribute([1,2,9,1,2,0,4,1,2],3)]
+  for(const relative of [false,true]){
+    g.morphTargetsRelative=relative
+    check()
+  }
+  g.dispose()
 })

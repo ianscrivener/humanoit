@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Mesh,Vector3,Matrix4,Float32BufferAttribute} from 'three'
 import {bedHeight,bedTriangles,fitBedRim,clearBed,fitLivingFold} from '../../src/extremities/nail-bed.js'
-import {beds} from '../../src/extremities/nails.js'
+import {beds,nailBeds} from '../../src/epic/digits.js'
 import {toes} from '../../src/extremities/controls.js'
 import {createToePlates} from '../../src/extremities/toe-plates.js'
 
@@ -40,7 +40,7 @@ test('bed peaks inside an enamel triangle lift the shell, outside peaks do not',
 
 // Synthetic beds with an asymmetric shoulder and a steep drop at the tip.
 function curvedBeds(){
-  const body={anchor:[],jointNames:[],jointBase:[],jointRotation:[],offsets:[],jointIds:[],nailMask:[],triangles:[]}
+  const body={nailBeds,anchor:[],jointNames:[],jointBase:[],jointRotation:[],offsets:[],jointIds:[],nailMask:[],triangles:[]}
   const patches=[]
   for(const sign of [1,-1])for(const id of toes){
     const joint=body.jointNames.length,name=id+'_02'

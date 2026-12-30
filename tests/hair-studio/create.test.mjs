@@ -50,6 +50,7 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
       if(route==='safe-start')return window.startResponse?.()||Response.json({task:'local-job'})
       if(route==='safe-poll')return window.pollResponse()
       if(route==='safe-setup')return window.setupResponse()
+      if(route==='shape'&&body.provider==='meshy')return window.meshResponse()
       if(route==='poll')return new Response('glTF',{headers:{'Content-Type':'model/gltf-binary'}})
       throw Error('Unexpected request '+route)
     }
@@ -340,6 +341,40 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     await click('Review designs (2)')
     assert.deepEqual((await calls()).map(c=>c.route),['concept'])
     assert.deepEqual(await page.evaluate(()=>saved().ids.length),3)
+  })
+  await t.test('Meshy requires explicit approval and resumes without submitting twice',async()=>{
+    await page.evaluate(()=>{
+      calls.length=0;loaded.length=0
+      delete window.conceptResponse
+      window.confirm=()=>false
+      window.meshResponse=()=>new Promise(resolve=>window.finishMesh=()=>resolve(Response.json({task:'meshy-task'})))
+      mount()
+      attach('paste')
+    })
+    await click('Use photo directly')
+    assert.equal(await button('Generate mesh with Meshy').count(),0)
+    await page.evaluate(()=>{
+      services.meshy=true
+      dispatchEvent(new Event('humanoit-keys-changed'))
+    })
+    await waitForButton('Generate mesh with Meshy')
+    assert.ok(await button('Generate 3D Hair').isEnabled())
+    await click('Generate mesh with Meshy')
+    assert.deepEqual(await calls(),[])
+    await page.evaluate(()=>window.confirm=()=>true)
+    await click('Generate mesh with Meshy')
+    await click('Stop waiting')
+    await page.evaluate(()=>{mount();finishMesh()})
+    await click('Resume Meshy job')
+    await page.waitForFunction(()=>loaded.length===1)
+    const [submit,poll]=await calls()
+    assert.equal(submit.route,'shape')
+    assert.equal(submit.body.approved,true)
+    assert.equal(submit.body.provider,'meshy')
+    assert.equal(submit.body.image,await page.evaluate(()=>images[0]))
+    assert.deepEqual(poll,{route:'poll',body:{provider:'meshy',task:'meshy-task'}})
+    assert.deepEqual(await page.evaluate(()=>loaded),[['Meshy.glb',undefined]])
+    assert.equal(await page.evaluate(()=>localStorage.getItem(key+'.meshy')),null)
   })
   assert.deepEqual(errors,[])
 })

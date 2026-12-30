@@ -1,4 +1,5 @@
 import {predict} from '../character/student.js'
+import {sculptOrigin} from '../character/sculpt-blend.js'
 import {Matrix4,Quaternion} from 'three'
 
 // Bind the full precision fitting data to this editor's landmark rows.
@@ -9,12 +10,10 @@ export function bindFaceModel(db,model){
     const template=db.patches[i]
     if(template?.id!==p.id||template.modes!==p.modes||template.ids.length!==p.ids.length||
       !template.ids.every((v,k)=>v===p.ids[k]))throw Error('Face regions do not match the loaded template.')
-    const origin=new Float32Array(3)
-    for(const v of p.ids)for(let k=0;k<3;k++)origin[k]+=mean[3*v+k]
-    for(let k=0;k<3;k++)origin[k]/=p.ids.length
-    return {...p,origin,row:template.row,quant:new Float32Array(p.modes).fill(1)}
+    const origin=sculptOrigin(p,mean,true)
+    return {...p,origin:template.fitOrigin??origin,row:template.row,quant:new Float32Array(p.modes).fill(1)}
   })
-  return {patches,mean,best:db.best}
+  return {patches,mean,best:db.best,markerSamples:db.markerSamples}
 }
 
 export function blendPatch(p,state,sources,mode,relative,meanRotation,reference=state){

@@ -2,7 +2,7 @@ import {startUsage} from './platform/web/usage.js'
 
 // Load the character before evaluating workspace modules that depend on it.
 const entries={
-  editor:async choice=>(await import('./app/editor.js')).start(choice),
+  editor:async (choice,previousEntry)=>(await import('./app/editor.js')).start(choice,previousEntry),
   body:()=>import('./main.js'),
   lab:()=>import('./lab.js'),
   face:()=>import('./precision/studio.js')
@@ -20,7 +20,7 @@ async function start(){
     const {openProjectStore}=await import('./platform/web/project-store.js')
     await openProjectStore()
   }
-  let choice
+  let choice,previousEntry
   if(entry==='editor'){
     // Existing preset, project and automation links still open directly.
     const home=location.pathname.endsWith('/')||location.pathname.endsWith('/index.html')
@@ -40,6 +40,7 @@ async function start(){
     // Reload during engine startup must still point to the selected file.
     // Never serialize an external file or a thumbnail into history.
     const workspace=choice?.file?{file:choice.file,folderId:choice.folderId}:choice?.id?{id:choice.id}:choice?.fresh?{draft:true,fresh:true}:null
+    previousEntry=history.state
     history.replaceState(workspace?{workspace}:history.state,'',(web&&!location.pathname.endsWith('/editor')?'./editor.html':'./editor')+location.search+location.hash)
   }
   if(import.meta.env.HUMANOIT_PROFILE_ONLY){
@@ -55,7 +56,7 @@ async function start(){
   // Start low-priority preloads only once the visitor opens a workspace.
   const preload=document.getElementById('editor-preload')
   if(web&&preload)document.head.append(preload.content)
-  await entries[entry](choice)
+  await entries[entry](choice,previousEntry)
   if(document.documentElement.dataset.ready==='true')editorReady?.()
 }
 
@@ -110,4 +111,20 @@ async function prepareLocalCharacter(){
   }
   return true
 }
-start()
+// A missing JS chunk can reject the import before the editor's own
+// error screen exists. Keep the launcher selection in history for retry.
+start().catch(error=>{
+  const loading=document.getElementById('loading')
+  if(!loading)throw error
+  console.error(error)
+  const message=document.createElement('span')
+  message.setAttribute('role','status')
+  message.textContent='The editor could not start. Check your connection. If you run Humanoit locally, check the build for missing files.'
+  const retry=document.createElement('button')
+  retry.type='button'
+  retry.className='primary'
+  retry.textContent='Try again'
+  retry.onclick=()=>location.reload()
+  loading.replaceChildren(message,retry)
+  retry.focus()
+})

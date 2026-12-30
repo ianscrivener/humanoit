@@ -1,9 +1,12 @@
 import {loadRoutine} from './routines.js'
 import {HEAD} from '../head/archive.js'
-import {faceReference,refitPreviewFace} from './preview-face.js'
 import {Quaternion} from 'three'
 
 const footWidth=100,footStride=2*footWidth+2
+
+function incompatible(reason){
+  throw Object.assign(Error(reason),{status:'incompatible'})
+}
 
 // Capture the selected source channels, including custom sequence pairs and
 // externally bound rigs. No player functions or editor objects cross threads.
@@ -20,10 +23,18 @@ export function captureTake(ctx,clip,{voice=false,body=true,face=true}={}){
   if(clip.baked)return {fps,count,stride,length:clip.length,bytes:clip.bytes,physics:false}
   const move=body&&!!clip.body
   const external=move&&clip.external
-  const bind=external&&clip.bind(ctx.runtime.root,ctx.model.rest)
-  const width=external?ctx.runtime.root.jointNames.length*9:342*7
-  const sample=clip.sampler({rig:ctx.runtime?.root})
-  const raw=face&&(clip.face||clip.seated)?new Float32Array(count*263):null
+  const rig=ctx.runtime?.root
+  const jointNames=move?rig?.jointNames?.slice():null
+  const joints=move?jointNames?.length??ctx.model?.joints?.length/3:0
+  if(move&&!joints)incompatible('The character has no joints for this take.')
+  const bind=external&&clip.bind(rig,ctx.model.rest)
+  const width=joints*(external?9:7)
+  const sample=clip.sampler({rig})
+  const expressions=face&&(clip.face||clip.seated)
+  const rawControls=expressions?rig?.head?.rawControls?.slice():null
+  // Speech captured without a character keeps the voice reader's padded frame.
+  const channels=rawControls?.length??(!rig&&expressions&&voice?263:0)
+  const raw=channels?new Float32Array(count*channels):null
   const motion=move?new Float32Array(width*keys):null
   const feet=footsie?new Float32Array(count*footStride):null
   for(let i=0;i<count;i++){
@@ -31,7 +42,10 @@ export function captureTake(ctx,clip,{voice=false,body=true,face=true}={}){
     const key=i%stride===0||i===count-1
     if(!raw&&!key)continue
     const pose=sample(t)
-    if(raw)raw.set(pose.raw,263*i)
+    if(raw){
+      if(rawControls&&pose.raw.length<channels)incompatible('The clip is missing facial controls for this character.')
+      raw.set(pose.raw.subarray(0,channels),channels*i)
+    }
     if(!motion||!key)continue
     if(feet){
       const k=i*footStride
@@ -43,22 +57,43 @@ export function captureTake(ctx,clip,{voice=false,body=true,face=true}={}){
     const start=Math.ceil(i/stride)*width
     if(bind)bind(t,motion.subarray(start,start+width))
     else{
+      if(jointNames&&(pose.rotations.length!==joints*4||pose.translations.length!==joints*3))
+        incompatible('The clip has a different number of joints from this character.')
       motion.set(pose.rotations,start)
-      motion.set(pose.translations,start+342*4)
+      motion.set(pose.translations,start+joints*4)
     }
   }
-  return {...(feet?{feet,support:clip.support,revision:clip.revision}:{}),fps,count,stride,physics,length:clip.length,width,motion,raw,voice,external:!!external,planted:!!clip.planted,rightToe:!!clip.rightToe}
+  return {...(feet?{feet,support:clip.support,revision:clip.revision}:{}),fps,count,stride,physics,length:clip.length,
+    jointNames,rawControls,width,motion,raw,voice,external:!!external,planted:!!clip.planted,rightToe:!!clip.rightToe}
 }
+
+function requireMatch(names,target,part){
+  if(!names||names.length!==target?.length||names.some((name,i)=>name!==target[i]))
+    incompatible('The take uses different '+part+' from this character.')
+}
+
+export function takeFace({raw,count},i){
+  const channels=raw.length/count
+  return raw.subarray(i*channels,(i+1)*channels)
+}
+
 export async function takeTrack(take){
   const {length,fps,count,stride,raw,motion,width,external,planted,rightToe,voice}=take
+  const rotationWidth=width/7*4
   const idle=voice&&await loadRoutine('quiet')
   const index=t=>Math.max(0,Math.min(count-1,Math.round(t*fps)))
   return {length,fps,footsie:!!take.feet,body:!!motion||voice,face:!!raw,external,rightToe,planted:voice||planted,
-    bind:()=> (t,d)=>{
-      const k=Math.ceil(index(t)/stride)*width
-      d.set(motion.subarray(k,k+width))
+    bind(rig){
+      if(rig)requireMatch(take.jointNames,rig.jointNames,'joints')
+      return (t,d)=>{
+        const k=Math.ceil(index(t)/stride)*width
+        d.set(motion.subarray(k,k+width))
+      }
     },
     sampler(options){
+      const rig=options?.rig
+      if(rig&&motion)requireMatch(take.jointNames,rig.jointNames,'joints')
+      if(rig&&raw&&take.rawControls)requireMatch(take.rawControls,rig.head?.rawControls,'facial controls')
       const stand=idle&&idle.sampler(options)
       return t=>{
         const i=index(t),k=Math.ceil(i/stride)*width
@@ -70,10 +105,10 @@ export async function takeTrack(take){
           pose.time=t
           pose.support=take.support
         }
-        if(raw)pose.raw=raw.subarray(i*263,i*263+263)
+        if(raw)pose.raw=takeFace(take,i)
         if(motion&&!external){
-          pose.rotations=motion.subarray(k,k+342*4)
-          pose.translations=motion.subarray(k+342*4,k+width)
+          pose.rotations=motion.subarray(k,k+rotationWidth)
+          pose.translations=motion.subarray(k+rotationWidth,k+width)
         }
         return pose
       }
@@ -82,10 +117,7 @@ export async function takeTrack(take){
 
 // Solve the face between physics keys before playback. Store only the
 // facial deltas from the interpolated body, at 0.01 mm precision.
-export function bakeFaceKeys(input){
-  const {take,body,model}=input
-  if(!take.raw||take.stride===1)return
-  const fit=refitPreviewFace(input,faceReference(model,body))
+export function bakeFaceKeys(take,fit){
   return (a,b,first)=>{
     const steps=Math.min(take.stride,take.count-1-first)
     const parts=a.positions.slice(0,6)
@@ -101,7 +133,7 @@ export function bakeFaceKeys(input){
       })
       const rotations=a.rotations.slice()
       for(let k=0;k<rotations.length;k+=4)Quaternion.slerpFlat(rotations,k,a.rotations,k,b.rotations,k,f)
-      const pose={positions:mix.map(p=>p.slice()),rotations,raw:take.raw.subarray((first+i)*263,(first+i+1)*263)}
+      const pose={positions:mix.map(p=>p.slice()),rotations,raw:takeFace(take,first+i)}
       fit(pose)
       const delta=new Int16Array(size)
       let at=0

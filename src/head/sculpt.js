@@ -1,4 +1,5 @@
 import {Quaternion,Vector3} from 'three'
+import {jacobianRow} from '../character/student.js'
 
 // Solve (A^T W A + lambda I) x = A^T W d. Factor once per set of
 // landmarks, then reuse it throughout a drag. A contains only the selected
@@ -27,17 +28,31 @@ function factor(a,rows,cols,weights,lambda){
 }
 
 // Markers belong to the strongest region, including ties on the midline.
-function fit(p,ids,pins,lambda){
+function fit(p,ids,pins,lambda,samples){
   const cols=p.modes,rows=3*ids.length
   const a=new Float64Array(cols*rows),weights=new Float64Array(rows)
   const d=new Float64Array(rows),x=new Float64Array(cols)
+  const {student,quant}=p,derivative=student&&new Float32Array(cols)
+  const adjacent=student&&samples&&new Float32Array(cols)
   for(let i=0;i<ids.length;i++){
     const row=p.row[ids[i]]
     const weight=pins.has(ids[i])?2e4:1
     for(let k=0;k<3;k++){
       const r=3*i+k
       weights[r]=weight
-      for(let j=0;j<cols;j++)a[r*cols+j]=p.pca[3*(j*p.ids.length+row)+k]*p.quant[j]
+      if(student){
+        jacobianRow(student,3*row+k,derivative)
+        for(let j=0;j<cols;j++)a[r*cols+j]=derivative[j]*quant[j]
+      }else for(let j=0;j<cols;j++)a[r*cols+j]=p.pca[3*(j*p.ids.length+row)+k]*quant[j]
+      // Use the same surface support as the visible handle. Keep the
+      // centre derivative at neighbours outside this patch's domain.
+      const support=samples?.get(ids[i])
+      if(support&&student)for(const {vertex,weight} of support){
+        const other=p.row[vertex]
+        if(other<0)continue
+        jacobianRow(student,3*other+k,adjacent)
+        for(let j=0;j<cols;j++)a[r*cols+j]+=weight*(adjacent[j]-derivative[j])*quant[j]
+      }
     }
   }
   const solve=factor(a,rows,cols,weights,lambda)
@@ -118,7 +133,7 @@ export function createSculpt(db,localDelta=compensate){
       const store=cache[p.index]
       if(!store.has(id)){
         if(store.size>=8)store.delete(store.keys().next().value)
-        store.set(id,fit(p,ids,pins,lambda))
+        store.set(id,fit(p,ids,pins,lambda,db.markerSamples))
       }
       store.get(id)(state[p.index],deltas,settings)
     }

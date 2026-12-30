@@ -77,6 +77,18 @@ test('a worker fit matches live stretch contacts and the unbaked pullover cut',a
   assert.ok(!f.read(knit).contacts)
 })
 
+test('the library fits headwear without a waist tape and skips only unavailable pieces',async t=>{
+  const f=fixture(t),hat=piece('beanie')
+  delete f.model.tapes
+  delete f.body.landmarks.left.hinge
+  const pending=f.prepare([piece('plaidDress'),hat,piece('glasses')])
+  assert.equal(f.jobs.length,1)
+  assert.equal(f.jobs[0].item.type,'beanie')
+  f.jobs[0].finish()
+  await pending
+  compareLayers(f,hat)
+})
+
 test('recoloring and reusing a piece never share mutable fit buffers',async t=>{
   const {prepare,jobs,read}=fixture(t),a=piece('velvetBand'),b=piece('velvetBand')
   b.regions.whole.material.color='#abcdef'
@@ -98,8 +110,8 @@ test('in-place changes to pose, skin bindings or waist samples invalidate a fit'
   const pending=prepare([item])
   jobs[0].finish()
   await pending
-  const {restPositions,positions,joints,rotations,skin,samples}=model
-  const inputs={restPositions,positions,joints,rotations,...skin,waist:samples[4][0]}
+  const {restPositions,positions,joints,rotations,skin,tapes}=model
+  const inputs={restPositions,positions,joints,rotations,...skin,waist:tapes.waist.samples[0]}
   for(const [key,buffer] of Object.entries(inputs)){
     const previous=buffer[0]
     buffer[0]++
@@ -108,10 +120,10 @@ test('in-place changes to pose, skin bindings or waist samples invalidate a fit'
     assert.ok(read(item))
   }
   // The next job has to receive the updated measurements as well.
-  samples[4][0][3]+=.125
+  tapes.waist.samples[0][3]+=.125
   const next=prepare([item])
   assert.ok(jobs[0].worker.stopped)
-  assert.deepEqual(jobs[1].session.ref.samples[4],samples[4])
+  assert.deepEqual(jobs[1].session.ref.tapes.waist.samples,tapes.waist.samples)
   jobs[1].finish()
   await next
   assert.ok(read(item).base)

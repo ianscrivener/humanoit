@@ -32,6 +32,10 @@ export function webServer(download,coffeeOptions,usageOptions,previous){
         }
       }
       if(req.url.startsWith('/coffee/')||req.url.split('?')[0]==='/donate')return await coffee(req,res)
+      if(req.url.startsWith('/motion-prompt/')&&download?.motion){
+        req.url=req.url.slice('/motion-prompt'.length)
+        return await download.motion(req,res)
+      }
       if(!['GET','HEAD'].includes(req.method))return res.writeHead(405,{Allow:'GET, HEAD'}).end()
       const path=decodeURIComponent(new URL(req.url,'http://localhost').pathname)
       const key=path==='/'?'index.html':path==='/editor'?'editor.html':path.slice(1)

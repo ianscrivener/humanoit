@@ -122,7 +122,7 @@ uniform float rootFeather,tipFullness,rootFade;
 uniform vec2 chromaResponse;
 uniform vec3 gridOrigin,rootDye;
 vec4 strand;
-float guideStep;
+float guideStep,fiberLength;
 uint curveWord;
 bool spatialSpan;
 float accentWeight;
@@ -175,6 +175,7 @@ void sampleFiber(out vec3 p,out vec3 axis,out float station,out float arc,out fl
   // Use distance along the rest curve so trimming or uneven sampling
   // cannot give all the tips a matching horizontal fade.
   float total=max(.00001,abs(info.w)),remaining=total-arc;
+  fiberLength=total;
   float group=fract(info.x*.381966+.43);
   float seed=fract(info.y*57.31);
   float soft=.12+.325*sqrt(group)+.07*(seed-.5);

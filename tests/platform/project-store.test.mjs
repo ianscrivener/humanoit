@@ -95,6 +95,23 @@ test('remembered access is queried silently, then retried only on explicit autho
   assert.equal(dir.requests,2)
 })
 
+test('one unavailable file does not hide other projects or mask lost folder access',async()=>{
+  const dir=directory(),store=await fixture(dir).open()
+  const entries=dir.values.bind(dir)
+  let failure
+  dir.values=async function*(){
+    yield {kind:'file',name:'Unavailable.humanoit',async getFile(){throw new DOMException('Unavailable',failure)}}
+    yield* entries()
+  }
+  for(failure of ['NotFoundError','NotReadableError','TypeMismatchError']){
+    assert.deepEqual((await store.list()).map(row=>row.file),[file])
+    assert.equal(store.connected,true)
+  }
+  failure='NotAllowedError'
+  await assert.rejects(store.list(),/access was denied/)
+  assert.equal(store.connected,false)
+})
+
 test('cross-folder and stale tab writes are rejected even for identical filenames and contents',async()=>{
   const a=directory(),b=directory(),env=fixture(a)
   b.files.set(file,a.files.get(file))

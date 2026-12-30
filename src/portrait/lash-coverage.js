@@ -1,3 +1,4 @@
+import {seededLashRows} from '../character/lash-layout.js'
 import {random,smooth} from './surface.js'
 
 // Each style has a stable seed and two profiles (upper, lower).
@@ -49,21 +50,24 @@ function bundle(pixels,rand,profile,left,right,base,tip){
 // Each two-column strip follows the articulated lid from root to tip.
 // Paint directly in that strip's UV rectangle to preserve the head's
 // native seams, triangle indices, skinning and exported texture layout.
-export function lashCoverage(id,{lashAtlas,stripTop,stripCounts,strips}){
+export function lashCoverage(id,layout){
+  const {lashAtlas,strips}=layout
   if(!Object.hasOwn(styles,id))throw Error('Unknown eyelash coverage.')
   const {uv,vertex}=lashAtlas
   const atlas=new Uint16Array(vertex.length)
-  for(let i=0;i<vertex.length;i++)atlas[vertex[i]]=2*i
+  for(let i=0,n=lashAtlas.fans?.count??vertex.length;i<n;i++)atlas[vertex[i]]=2*i
   const pixels=new Uint8ClampedArray(lashSize*lashSize*4)
   const [seed,upper,lower]=styles[id]
   const rand=random(seed)
-  let offset=0
-  for(let i=0;i<stripCounts.length;i++){
-    const left=atlas[strips[offset]],right=atlas[strips[offset+1]]
-    offset+=2*stripCounts[i]
-    const end=atlas[strips[offset-2]]
-    bundle(pixels,rand,stripTop[i]?upper:lower,
-      uv[left]*lashSize,uv[right]*lashSize,(1-uv[left+1])*lashSize,(1-uv[end+1])*lashSize)
+  for(const {cursor:offset,steps,top} of seededLashRows(layout)){
+    const root=atlas[strips[offset]]
+    // The interior of a fitted strip keeps the full paint width. Its
+    // endpoints taper slightly and still set the longitudinal bounds.
+    const row=lashAtlas.fans?offset+2*(steps-2):offset
+    const left=atlas[strips[row]],right=atlas[strips[row+1]]
+    const end=atlas[strips[offset+2*steps-2]]
+    bundle(pixels,rand,top?upper:lower,
+      uv[left]*lashSize,uv[right]*lashSize,(1-uv[root+1])*lashSize,(1-uv[end+1])*lashSize)
   }
   return pixels
 }

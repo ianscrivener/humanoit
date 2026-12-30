@@ -52,7 +52,7 @@ export function faceCSV(text,names,file='Face curves'){
   const data=new Float32Array(w*n),times=new Float64Array(n)
   for(let i=0;i<n;i++){
     const row=fields(rows[i])
-    if(row.length!==w+1||row.some(x=>!x.length||!Number.isFinite(Number(x))))throw Error('Missing or invalid sample on row '+(i+2))
+    if(row.length!==w+1||row.some(x=>!x.trim()||!Number.isFinite(Number(x))))throw Error('Missing or invalid sample on row '+(i+2))
     const t=times[i]=Number(row[0])
     if(i===0?t!==0:t<=times[i-1]||t>86400)throw Error('Time must start at zero and increase with each sample.')
     for(let j=0;j<w;j++){

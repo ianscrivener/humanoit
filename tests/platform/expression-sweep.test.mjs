@@ -66,3 +66,16 @@ test('recognize binary Creator states by header and preserve editable face JSON'
   const json=Buffer.from(JSON.stringify({version:1,head:{preset:'neutral',values:{eyeSize:20}}}))
   assert.equal((await readIdentity(rig,json)).values.eyeSize,20)
 })
+
+test('a sliver may turn over but may not open into visible reversed skin',()=>{
+  // Millimetres. An ordinary triangle and one of 0.0005 mm² beside it.
+  const pair=(w,h)=>[0,0,0, 1,0,0, 0,1,0, 2,0,0, 2+w,0,0, 2,h,0].map(v=>v/1000)
+  const read=(w,h)=>projectedAreas([0,1,2,3,4,5],pair(.1,.01),pair(w,h))
+  const small=read(.1,-.1)
+  assert.deepEqual([small.measured,small.degenerate,small.low],[1,1,0])
+  const open=read(.4,-.4)
+  assert.deepEqual([open.measured,open.degenerate,open.reversed],[2,0,1])
+  assert.deepEqual(open.vertices,[3,4,5])
+  // Opening the right way round is no fold.
+  assert.equal(read(.4,.4).low,0)
+})

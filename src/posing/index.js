@@ -1,6 +1,8 @@
 // Fitted world-space FK with all the sparse skin weights intact.
 import {Matrix4,Quaternion,Vector3} from 'three'
+import {bindDeform} from './deform.js'
 import {skinForShape} from './skin.js'
+import {segmentMotion} from './segment-motion.js'
 export {loadPoseSkin} from './skin.js'
 import {configure,poseIds} from './poses.js'
 import {createCorrectives} from './correctives.js'
@@ -9,7 +11,7 @@ import {createClearance} from './clearance.js'
 export {poseIds}
 
 export function createPoser(data,corrections){
-  const {jointNames,parents}=data
+  const {jointNames,parents,segmentDrivers}=data
   const updateSkin=skinForShape(data)
   const count=jointNames.length
   const result={
@@ -21,53 +23,46 @@ export function createPoser(data,corrections){
   const q=make(()=>new Quaternion()),world=make(()=>new Quaternion())
   const bind=make(()=>new Quaternion()),origin=make(()=>new Vector3())
   const mat=make(()=>new Matrix4()),palette=new Float64Array(count*12)
+  const deform=bindDeform(mat)
   const parent=new Quaternion(),d=new Float64Array(9*count),t=new Vector3(),r=new Quaternion(),s=new Vector3(),inv=new Matrix4()
   const angles=configure(data),correct=createCorrectives(corrections)
   const clearance=createClearance(data),control=d.slice(),lock=prepareFootLock(data)
+  const segment=segmentDrivers&&segmentMotion(segmentDrivers)
   let local
   function forward(rest){
+    result.localStretch=null
     for(let i=0;i<count;i++){
       origin[i].fromArray(rest.joints,3*i)
       bind[i].fromArray(rest.rotations,4*i).normalize()
-      const p=parents[i],k=9*i
+      const p=parents[i],k=9*i,basis=segmentDrivers?.[i]??p
       t.copy(origin[i]);r.copy(bind[i])
-      if(p>=0&&p!==i){
-        parent.copy(bind[p]).conjugate()
-        t.sub(origin[p]).applyQuaternion(parent)
+      if(basis>=0&&basis!==i){
+        parent.copy(bind[basis]).conjugate()
+        t.sub(origin[basis]).applyQuaternion(parent)
         r.premultiply(parent)
       }
       t.x+=d[k];t.y+=d[k+1];t.z+=d[k+2]
       s.set(1+d[k+6],1+d[k+7],1+d[k+8])
       r.multiply(q[i])
-      if(result.localTRS){
+      mat[i].compose(t,r,s)
+      if(segment)segment(i,mat[i],t,r,s,result)
+      else if(result.localTRS){
         t.toArray(local,10*i);r.toArray(local,10*i+3);s.toArray(local,10*i+7)
       }
-      mat[i].compose(t,r,s)
       world[i].copy(r)
       if(p>=0&&p!==i){mat[i].premultiply(mat[p]);world[i].premultiply(world[p])}
       world[i].normalize().toArray(rotations,4*i)
       const e=mat[i].elements
       joints[i*3]=e[12];joints[i*3+1]=e[13];joints[i*3+2]=e[14]
-      const b=inv.compose(origin[i],bind[i],s.set(1,1,1)).invert().premultiply(mat[i]).elements
+    }
+    // Once all descendants have their world transform we can reuse
+    // the matrices for skinning. Keep the public 3x4 palette in sync.
+    for(let i=0;i<count;i++){
+      const b=mat[i].multiply(inv.compose(origin[i],bind[i],s.set(1,1,1)).invert()).elements
       for(let j=0;j<3;j++){
         const k=12*i+j*4
         palette[k]=b[j];palette[k+1]=b[j+4];palette[k+2]=b[j+8];palette[k+3]=b[j+12]
       }
-    }
-  }
-  function deform(rest){
-    const {offsets,jointIds,weights}=result.skin
-    const a=rest.positions
-    for(let i=0,k=0;k<a.length;i++,k+=3){
-      const x=a[k],y=a[k+1],z=a[k+2]
-      let u=0,v=0,w=0
-      for(let h=offsets[i];h<offsets[i+1];h++){
-        const j=jointIds[h]*12,weight=weights[h]
-        u+=weight*(palette[j]*x+palette[j+1]*y+palette[j+2]*z+palette[j+3])
-        v+=weight*(palette[j+4]*x+palette[j+5]*y+palette[j+6]*z+palette[j+7])
-        w+=weight*(palette[j+8]*x+palette[j+9]*y+palette[j+10]*z+palette[j+11])
-      }
-      positions[k]=u;positions[k+1]=v;positions[k+2]=w
     }
   }
   return function pose(rest,poseId='a',options={}){
@@ -75,6 +70,7 @@ export function createPoser(data,corrections){
     // Corrective joints have nonuniform scale. Decomposing a child world
     // matrix loses shear inherited from an ancestor, so expose exact local
     // channels on request before the world transforms are concatenated.
+    result.localStretch=null
     result.localTRS=options.captureLocal?(local??=new Float64Array(10*count)):null
     result.balancedShoulders=options.detail?.balancedShoulders===1
     result.skin=options.previewSkin??updateSkin(rest.globals,options.dynamicSkin!==false)
@@ -115,7 +111,7 @@ export function createPoser(data,corrections){
         for(let i=0;i<count;i++)for(let k=0;k<3;k++)result.poseEuler[3*i+k]=d[9*i+3+k]
         correct.evaluate(d,q,rest.globals,options.correctives!==false,result.balancedShoulders?data:null)
         forward(rest)
-        deform(rest)
+        deform(result.skin,rest.positions,positions)
       }
       solve()
       if(active){

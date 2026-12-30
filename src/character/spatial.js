@@ -1,5 +1,5 @@
 // The template orders coarse points, edge points and polygon centers in
-// each of two regions. Only these block sizes and neutral XYZ are needed.
+// each of two regions. Only these block sizes and XYZ are needed.
 // Keep the search local by scanning outwards from a binary split along X.
 function neighbors(p,ids){
   const sorted=ids.slice().sort((a,b)=>p[3*a]-p[3*b]||a-b)
@@ -36,7 +36,7 @@ function distance(p,i,j){
 
 // Compare reflection error with a small penalty for long edges. At tight
 // folds, keep alternatives until both neighboring faces can be checked.
-function edgeChoices(p,vertices,mids){
+function edgeChoices(p,vertices,mids,bodyStart){
   const near=neighbors(p,vertices)
   const graph=new Map(vertices.map(i=>[i,[]])),choices=new Map()
   for(const m of mids){
@@ -49,7 +49,10 @@ function edgeChoices(p,vertices,mids){
       best=Math.min(score,best)
       pairs.push({i,j,m,score,uses:[]})
     }
-    const allowed=pairs.filter(e=>e.score<=1.9*best)
+    // A fitted torso and limbs can pull an edge farther from its midpoint.
+    // Keep more candidates there without joining close folds on the face.
+    const tolerance=m>=bodyStart?2.2:1.9
+    const allowed=pairs.filter(e=>e.score<=tolerance*best)
     choices.set(m,allowed)
     for(const e of allowed){graph.get(e.i).push(e);graph.get(e.j).push(e)}
   }
@@ -201,7 +204,7 @@ export function spatialParents(p,counts){
   let cursor=0
   const groups=Array.from(counts,n=>Array.from({length:n},()=>cursor++))
   const [v,e,c]=[0,1,2].map(k=>groups[k].concat(groups[k+3]))
-  const {graph,choices}=edgeChoices(p,v,e)
+  const {graph,choices}=edgeChoices(p,v,e,groups[4][0])
   const faces=polygons(p,c,graph)
   return orient(p,constrain(faces,choices,[groups.slice(0,3),groups.slice(3)]))
 }

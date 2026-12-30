@@ -156,6 +156,6 @@ export function settingsPages(ctx,session,integrations,changed){
       {id:'textures',title:'Textures',fields:['textureSize','baseLayerColor'],aliases:'resolution maps glb colour',
         content:div('',option('Texture size per tile',size('textureSize','Texture size',textureSizes)),fabric(ctx,draft,change,false))}
     ]},
-    {title:'Integrations',icon:'LockKeyhole',pages:[packagesPage(),web&&companionPage(session,change),mcpPage(ctx.assistant,ctx.wizardHandoff),...integrations.pages]}
+    {title:'Integrations',icon:'LockKeyhole',pages:[packagesPage(ctx),web&&companionPage(session,change),mcpPage(ctx.assistant,ctx.wizardHandoff),...integrations.pages]}
   ].map(group=>({...group,pages:group.pages.filter(Boolean)}))
 }

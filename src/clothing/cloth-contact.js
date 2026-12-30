@@ -3,14 +3,74 @@
 const {min,max,sqrt}=Math
 const trees=new WeakMap()
 
+function layout(p,t){
+  const n=t.length/3,order=new Uint32Array(n)
+  for(let i=0;i<n;i++)order[i]=3*i
+  const box=p instanceof Float32Array?new Float32Array(6*n):new Float64Array(6*n),sum=new Float64Array(3*n)
+  for(let i=0,f=0;i<n;i++,f+=3){
+    const a=t[f]*3,b=t[f+1]*3,c=t[f+2]*3,o=6*i
+    sum[f]=p[a]+p[b]+p[c];sum[f+1]=p[a+1]+p[b+1]+p[c+1];sum[f+2]=p[a+2]+p[b+2]+p[c+2]
+    box[o]=min(p[a],p[b],p[c]);box[o+1]=min(p[a+1],p[b+1],p[c+1]);box[o+2]=min(p[a+2],p[b+2],p[c+2])
+    box[o+3]=max(p[a],p[b],p[c]);box[o+4]=max(p[a+1],p[b+1],p[c+1]);box[o+5]=max(p[a+2],p[b+2],p[c+2])
+  }
+  const left=new Int32Array(2*n+1),right=new Int32Array(2*n+1),bounds=new Float32Array(12*n+6)
+  let count=0
+  function span(start,end,out){
+    let x=Infinity,y=x,z=x,X=-x,Y=-x,Z=-x
+    for(let i=start;i<end;i++){
+      const o=2*order[i]
+      x=min(x,box[o]);y=min(y,box[o+1]);z=min(z,box[o+2])
+      X=max(X,box[o+3]);Y=max(Y,box[o+4]);Z=max(Z,box[o+5])
+    }
+    out[0]=x;out[1]=y;out[2]=z;out[3]=X;out[4]=Y;out[5]=Z
+  }
+  const scratch=new Float64Array(12*66)
+  function build(start,end,depth,s){
+    const node=count++,off=6*node
+    for(let k=0;k<6;k++)bounds[off+k]=scratch[s+k]
+    if(end-start<=6){
+      left[node]=-start;right[node]=end
+      return node
+    }
+    const dx=bounds[off+3]-bounds[off],dy=bounds[off+4]-bounds[off+1],dz=bounds[off+5]-bounds[off+2]
+    const axis=dx>=dy&&dx>=dz?0:dy>=dz?1:2
+    const pivot=1.5*(bounds[off+axis]+bounds[off+axis+3])
+    let split=start
+    let x=Infinity,y=x,z=x,X=-x,Y=-x,Z=-x,u=x,v=x,w=x,U=-x,V=-x,W=-x
+    for(let i=start;i<end;i++){
+      const k=order[i],o=2*k
+      if(sum[k+axis]>=pivot){
+        u=min(u,box[o]);v=min(v,box[o+1]);w=min(w,box[o+2])
+        U=max(U,box[o+3]);V=max(V,box[o+4]);W=max(W,box[o+5])
+        continue
+      }
+      x=min(x,box[o]);y=min(y,box[o+1]);z=min(z,box[o+2])
+      X=max(X,box[o+3]);Y=max(Y,box[o+4]);Z=max(Z,box[o+5])
+      order[i]=order[split];order[split++]=k
+    }
+    const a=12*depth+6,b=a+6
+    if(split===start||split===end||depth>30){
+      split=(start+end)>>>1
+      span(start,split,scratch.subarray(a,a+6))
+      span(split,end,scratch.subarray(b,b+6))
+    }else{
+      scratch[a]=x;scratch[a+1]=y;scratch[a+2]=z;scratch[a+3]=X;scratch[a+4]=Y;scratch[a+5]=Z
+      scratch[b]=u;scratch[b+1]=v;scratch[b+2]=w;scratch[b+3]=U;scratch[b+4]=V;scratch[b+5]=W
+    }
+    left[node]=build(start,split,depth+1,a)
+    right[node]=build(split,end,depth+1,b)
+    return node
+  }
+  span(0,n,scratch)
+  build(0,n,0,0)
+  return {order,left:left.slice(0,count),right:right.slice(0,count),bounds:bounds.slice(0,6*count),count}
+}
+
 function treeFor(surface){
   let tree=trees.get(surface)
   const {positions:p,indices:t}=surface
   if(tree?.triangles===t&&tree.positions===p&&tree.count===t.length)return tree
-  const n=t.length/3,order=new Uint32Array(n)
-  for(let i=0;i<n;i++)order[i]=3*i
-  const left=new Int32Array(2*n+1),right=new Int32Array(2*n+1),bounds=new Float32Array(12*n+6)
-  let count=0
+  const {order,left,right,bounds,count}=layout(p,t)
   function fit(node,start,end){
     const off=6*node
     let x=Infinity,y=x,z=x,X=-x,Y=-x,Z=-x
@@ -22,28 +82,6 @@ function treeFor(surface){
     bounds[off]=x;bounds[off+1]=y;bounds[off+2]=z
     bounds[off+3]=X;bounds[off+4]=Y;bounds[off+5]=Z
   }
-  function build(start,end,depth){
-    const node=count++,off=6*node
-    fit(node,start,end)
-    if(end-start<=6){
-      left[node]=-start;right[node]=end
-      return node
-    }
-    const dx=bounds[off+3]-bounds[off],dy=bounds[off+4]-bounds[off+1],dz=bounds[off+5]-bounds[off+2]
-    const axis=dx>=dy&&dx>=dz?0:dy>=dz?1:2
-    const pivot=1.5*(bounds[off+axis]+bounds[off+axis+3])
-    let split=start
-    for(let i=start;i<end;i++){
-      const k=order[i]
-      if(p[t[k]*3+axis]+p[t[k+1]*3+axis]+p[t[k+2]*3+axis]>=pivot)continue
-      order[i]=order[split];order[split++]=k
-    }
-    if(split===start||split===end||depth>30)split=(start+end)>>>1
-    left[node]=build(start,split,depth+1)
-    right[node]=build(split,end,depth+1)
-    return node
-  }
-  build(0,n,0)
   const stack=new Uint32Array(64),distances=new Float64Array(64)
   // Several layers can ask for skin contact in the same posed frame.
   // Avoid walking every triangle again when the sampled skin is identical.

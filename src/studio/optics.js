@@ -43,3 +43,12 @@ export function readOptics(state,aspect,native){
   const vfov=legacy?vertical:2*degrees*Math.atan(Math.tan(horizontal/(2*degrees))/aspect)
   return {ortho:!!state?.ortho,near,far,speed,fov:horizontal,vfov,focal:native.focal(horizontal),legacy}
 }
+
+// The artist's stored near plane is the minimum. At distant perspective
+// framing there is no need to spend depth precision on empty space in front
+// of the subject. Use a conservative actual bound, not a screen-size LOD.
+// Close/cropped/orthographic views retain their authored projection.
+export function precisionNear(near,far,closest,enabled=true){
+  if(!enabled||!Number.isFinite(closest)||closest<=2||!(near>0)||!(far>near))return near
+  return Math.max(near,Math.min(closest*.2,far*.1))
+}

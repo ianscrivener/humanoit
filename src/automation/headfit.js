@@ -1,8 +1,9 @@
 import {CommandError} from './errors.js'
 import {commands} from './headfit-protocol.js'
 import {attachPack} from '../platform/pack-reader.js'
-import {anchors} from '../precision/solve/surface.js'
+import {anchors,featureMarks} from '../precision/solve/surface.js'
 import {orbitImage} from './head-orbit-image.js'
+import {stageHeadField,readHeadField,clearHeadField} from './head-field.js'
 
 // Retain only the coordinate transform and scan identity for later checks.
 // Applying a candidate consumes its edit token, never the registration.
@@ -13,10 +14,11 @@ export function cleanup(ctx){previews.delete(ctx);frames.delete(ctx)}
 // Precision. Terminate after each request, retaining no decoded scan.
 async function solve(ctx,file,item,args,{progress,signal}){
   let fit
-  if(args.marks||item.frozen){
+  if(args.marks||item.frozen||args.dense){
     const {referenceFitDocument}=await import('../app/precision-reference.js')
-    fit={verify:item.verify,frozen:item.frozen,points:args.marks&&Object.fromEntries(anchors.map(([key],i)=>[key,args.marks[i]])),
-      doc:referenceFitDocument(ctx),direct:ctx.body.head.direct,fitBite:args.fitBite,
+    const wearer=args.dense||item.denseFrame?(await import('../precision/solve/dense-wearer.js')).denseWearer(ctx):undefined
+    fit={verify:item.verify,frozen:item.frozen,points:args.marks&&Object.fromEntries([...anchors,...featureMarks].slice(0,args.marks.length).map(([key],i)=>[key,args.marks[i]])),
+      doc:referenceFitDocument(ctx),direct:ctx.body.head.direct,fitBite:args.fitBite,dense:args.dense,wearer,
       review:{guardMotion:args.guardMotion,refine:args.refine,intensive:args.intensive}}
   }
   signal.throwIfAborted()
@@ -31,10 +33,12 @@ async function solve(ctx,file,item,args,{progress,signal}){
       worker.onerror=worker.onmessageerror=fail
       worker.onmessage=({data})=>{
         if(data.error)return fail()
-        if(data.markError)return reject(new CommandError('Check the seven marks on the frontal overview. Registration must be within 9 mm RMS.'))
+        if(data.markError)return reject(new CommandError(args.dense?.frame?
+          'Check the frozen scan digest, turn, wearer and marks. Registration must be within 9 mm RMS.':
+          'Check the seven marks on the frontal overview. Registration must be within 9 mm RMS.'))
         if(data.message)progress(data.message)
         if(data.entry)progress('Fitting face · step '+data.entry.iteration+' / 12')
-        if(data.fit||data.orbit)return resolve(data)
+        if(data.fit||data.orbit||data.mask||data.dense)return resolve(data)
         if(!data.rgba)return
         if(!data.sha256||fit&&data.sha256!==item.sha256)
           return reject(new CommandError('The scan changed. Get a new head overview.'))
@@ -45,12 +49,51 @@ async function solve(ctx,file,item,args,{progress,signal}){
         }
         resolve(data)
       }
-      worker.postMessage({file,base:new URL(import.meta.env.BASE_URL,document.baseURI).href})
+      worker.postMessage({...(file?{file}:fit),base:new URL(import.meta.env.BASE_URL,document.baseURI).href})
     })
   }finally{
     signal.removeEventListener('abort',abort)
     worker.terminate()
   }
+}
+
+function readMask({view,weightsU8,...options}){
+  if(weightsU8!==undefined){
+    const bytes=atob(weightsU8)
+    if(bytes.length!==24049||btoa(bytes)!==weightsU8)throw new CommandError('Supply exactly 24,049 base64-encoded mask bytes.')
+    options.weights=Float32Array.from(bytes,b=>b.charCodeAt(0)/255)
+  }
+  return {view,options}
+}
+
+async function denseResult(ctx,item,data,diagnostic,signal,check){
+  const {head,report,review,accepted}=data.dense
+  const {contact,...checks}=review
+  const contacts=contact?{poses:contact.poses,through:contact.through.length,closure:contact.closure.length,
+    intersections:contact.contacts.length}:null
+  const aligned=report.mode==='offsets'||report.frameCheck?.status==='pass'
+  const safe=accepted&&aligned&&head?.wrap&&report.applied&&report.guard.clean&&report.moved>0&&report.protectedMoveMm<=.0001&&
+    !review.safetyFlags.length&&[review.motion,review.jaw].every(m=>!m.flags.length&&!m.flaggedSteps&&!m.worst.low&&!m.worst.reversed)
+  // The face document adds missing defaults for its detached preview. The
+  // only new state on the original character is the reviewed offset layer.
+  const candidate=safe?{...ctx.s.head,wrap:structuredClone(head.wrap)}:null
+  if(safe){
+    const {preflightProject}=await import('../app/storage.js')
+    check()
+    try{preflightProject({...ctx.snapshot(true),head:candidate})}
+    catch{throw new CommandError('The baked face cannot be saved in this project. Check the project size and head data.')}
+  }
+  const result=commands.humanoit_fit_dense_head.outputSchema.parse({
+    ...checks,...diagnostic,contacts,dense:report,fitId:safe?crypto.randomUUID():null,
+    ...(data.registration&&{alignmentRmsMm:data.rms,frame:{sha256:item.sha256,turn:item.turn,registration:data.registration}})
+  })
+  // The registration preflight can refuse a scan before any surface is
+  // measured. Return its diagnostics without publishing wizard evidence.
+  if(item.workflow&&aligned&&result.samples>0&&result.final?.All)
+    await item.workflow.measured(result,signal)
+  check()
+  if(result.fitId)Object.assign(item,{fitId:result.fitId,head:candidate})
+  return result
 }
 
 function png(rgba){
@@ -68,18 +111,23 @@ export async function headFit(ctx,name,args,options,store,process=solve,encode=p
     throw new CommandError('Choose an unrigged MetaHuman with a built-in identity.')
   if(ctx.motion?.active||ctx.motion?.dynamic)throw new CommandError('Stop motion before fitting.')
   const overview=name==='humanoit_head_overview'
+  const mask=name==='humanoit_head_mask',dense=name==='humanoit_fit_dense_head'
+  const snapshot=()=>({origin:ctx.origin,state:ctx.s,snapshot:JSON.stringify(ctx.snapshot()),folder:store.id})
   if(overview){
     const workflow=args.wizardId?(await import('../wizard/controller.js')).trackHead(args.wizardId,args.file):null
     guard()
     frames.delete(ctx)
-    previews.set(ctx,{workflow,origin:ctx.origin,state:ctx.s,snapshot:JSON.stringify(ctx.snapshot()),folder:store.id,
-      turn:args.turn,file:args.file,overviewId:crypto.randomUUID()})
+    previews.set(ctx,{workflow,...snapshot(),turn:args.turn,file:args.file,overviewId:crypto.randomUUID()})
+  }else if(mask){
+    const last=previews.get(ctx),current=snapshot()
+    if(!last||last.folder!==current.folder||last.origin!==current.origin||last.state!==current.state||last.snapshot!==current.snapshot)
+      previews.set(ctx,current)
   }
   const verify=name==='humanoit_verify_head'
   const frame=verify&&frames.get(ctx)
   const source=frame||previews.get(ctx)
   if(verify&&(!source||source.overviewId!==args.overviewId||!source.sha256||(frame?args.marks:!args.marks)))
-    throw new CommandError('Use the intensive fit overviewId alone, or supply seven marks with a new standalone overview.')
+    throw new CommandError('Use the intensive or dense fit overviewId alone, or supply seven marks with a new standalone overview.')
   const item=verify?{...source,verify:true,...(frame&&{snapshot:JSON.stringify(ctx.snapshot())})}:source
   function check(){
     guard()
@@ -89,8 +137,29 @@ export async function headFit(ctx,name,args,options,store,process=solve,encode=p
       ctx.motion?.active||ctx.motion?.dynamic)throw new CommandError('Get a new head overview for this character and Projects folder.')
   }
   check()
+  if(mask){
+    clearHeadField(item)
+    delete item.fitId
+    delete item.head
+    delete item.maskId
+    delete item.mask
+    const recipe=readMask(args)
+    const data=await process(ctx,null,item,{dense:recipe},options)
+    check()
+    const result=commands.humanoit_head_mask.outputSchema.parse({
+      maskId:crypto.randomUUID(),view:recipe.view,...data.mask,image:encode(data.rgba)
+    })
+    Object.assign(item,{maskId:result.maskId,mask:recipe.options})
+    return result
+  }
+  if(name==='humanoit_stage_head_field'){
+    if(!item.maskId||args.maskId!==item.maskId)throw new CommandError('Preview the current skin mask before staging a field.')
+    delete item.fitId
+    delete item.head
+    return stageHeadField(item,args)
+  }
   if(name==='humanoit_apply_head_fit'){
-    if(!item.fitId||args.fitId!==item.fitId)throw new CommandError('Use the latest reviewed fitId from humanoit_fit_head.')
+    if(!item.fitId||args.fitId!==item.fitId)throw new CommandError('Use the latest reviewed fitId from humanoit_fit_head or humanoit_fit_dense_head.')
     function applyEdit(){
       check()
       previews.delete(ctx)
@@ -102,13 +171,20 @@ export async function headFit(ctx,name,args,options,store,process=solve,encode=p
     else await applyEdit()
     return {fitId:item.fitId,applied:true}
   }
-  if(!overview&&item.overviewId!==args.overviewId)throw new CommandError('Use the latest head overview.')
+  if(dense){
+    if(!item.maskId||args.maskId!==item.maskId)throw new CommandError('Use the latest head mask for this character.')
+    if(args.fieldId&&item.workflow)throw new CommandError('Use scan landmarks for a wizard-tracked fit. Supplied fields are standalone.')
+    const settings={...item.mask,strength:args.strength,maxDistanceMm:args.maxDistanceMm}
+    if(args.fieldId)settings.offsetsMm=readHeadField(item,args.fieldId)
+    args={...args,dense:{options:settings,frame:args.frame,turn:item.turn}}
+  }
+  if(!overview&&!args.fieldId&&(!item.sha256||item.overviewId!==args.overviewId))throw new CommandError('Use the latest head overview.')
   if(!verify){
     frames.delete(ctx)
     delete item.fitId
     delete item.head
   }
-  const file=await store.readMesh(item.file,item.folder).catch(()=>{
+  const file=args.fieldId?null:await store.readMesh(item.file,item.folder).catch(()=>{
     throw new CommandError('Choose a head GLB or OBJ up to 256 MB in Projects.')
   })
   signal.throwIfAborted()
@@ -127,8 +203,13 @@ export async function headFit(ctx,name,args,options,store,process=solve,encode=p
   }
   const diagnostic=data.orbit?{orbit:data.orbit,image:orbitImage(data.orbit,data.tiles,verify)}:{}
   const remember=()=>{
-    if(data.registration)frames.set(ctx,{frozen:data.registration,origin:item.origin,state:item.state,
+    if(data.registration)frames.set(ctx,{frozen:data.registration,denseFrame:dense||item.denseFrame,origin:item.origin,state:item.state,
       folder:item.folder,turn:item.turn,file:item.file,sha256:item.sha256,overviewId:item.overviewId})
+  }
+  if(dense){
+    const result=await denseResult(ctx,item,data,diagnostic,signal,check)
+    if(result.dense.frameCheck?.status==='pass')remember()
+    return result
   }
   if(verify){
     const result=commands.humanoit_verify_head.outputSchema.parse({...diagnostic,alignmentRmsMm:data.rms})

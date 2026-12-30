@@ -18,6 +18,9 @@ const smooth=x=>{const u=sat(x);return u*u*(3-2*u)}
 const bell=x=>Math.exp(-x*x)
 const weight=x=>Math.min(1,Math.max(-1,(Number(x)||0)*.01))
 
+// Neutral lash lines in template millimetres above 1600, u from the pupil.
+export const lashLine={upper:u=>13.44-.029*u*u+.031*u,lower:u=>2.39+.020*(u-2)**2}
+
 export function ocularFit(db,anchor){
   const m=db.fit
   const inverse=new Matrix3().set(m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]).invert()
@@ -34,7 +37,7 @@ export function ocularFit(db,anchor){
       const u=x-32
       // Follow the curved neutral lash lines. Keep the medial and temporal
       // attachments in place when opening a lid or changing the fold.
-      const top=13.44-.029*u*u+.031*u,bottom=2.39+.020*(u-2)**2
+      const top=lashLine.upper(u),bottom=lashLine.lower(u)
       const upper=y-top,lower=bottom-y
       const edge=smooth((x-9)/8)*smooth((61-x)/12)*smooth((z-75)/18)
       const span=smooth((14-Math.abs(u))/6)*edge

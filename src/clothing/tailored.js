@@ -9,8 +9,10 @@ import {sweaterSleeves} from './sweater-sleeves.js'
 import {BufferAttribute,BufferGeometry,Group,Mesh,Vector3} from 'three'
 import {cutKey,drapeKey,fitKey,fullFitKey,readDrape} from './drape.js'
 import {bind} from './tailored-bind.js'
+import {bindGarment} from './leg-bind.js'
 import {createPoser} from '../posing/index.js'
 import {bodyColliders} from './cloth-contact.js'
+import {fittingBody} from './support.js'
 import {stretchCuts,cutPanels,project} from './stretch-fit.js'
 import {normals} from '../math/mesh.js'
 import {jacketBody} from './jacket-body.js'
@@ -211,7 +213,7 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
   // A new gesture, pose, project or garment update supersedes this job.
   function finishStretch(model,fit){
     const next=fittingPose(body,model)
-    const {positions:points,joints,stature,samples}=next
+    const {positions:points,joints,stature,tapes}=next
     const regions=Object.fromEntries(Object.entries(item.regions).map(([k,r])=>[k,{fit:r.fit}]))
     const job=worker=new Worker(new URL('./stretch-worker.js',import.meta.url),{type:'module'})
     job.onmessage=({data})=>{
@@ -235,8 +237,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       update(model,item,0)
       refresh?.(true)
     }
-    job.postMessage({body:{triangles:body.triangles,jointNames:body.jointNames},
-      ref:{positions:points,joints,stature,samples:{4:samples?.[4]}},item:{type:item.type,regions,geometry:item.geometry}})
+    job.postMessage({body:fittingBody(body),
+      ref:{positions:points,joints,stature,tapes},item:{type:item.type,regions,geometry:item.geometry}})
     positions.set(previewPositions)
     mesh.geometry.attributes.position.array=positions
     previewPositions=null
@@ -299,7 +301,8 @@ export function createTailored(body,item,{refresh,identity,prepared}={}){
       if(same)base.set(cut.positions)
       else if(item.type==='projectProp'||item.type==='projectShoes')poseProjectGeometry(cut,ref,frame,body,base,item)
       else {
-        pose??=bind(body,ref,cut.positions)
+        pose??=item.type==='projectGarment'?bindGarment(body,ref,cut.positions,cut.indices):
+          bind(body,ref,cut.positions)
         pose(frame,base)
         collar?.(frame,base)
         nightDesigns[item.type]?.pose?.(cut,ref,frame,body,base,item)

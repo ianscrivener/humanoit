@@ -1,5 +1,7 @@
 import {BufferGeometry,BufferAttribute,Triangle,Vector3} from 'three'
 import {MeshBVH,CENTER} from 'three-mesh-bvh'
+import {footBindingTriangles} from './foot-residual.js'
+import {coverPoints} from './foot-contacts.js'
 
 // Bind near-surface samples to skin in the fitted material chart. Never
 // switch witnesses across a toe gap as the toes bend or touch. Distances
@@ -30,26 +32,19 @@ export function coverSearch(fit,map){
   return {collect,dispose:()=>geometry.dispose()}
 }
 
-// The public binding identifies faces on the user's installed character.
 // Only the original local study needs a mesh search at runtime.
-export function coverSamples(fit,map,sign,body){
+export function coverSamples(fit,map,sign,body,imported){
   const cover=fit[sign>0?'left':'right'].cover
   const search=cover?null:coverSearch(fit,map)
+  const bound=imported??(cover&&coverPoints(cover,footBindingTriangles(body,fit.topology),sign))
   const q=new Vector3(),n=new Vector3(),delta=new Vector3()
   const skin=new Triangle(),hit={point:new Vector3()}
   function collect({id,pts,kind},binding){
     let min=Infinity
     for(const d of binding.gap)min=Math.min(min,d)
     const rigid=kind==='bone'
-    const samples=search?search.collect(pts,rigid,min,binding):[]
-    if(cover){
-      const list=cover[id],tri=body.triangles
-      for(let i=0;i<list.length;i+=2){
-        const k=list[i],a=list[i+1],start=a-a%3
-        const b=start+(a+3+sign)%3,c=start+(a+3-sign)%3
-        samples.push({k,a:3*tri[a],b:3*tri[b],c:3*tri[c]})
-      }
-    }
+    const samples=search?search.collect(pts,rigid,min,binding):bound.get(String(id))
+    if(!samples||samples.some(s=>s.k>=pts.length))throw Error('Incompatible foot cover samples.')
     function measure(part,current){
       const out=part.positions
       delta.set(0,0,0)

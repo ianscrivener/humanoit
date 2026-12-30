@@ -1,5 +1,6 @@
 // Facial fitting units are millimetres, with height relative to the 1.6 m plane.
 import * as T from 'three'
+import {headLandmarks} from '../epic/head-landmarks.js'
 
 export const {PI,sin,cos,sqrt,abs,pow,max,min,exp}=Math
 export const TAU=2*PI
@@ -26,13 +27,14 @@ export function path(a,ids){
 // the midline of the face have 100% head weight on the body rig.
 export function follower(anchor,group){
   const x=new T.Vector3(),y=x.clone(),z=x.clone(),c=x.clone(),b=x.clone()
+  const {left,right,forehead,chin}=headLandmarks
   const neutral=new T.Matrix4(),now=new T.Matrix4()
   function fit(v,target){
-    c.fromArray(v,3*9958)
-    b.fromArray(v,3*15954)
+    c.fromArray(v,3*left.cheek)
+    b.fromArray(v,3*right.cheek)
     x.subVectors(c,b)
     c.lerp(b,.5)
-    y.fromArray(v,3*2949).sub(b.fromArray(v,3*2970))
+    y.fromArray(v,3*forehead).sub(b.fromArray(v,3*chin))
     const scale=x.length()
     x.normalize()
     z.crossVectors(x,y).normalize()

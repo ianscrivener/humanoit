@@ -3,6 +3,7 @@ import {digitAngles} from '../extremities/angles.js'
 import {createFolds} from '../extremities/folds.js'
 import {configure} from '../posing/poses.js'
 import {prepareLegs} from '../posing/legs.js'
+import {heelSitSolver} from './heel-sit.js'
 
 // These small loops work even without the optional capture. The two feet
 // share one pelvis and remain in the same place as load moves between them.
@@ -18,15 +19,16 @@ export function footTestKeys(id,t){
   // This clip authors every bend. Keep its zero key locked as well so
   // the passive rest pose cannot reappear for one frame at the seam.
   return {springs:id!=='FootCurl',raise:id==='FootRaise'?26*amount:0,spread:id==='FootSpread'?85*amount:0,
-    curl,lift:curl*1.1,shift:shift(phase),previousLoad:{left:.5+prev,right:.5-prev}}
+    lower:id==='FootKneel'?amount:0,curl,lift:curl*1.1,shift:shift(phase),previousLoad:{left:.5+prev,right:.5-prev}}
 }
 export const footTests=Object.fromEntries([
   ['FootStand','Standing'],['FootRaise','Heel raise'],['FootSpread','Spread'],
-  ['FootCurl','Curl'],['FootShift','Weight shift']
+  ['FootCurl','Curl'],['FootShift','Weight shift'],['FootKneel','Sit on heels']
 ].map(([id,label])=>[id,{id,label,footTest:true,body:true,planted:true,length:4,fps:30,frames:121,
   sampler:()=>t=>footTestKeys(id,t)}]))
 
-export function footTestSolver(body,model,s,rig){
+export function footTestSolver(body,model,s,rig,clip){
+  if(clip?.id==='FootKneel')return heelSitSolver(body,model,s,rig,clip)
   const finish=createFolds(body),setup=configure(body),support=prepareLegs(body)
   const sides=['left','right'],xAxis=new Vector3(1,0,0)
   const legs=sides.map((side,i)=>{

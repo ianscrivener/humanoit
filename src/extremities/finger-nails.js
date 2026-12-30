@@ -3,6 +3,7 @@ import * as T from 'three'
 import {controlsFor} from './controls.js'
 import {handTone} from './hand-color.js'
 import {fingerBeds,fingerBedSurface,fingerFrame} from './finger-nail-fit.js'
+import {nailSupport} from './nails.js'
 import {fingerPlate} from './finger-nail-plate.js'
 import {bedResponse,enamelMaps} from './toe-enamel.js'
 import {cuticleShader} from './finger-cuticle.js'
@@ -86,7 +87,7 @@ export function createFingerNails({body,mesh,rest,restRotations=body.jointRotati
   for(const map of fingerBeds(body)){
     const c=bySide[map.side]
     if(!c.fingerPlates)continue
-    const bed=fingerBedSurface(map,rest,restRotations)
+    const bed=fingerBedSurface(map,rest,restRotations,c.fingerPlateContourFit>0)
     const shape=fingerPlate(map,bed,c)
     const enamel=new T.MeshPhysicalMaterial({name:'Fingernail enamel',vertexColors:true,...maps})
     const film=clay?null:nailFilm(body,map,shape.thick)
@@ -167,7 +168,7 @@ export function createFingerNails({body,mesh,rest,restRotations=body.jointRotati
 
 export function syncFingerNails({body,mesh,m,look,geometry}){
   const digits=m.digits??{}
-  if(body.engine!=='epic'||look.shade==='wire'||!sides.some(s=>digits[s]?.fingerPlates??digits.fingerPlates)){
+  if(look.shade==='wire'||!sides.some(s=>(digits[s]?.fingerPlates??digits.fingerPlates)&&nailSupport(body,'fingers',s).status==='available')){
     disposeFingerNails(mesh)
     return
   }

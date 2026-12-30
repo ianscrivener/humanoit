@@ -1,8 +1,9 @@
+import {mirroredDab} from './symmetry.js'
 import {Matrix3,Vector3} from 'three'
 import {clamp,smooth} from '../math/mesh.js'
 import {HEAD,JOINTS} from './archive.js'
 import {pinnedVertices} from './sculpt.js'
-import {frameVertices} from './projection.js'
+import {frameVertices} from '../epic/head-landmarks.js'
 
 export const smoothRegions=['cheeks','chin','forehead']
 const origin=3*JOINTS
@@ -237,12 +238,12 @@ export function smoothingLayer(db,anchor,triangles){
 export function smoothingStroke({anchor,head},layer,{mirror,radius,strength,mode}){
   const peak=new Map(),paint={...layer?.paint}
   const size=radius*.001,sign=mode==='Erase'?-1:1
-  function dab(center){
-    const k=center*3
+  function dab(center,point){
+    const k=center*3,[x,y,z]=point??[anchor[k],anchor[k+1],anchor[k+2]]
     let changed=false
     for(let id=0;id<HEAD;id++){
       const i=id*3
-      const d2=(anchor[i]-anchor[k])**2+(anchor[i+1]-anchor[k+1])**2+(anchor[i+2]-anchor[k+2])**2
+      const d2=(anchor[i]-x)**2+(anchor[i+1]-y)**2+(anchor[i+2]-z)**2
       if(d2>=size*size||!head.canDetail(id))continue
       const zone=smoothZone(anchor,id)
       if(!zone)continue
@@ -262,7 +263,7 @@ export function smoothingStroke({anchor,head},layer,{mirror,radius,strength,mode
   return id=>{
     if(!head.canDetail(id)||!smoothZone(anchor,id))return
     let changed=dab(id)
-    if(mirror&&head.mirrorVertex(id)!==id)changed=dab(head.mirrorVertex(id))||changed
+    if(mirror)changed=mirroredDab(head,id,anchor,dab)||changed
     if(changed)return {...paint}
   }
 }

@@ -8,7 +8,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {packageHandler} from '../../services/package-service.mjs'
 import {modelRoot,readModel,readPackFile,availableFiles,validate} from '../../services/package-store.mjs'
-import {models,managed,modelRoute,packageBase,packageRoutes,inventory,entries,expectedHash,matchesHash} from '../../services/package-catalog.mjs'
+import {decodeLegAtlas} from '../../src/platform/leg-atlas.js'
+import {deflateSync} from 'fflate'
+import {models,managed,modelRoute,fileRoute,supportsPackageRoute,packageBase,packageRoutes,inventory,entries,expectedHash,matchesHash} from '../../services/package-catalog.mjs'
 import {mountPackages,missingPackageFile} from '../../src/platform/packages.js'
 import {loadAthleticBody} from '../../src/epic/definition.js'
 import {acquireBodyDetail} from '../../src/skin/body-detail.js'
@@ -215,4 +217,30 @@ test('a simulated publisher transfer streams progress, verifies the bytes and re
   }
   assert.deepEqual(Buffer.from(await (await fetch(url)).arrayBuffer()),local)
   assert.deepEqual(await (await fetch(origin+packageBase)).json(),{installed:['face'],present:[]})
+})
+
+test('a previous Companion never receives a request for a lower leg package',()=>{
+  for(const path of [modelRoute('lowerLeg'),fileRoute(managed.lowerLeg.key)]){
+    assert.equal(packageRoutes.has(path),true)
+    assert.equal(supportsPackageRoute(path,{}),false)
+    assert.equal(supportsPackageRoute(path,{lowerLeg:true}),true)
+  }
+  assert.equal(supportsPackageRoute(modelRoute('anatomy'),{}),true)
+})
+
+test('a leg surface preserves signed coordinates and rejects a corrupt triangle',()=>{
+  // LEG1 with one synthetic triangle, not an atlas fixture.
+  const vertices=Buffer.alloc(24)
+  vertices.writeInt16LE(-32,0)
+  vertices.writeInt16LE(32,6)
+  vertices.writeInt16LE(16,14)
+  vertices.writeUInt16LE(1,20)
+  vertices.writeUInt16LE(2,22)
+  const record=Buffer.concat([Buffer.from('LEG1test\0'),Buffer.from([3,0,0,0,3,0,0,0]),vertices])
+  const part=decodeLegAtlas(deflateSync(record)).get('test')
+  assert.deepEqual(Array.from(part.points),[-1,0,0,1,0,0,0,.5,0])
+  assert.deepEqual(Array.from(part.indices),[0,1,2])
+  assert.throws(()=>decodeLegAtlas(deflateSync(record.subarray(0,-1))),/surface/)
+  record.writeUInt16LE(3,record.length-2)
+  assert.throws(()=>decodeLegAtlas(deflateSync(record)),/index/)
 })

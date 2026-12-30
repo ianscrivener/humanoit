@@ -15,6 +15,7 @@ function at(a,ids,x,axis){
   const t=max(0,min(1,(x*.001-a[u])/(a[v]-a[u])))
   return lerp(a[u+axis],a[v+axis],t)*1000-(axis===1?1600:0)
 }
+export {upper as upperLipLoop,lower as lowerLipLoop}
 export function lipBounds(a,x){
   return [at(a,upper,x,1),at(a,lower,x,1)]
 }

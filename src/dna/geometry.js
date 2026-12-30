@@ -1,10 +1,12 @@
+import {controlFrame} from '../character/body-tree.js'
 import {Reader,Writer,equalBytes,requireDNA} from './format.js'
 
 // A lower-LOD point has a barycentric anchor and a displacement in the
 // tangent / bitangent / normal frame of that exact LOD-0 driver triangle.
 export function transfer(archive,lod,p){
-  const ids=archive['ids'+lod],w=archive['w'+lod],offset=archive['delta'+lod]
-  const out=new Float32Array(ids.length)
+  return transferFrames(archive['ids'+lod],archive['w'+lod],archive['delta'+lod],p)
+}
+export function transferFrames(ids,w,offset,p,out=new Float32Array(ids.length)){
   for(let k=0;k<ids.length;k+=3){
     const a=3*ids[k],b=3*ids[k+1],c=3*ids[k+2]
     let tx=p[b]-p[a],ty=p[b+1]-p[a+1],tz=p[b+2]-p[a+2]
@@ -122,12 +124,13 @@ export function writeGeometry(b,m,archive,variant){
   const rest=Float32Array.from(m.restPositions,v=>v*100)
   requireDNA(rest.every(v=>Math.abs(v)<=1000),'Invalid neutral surface coordinates.')
   checkSkin(m.skin,54412)
+  const parents=b.parents.map((_,i)=>controlFrame(b,i))
   w.u32(4)
   for(let lod=0;lod<4;lod++){
     const ids=variant==='body'?archive['bodyIndex'+lod]:null
     const pos=lod===0?rest:transfer(archive,lod,rest)
     const n=polygonNormals(pos,archive.faces[lod])
-    const skin=lod===0?m.skin:reduceSkin(archive,lod,m.skin,b.parents)
+    const skin=lod===0?m.skin:reduceSkin(archive,lod,m.skin,parents)
     const size=w.p
     w.u32(0)
     w.xyz(pos,ids)

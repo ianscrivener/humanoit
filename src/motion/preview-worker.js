@@ -1,4 +1,5 @@
 import tables from '../epic/tables.js'
+import {requireFootContact,usesFootContact} from '../extremities/foot-contact.js'
 import {streamSitting} from './sitting-stream.js'
 import {garmentKey,rememberBackend,pulloverKey,rememberOptimizer,solvedOptimizer} from '../clothing/cloth-host.js'
 import * as versions from 'virtual:dynamic-version'
@@ -17,6 +18,10 @@ import {joinSections,previewDecoder} from './preview-decode.js'
 const {default:bakeVersion,bodyVersion=bakeVersion}=versions
 
 async function bake(input){
+  const {model,projectEngine,template:clip}=input
+  const motion=clip==='Sitting'||clip==='Footsie'
+  if(motion||usesFootContact(model.digits))
+    requireFootContact(input.body,projectEngine,{motion,rest:model.plantarRest,dynamics:input.body?.soles?.dynamics})
   if(input.take||input.template==='Sitting')return streamSitting({...input,bakeVersion,bodyVersion})
   rememberBackend(input.garmentBackend)
   rememberOptimizer(input.pulloverOptimizer)

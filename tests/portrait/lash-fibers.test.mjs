@@ -12,7 +12,8 @@ import {lashCards} from '../../src/portrait/head-material.js'
 import {movingLids,fitLashCards,lashBinding} from '../../src/portrait/lash-attachment.js'
 import {fiberState} from '../../src/portrait/fiber-light.js'
 import {lashSettings} from '../../src/portrait/head-properties.js'
-import {facialHairExport,bindLashCards} from '../../src/studio/fiber-export.js'
+import {facialHairExport,bindLashCards,portableLashCards} from '../../src/studio/fiber-export.js'
+import {lashNormals,lashSurface,sampleLashCells} from '../../src/character/lash-surface.js'
 
 // Four synthetic parabolic rims and intentionally detached strip guides.
 function fixture(){
@@ -237,14 +238,35 @@ function cardRig({anchor,triangles},head){
   return {body,assembly,positions,host}
 }
 
-test('exported cards follow the lid and retain guide bends across morph and skeleton playback',async t=>{
+test('exported cards follow the lid and retain guide bends across morph and skeleton playback',t=>cardPlayback(t,false))
+test('interior lash samples retain their UVs and lid motion in a skinned GLB',t=>cardPlayback(t,true))
+
+async function cardPlayback(t,cells){
   const {head,data,strands}=fixture()
   const {body,assembly,positions,host}=cardRig(data,head)
   const {layout,anchor,lashes}=head
-  const vertex=layout.lashAtlas.vertex=[...layout.strips,0,4] // two extra vertices at UV seams
+  if(cells){
+    const cardQuads=[],cardBend=[]
+    for(let i=0;i<layout.strips.length;i+=6){
+      cardQuads.push(i,i+2,i+3,i+1,i+2,i+4,i+5,i+3)
+      cardBend.push(.99996,-.99996)
+    }
+    layout.lashAtlas=lashSurface({cardQuads,cardBend,carduv:layout.lashAtlas.uv},{...layout,cardvertex:layout.strips})
+  }else layout.lashAtlas.vertex=[...layout.strips,0,4] // two extra vertices at UV seams
+  const {vertex,fans,faces,uv}=layout.lashAtlas
   const fit=fitLashCards(layout,data),read=movingLids()
   const bind=fit(head),g=new T.BufferGeometry()
-  g.setAttribute('position',new T.Float32BufferAttribute(vertex.flatMap(i=>Array.from(bind.subarray(3*i,3*i+3))),3))
+  const atlas=positions=>Float32Array.from(Array.from(vertex).flatMap(i=>Array.from(positions.subarray(3*i,3*i+3))))
+  const xyz=atlas(bind)
+  g.setAttribute('position',new T.BufferAttribute(xyz,3))
+  if(fans){
+    const n=new Float32Array(xyz.length)
+    sampleLashCells(fans,xyz,3)
+    lashNormals(fans,xyz,n)
+    g.setIndex(new T.BufferAttribute(faces,1))
+    g.setAttribute('normal',new T.BufferAttribute(n,3))
+    g.setAttribute('uv',new T.BufferAttribute(uv,2))
+  }
   g.applyMatrix4(assembly.space.model)
   g.userData.lashBindings=fit.bindings
   const delta=new Float32Array((LIDS+LASH)*3)
@@ -261,9 +283,11 @@ test('exported cards follow the lid and retain guide bends across morph and skel
   const zero=new Float32Array(delta.length)
   const shapes=Array.from({length:57},(_,i)=>({name:'pose'+i,delta:i===51||i===56?delta:zero}))
   const out=g.clone()
+  portableLashCards(out,fans)
   assembly.skin(out,'Eyelash cards',shapes.slice(0,52))
   assert.equal(out.morphAttributes.position.length,52)
   assembly.skin(out,'Eyelash cards',shapes)
+  portableLashCards(out,fans)
   bindLashCards(out,body,host)
   assert.equal(out.userData.lashBindings,undefined)
   assert.equal(g.userData.lashBindings,fit.bindings)
@@ -283,22 +307,40 @@ test('exported cards follow the lid and retain guide bends across morph and skel
   scene.updateMatrixWorld(true)
   const card=scene.getObjectByName('Cards')
   assert.equal(card.morphTargetInfluences.length,57)
+  const played=atlas(live)
+  if(fans){
+    const expectedUV=uv.slice()
+    sampleLashCells(fans,expectedUV,2,true)
+    assert.deepEqual(card.geometry.attributes.uv.array,expectedUV)
+    assert.notDeepEqual(expectedUV,uv)
+    assert.deepEqual(card.geometry.index.array,faces)
+    sampleLashCells(fans,played,3,true)
+    for(let i=fans.count;i<vertex.length;i++)assert(Math.abs(p.fromBufferAttribute(card.geometry.attributes.normal,i).length()-1)<1e-6)
+  }
   for(const id of [51,56]){
     card.morphTargetInfluences[id]=1
-    for(const [i,source] of vertex.entries()){
-      p.fromArray(live,3*source).applyMatrix4(group.matrix)
+    for(let i=0;i<vertex.length;i++){
+      p.fromArray(played,3*i).applyMatrix4(group.matrix)
       assert.ok(p.distanceTo(card.getVertexPosition(i,v))<.000001,'morph target missed its fitted column')
     }
     card.morphTargetInfluences[id]=0
   }
   card.skeleton.bones[2].position.y=-.006
   scene.updateMatrixWorld(true)
+  const deformed=new Float32Array(vertex.length*3)
   for(const [i,{j,k,u}] of fit.bindings.entries()){
     const shift=-.006*((1-u)*(j/3%2)+u*(k/3%2))
-    const expected=g.attributes.position.getY(i)+shift
+    const expected=out.attributes.position.getY(i)+shift
     assert.ok(Math.abs(card.getVertexPosition(i,v).y-expected)<.000001,'joint motion drifted from its lid')
+    v.toArray(deformed,3*i)
   }
-})
+  if(fans){
+    sampleLashCells(fans,deformed,3,true)
+    for(let i=fans.count;i<vertex.length;i++){
+      assert(p.fromArray(deformed,3*i).distanceTo(card.getVertexPosition(i,v))<.0000032,'the cell tore under differential joint motion')
+    }
+  }
+}
 
 test('a sparse margin follows intervening skin edges instead of bridging them during motion',()=>{
   const {head,data,strands}=fixture()

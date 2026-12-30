@@ -14,7 +14,8 @@ export function jacketBuilder(frame){
     return list
   }
   return {
-    waist:waistHeight(frame),scale:(frame.stature||170)/170,positions,uv,regions,
+    waist:frame.tapes?.waist?.samples?.length?waistHeight(frame):undefined,
+    scale:(frame.stature||170)/170,positions,uv,regions,
     vertex(region,xyz,u=0,v=0){
       const i=positions.length/3
       if(xyz.isVector3)xyz.toArray(positions,3*i)

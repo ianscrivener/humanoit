@@ -2,6 +2,7 @@ import {encodeCell,fieldGrid} from './brow-field.js'
 import {clamp,quantile,sample} from '../appearance/transfer.js'
 import {mapSize as n} from '../../skin/face-map.js'
 import {fidelityDefaults,fiberFinishFields} from '../../portrait/fidelity-settings.js'
+import {replaceStrandLengths} from '../../portrait/strand-lengths.js'
 
 const mean=list=>list.reduce((s,v)=>s+v,0)/Math.max(1,list.length)
 const level=([r,g,b])=>.24*r+.61*g+.15*b
@@ -126,6 +127,8 @@ export async function searchLowerHair(state,target,loss,render,step){
     if(visible.filter(q=>Math.abs(q.cell.x)<20).length>=6)base.beardChin=100
   }
   const faceGroomPhoto={...base.faceGroomPhoto,[region]:field}
+  delete faceGroomPhoto[region+'Sites']
+  replaceStrandLengths(faceGroomPhoto,region)
   let best=state,end=start
   const density=lip?'beardMustacheDensity':'beardDensity'
   const value=Math.round(clamp(typical*145,35,92))
@@ -160,6 +163,8 @@ export function selectedHair(base,layers,selected){
     if(region==='mustache')look.mustacheLinked=false
     else for(const key of ['beardCheeks','beardChin'])if(source[key]!=null)look[key]=source[key]
     look.faceGroomPhoto={...look.faceGroomPhoto,[region]:source.faceGroomPhoto[region]}
+    delete look.faceGroomPhoto[region+'Sites']
+    replaceStrandLengths(look.faceGroomPhoto,region)
   }
   return {...base,look,head:brows.head}
 }

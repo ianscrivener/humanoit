@@ -5,6 +5,7 @@ import {setHairStyle} from '../hair-studio/library.js'
 import {authorHair} from '../hair-studio/author.js'
 import {designHair,finishDesign} from '../hair-studio/design/fit.js'
 import {encodeAsset} from '../hair-studio/import.js'
+import {researchHair} from '../hair-studio/export-terms.js'
 import {validateGroom} from '../hair-studio/curves.js'
 import {fitShape} from '../hair-studio/fit-shape.js'
 import {commitShape} from '../hair-studio/shape-stroke.js'
@@ -26,7 +27,6 @@ function verify(ctx,token,guard){
   if(!record||record.token!==token||record.s!==ctx.s||record.body!==ctx.body||record.key!==snapshot(ctx))
     throw new CommandError('Character or proposal changed. Inspect the current hair and propose again.')
   if(ctx.motion?.active||ctx.motion?.dynamic)throw new CommandError('Pause playback before fitting hair.')
-  if(preference('hideResearchHair'))throw new CommandError('Research-only hair is hidden. Use a cleared library style.')
   return record
 }
 export function cleanup(ctx){drafts.delete(ctx)}
@@ -52,7 +52,7 @@ export async function run(ctx,name,args,{guard}){
       throw new CommandError('Invalid lock recipe. Check omissions, unique names, group count, root positions and path spacing.')
     }
     return {proposal:remember(ctx,args.design),groups:plan.recipe.locks.map(l=>l.name),
-      front:plan.front,profile:plan.profile,curls:plan.curls,warnings:plan.warnings,researchOnly:true}
+      front:plan.front,profile:plan.profile,curls:plan.curls,warnings:plan.warnings,researchOnly:false}
   }
   if(name==='humanoit_apply_hair_design'){
     const {design}=verify(ctx,args.proposal,guard)
@@ -72,6 +72,8 @@ export async function run(ctx,name,args,{guard}){
     const studio=ctx.stage.figure.studio
     if(record.design||!studio.root.visible||!studio.styled||!ctx.s.look.groom?.strandOnly)
       throw new CommandError('Use the revision returned after applying a visible hair design.')
+    if(preference('hideResearchHair')&&researchHair(ctx.s.look.groom,studio.asset,studio.assetId))
+      throw new CommandError('Research-only hair is hidden. Use a parametric design or a cleared library style.')
     const groom=structuredClone(ctx.s.look.groom)
     const guideFilter=args.groups&&new Set()
     for(const group of args.groups??[]){
@@ -86,6 +88,7 @@ export async function run(ctx,name,args,{guard}){
     ctx.edit(s=>{s.look.groom=groom},'commit',{panel:true})
     if(ctx.s.look.groom!==groom)throw new CommandError('Could not commit the guide edit.')
   }else throw new CommandError('Unknown hairstyle command.')
-  return {revision:remember(ctx),groups:ctx.s.look.groom.lockGroups.map(g=>g.name),
-    researchOnly:true,visible:!!ctx.stage.figure.studio.root.visible}
+  const {groom}=ctx.s.look,studio=ctx.stage.figure.studio
+  return {revision:remember(ctx),groups:groom.lockGroups.map(g=>g.name),
+    researchOnly:researchHair(groom,studio.asset,studio.assetId??ctx.s.attachments.groom?.id),visible:!!studio.root.visible}
 }

@@ -1,3 +1,5 @@
+import {armPanel,sleeveLayout} from './pattern-sleeve.js'
+import {trouserLayout} from './trousers.js'
 import {followLap,constrainLap} from './seated-pleats.js'
 import {Matrix4,Vector3} from 'three'
 import {bodyColliders} from './cloth-contact.js'
@@ -7,8 +9,9 @@ const mix=(a,b,t)=>a+(b-a)*t
 const smooth=v=>{const t=clamp(v,0,1);return t*t*(3-2*t)}
 const size=frame=>clamp((frame?.stature||170)/170,.65,1.45)
 export function waistHeight(frame,positions=frame?.positions){
-  const samples=frame?.samples?.[4]
-  if(!samples?.length||!positions)return (frame?.stature||170)*.00615
+  if(!frame)return 170*.00615
+  const samples=frame.tapes?.waist?.samples
+  if(!samples?.length)throw Error('This garment needs a waist tape.')
   return samples.reduce((v,[i,k,l,a,b,c])=>v+a*positions[3*i+1]+b*positions[3*k+1]+c*positions[3*l+1],0)/samples.length
 }
 
@@ -99,7 +102,9 @@ export function arrangement(pattern,{body,frame,item,layer=0}={}){
   const skirt=pattern.kind==='skirt',custom=pattern.kind==='custom'
   // Scale the underlying cut with the avatar's waist and stature. Ease is
   // retained in rest lengths so the solver can redistribute fullness.
-  const sx=autoSize?clamp(frame?.values?.[4]>35?frame.values[4]/70:scale,.58,1.6):1
+  const cm=frame?.tapes?.waist?.cm
+  if(frame&&autoSize&&!(cm>0))throw Error('This garment needs a waist measurement.')
+  const sx=autoSize?clamp(cm>35?cm/70:scale,.58,1.6):1
   const sy=(autoSize?(skirt?scale:(high-waist)/.363):1)*length
   const top=skirt?waist:high
   const neck=body?.jointNames?.indexOf('neck_01')
@@ -122,22 +127,33 @@ export function arrangement(pattern,{body,frame,item,layer=0}={}){
     if(pattern.kind==='shirt')return curve(184,235,235,363,430,519)
     return dy<=555?curve(184,235,254,363,430,555):lerp(254,342,555,905)
   }
+  const trousers=custom&&pattern.trousers&&frame?.joints&&body?trouserLayout(pattern,body,frame,fit):null
   function panelLayout(panel){
+    const wrap=trousers?.(panel)
     const points=panel.points
     const center=panel.layout?.x??(Math.min(...points.map(p=>p.x))+Math.max(...points.map(p=>p.x)))*.5
     const origin=panel.layout?.y??Math.min(...points.map(p=>p.y))
+    const sleeve=armPanel(panel)?sleeveLayout(pattern,panel,body,frame,center,origin,sx*ease*.001,sy*.001,extra):null
     const side=Number(panel.placement==='back'),sign=side?-1:1
     const rotation=(panel.rotation||0)*Math.PI/180,c=Math.cos(rotation),s=Math.sin(rotation)
     const grain=(panel.grain||0)*Math.PI/180,cg=Math.cos(grain),sg=Math.sin(grain)
     return p=>{
       const dx=p.x-center,dy=p.y-origin,localX=dx*sx*.001*ease,localY=dy*sy*.001
+      if(sleeve){
+        const {x,y,z}=sleeve(dx,dy)
+        return {x:x+(panel.offsetX||0)*.001,y:y+(panel.offsetY||0)*.001,z:z+(panel.offsetZ||0)*.001,
+          u:cg*localX+sg*localY,v:sg*localX-cg*localY}
+      }
       const vertical=top-localY,below=waist-vertical
       const lowerPart=smooth((below/scale-.155)/.35)
       const width=nominalWidth(dy)
       const u=.5+dx/(2*width)
       const pos=at(Math.min(high-.08,Math.max(waist-.205*scale,vertical)),u,side)
       let x=pos.x,z=pos.z,y=vertical,restY=localY
-      if(custom){
+      if(wrap){
+        const point=wrap(dx,dy)
+        x=point.x;y=point.y;z=point.z
+      }else if(custom){
         x=localX
         z=at(vertical,.5,side).z+sign*.016
       }else{

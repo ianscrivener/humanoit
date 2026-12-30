@@ -535,6 +535,12 @@ const surface=/* glsl */`
     diffuseColor.rgb*=printColor;
   }
   if(g_opacityMapSet)diffuseColor.a*=texture2D(g_opacityMap,mapUV).r;
+  #ifdef CLOTH_RIGID_SHOE_CUTOUT
+    // Opacity is evaluated here, after the stock three.js alpha-test chunk.
+    // Preserve the mask silhouette but write depth for fully covered leather.
+    if(g_opacityMapSet&&diffuseColor.a<.5)discard;
+    diffuseColor.a=1.;
+  #endif
   if(g_roughnessMapSet){
     float finish=texture2D(g_roughnessMap,mapUV).r;
     clothRoughness*=finish;

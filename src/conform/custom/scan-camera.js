@@ -1,7 +1,8 @@
 import {BufferAttribute,BufferGeometry,DoubleSide,Euler,Matrix3,Matrix4,Quaternion,Ray,Vector3} from 'three'
 import {MeshBVH,CENTER} from 'three-mesh-bvh'
 import {solveAlignment} from '../alignment.js'
-import {schedule} from './config.js'
+import {schedule,pinAnchors,cameraAnchors} from './config.js'
+import {scanPoint,constrainPoint} from './anchors.js'
 
 // Curve records contain a mesh path followed by a separate image path.
 // Interpolate the image path once. The match along that path is recomputed
@@ -47,20 +48,24 @@ function closestNormal(path,x,y){
     confidence:(1-blend)*path[i+2]+blend*path[i+5]}
 }
 
-function decode(values){
+function decode({values,curveArcs}){
   const records=[]
+  let curve=0
   for(let k=0;k<values.length;){
     const [type,index,x,y,weight]=values.subarray(k,k+5)
     const matrix=values.subarray(k+5,k+21)
     k+=21
     if(type!==3){
-      records.push({type,index,x,y,weight,matrix})
+      const anchor=type===2?cameraAnchors.get(index):type===0?pinAnchors.get(index):undefined
+      records.push({type,index,x,y,weight,matrix,anchor})
       continue
     }
     const vertices=index,sampleCount=x,flags=y
     const indices=values.subarray(k,k+vertices),samples=values.subarray(k+vertices,k+vertices+3*sampleCount)
     k+=Math.ceil((vertices+3*sampleCount)/21)*21
-    records.push({type,indices,samples,align:flags&2,path:contour(samples,flags),weight,matrix})
+    const anchors=curveArcs?.[curve++]?.map((t,i)=>t?
+      [indices[i+Math.sign(t)],indices[i-Math.sign(t)],Math.abs(t),0]:undefined)
+    records.push({type,indices,samples,anchors,align:flags&2,path:contour(samples,flags),weight,matrix})
   }
   return records
 }
@@ -71,14 +76,14 @@ function intersect(records,surface){
   geometry.setIndex(new BufferAttribute(surface.triangles,1))
   const bvh=new MeshBVH(geometry,{strategy:CENTER,indirect:true,maxLeafTris:8})
   const ray=new Ray(),inverse=new Matrix4(),hits=[]
-  function cast(index,x,y,weight){
+  function cast(index,x,y,weight,anchor){
     if(!weight)return
     // Two points in the calibrated clip volume determine a ray for either
     // orthographic or perspective cameras. Avoid the infinite far plane.
     ray.origin.set(x,y,-1).applyMatrix4(inverse)
     ray.direction.set(x,y,0).applyMatrix4(inverse).sub(ray.origin).normalize()
     const hit=bvh.raycastFirst(ray,DoubleSide)
-    if(hit)hits.push({index,point:hit.point,weight})
+    if(hit)hits.push({index,point:hit.point,weight,anchor})
   }
   for(const row of records){
     const {type,matrix,indices,samples,weight}=row
@@ -86,9 +91,9 @@ function intersect(records,surface){
     inverse.fromArray(matrix)
     if(!inverse.determinant())throw Error('Cannot cast rays with a singular camera projection matrix.')
     inverse.invert()
-    if(type===2)cast(row.index,row.x,row.y,weight*weight)
+    if(type===2)cast(row.index,row.x,row.y,weight*weight,row.anchor)
     else for(let i=0;i<indices.length&&3*i<samples.length;i++)
-      cast(indices[i],samples[3*i],samples[3*i+1],weight*weight*samples[3*i+2])
+      cast(indices[i],samples[3*i],samples[3*i+1],weight*weight*samples[3*i+2],row.anchors?.[i])
   }
   return hits
 }
@@ -109,13 +114,13 @@ function alignedState(b,keypoints,hits,{lockScale=false,fitRotation=true}={}){
   const source=new Float64Array(n*3),target=new Float64Array(n*3),mask=new Float64Array(n)
   let j=0
   for(let i=0;i<keypoints.length;i+=4){
-    const k=3*keypoints[i]
-    source.set(b.base.subarray(k,k+3),3*j)
+    const id=keypoints[i]
+    source.set(scanPoint(b.base,id,pinAnchors.get(id)),3*j)
     target.set(keypoints.subarray(i+1,i+4),3*j)
     mask[j++]=1
   }
-  for(const {index,point,weight} of hits){
-    source.set(b.base.subarray(3*index,3*index+3),3*j)
+  for(const {index,point,weight,anchor} of hits){
+    source.set(scanPoint(b.base,index,anchor),3*j)
     point.toArray(target,3*j)
     mask[j++]=weight
   }
@@ -149,20 +154,21 @@ function project(records,positions,joints,visit){
     for(let j=0;j<count;j++){
       const i=indices?indices[j]:row.index,k=3*i
       if(k>=p.length)continue
-      const x=p[k],y=p[k+1],z=p[k+2]
+      const anchor=indices?row.anchors?.[j]:row.anchor
+      const [x,y,z]=scanPoint(p,i,anchor)
       const w=x*m[3]+y*m[7]+z*m[11]+m[15]
       if(!(w>0))continue
       const u=(x*m[0]+y*m[4]+z*m[8]+m[12])/w
       const v=(x*m[1]+y*m[5]+z*m[9]+m[13])/w
       const hit=indices?closestNormal(row.path,u,v):null
       if(indices&&!hit?.confidence)continue
-      visit(row,i,x,y,z,u,v,w,hit)
+      visit(row,i,x,y,z,u,v,w,hit,anchor)
     }
   }
 }
 
 export function scanCamera(b,views,evaluate){
-  const records=decode(views.values)
+  const records=decode(views)
   // Average the body penalty per distinct model point. More projections
   // of one point still contribute independent directional information.
   const bodyPoints=new Set(records.filter(r=>r.type<2).map(r=>r.type+':'+r.index)).size
@@ -191,7 +197,7 @@ export function scanCamera(b,views,evaluate){
     const body=schedule(camera,0,ratio)/(bodyPoints||1),face=schedule(camera,3,ratio)*Math.sqrt(camera[6])
     if(!body&&!face)return 0
     let count=0
-    project(records,positions,joints,({type,x:tx,y:ty,matrix:m,weight},i,x,y,z,u,v,w,hit)=>{
+    project(records,positions,joints,({type,x:tx,y:ty,matrix:m,weight},i,x,y,z,u,v,w,hit,anchor)=>{
       const factor=(type<2?body:face)*weight**2*(hit?.confidence??1)
       if(!factor)return
       // Differentiate the homogeneous divide along an image axis, or
@@ -208,7 +214,8 @@ export function scanCamera(b,views,evaluate){
         // Normalize pixel gradients there so changing image resolution
         // does not change the fitted body. Local face passes use pixels.
         const weight=type>=2&&joints?factor/d:factor
-        add(i,x+a*f,y+b*f,z+c*f,weight,a,b,c,type===1)
+        if(anchor)constrainPoint(positions,i,anchor,x+a*f,y+b*f,z+c*f,weight,add,a,b,c)
+        else add(i,x+a*f,y+b*f,z+c*f,weight,a,b,c,type===1)
       }
       if(hit)plane(hit.nx,hit.ny,hit.error)
       else{plane(1,0,tx-u);plane(0,1,ty-v)}

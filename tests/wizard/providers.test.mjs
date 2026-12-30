@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {tmpdir} from 'node:os'
-import {mkdtemp,readFile,rm} from 'node:fs/promises'
+import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createWizardService,wizardMiddleware} from '../../services/wizard.mjs'
 import {capabilities} from '../../companion/main.mjs'
@@ -24,6 +24,7 @@ async function fixture(t){
     calls.push({url,...opts})
     const data=replies.shift()
     if(!data)throw Error('Unexpected provider request')
+    if(data instanceof Error)throw data
     return data instanceof Response?data:Response.json(data)
   })
   return {dir,calls,env,replies,service}
@@ -137,8 +138,8 @@ test('new head scans request detailed geometry and older paid receipts are recov
 test('provider errors cannot expose secrets or trigger duplicate billing',async t=>{
   const {calls,replies,service}=await fixture(t)
   const input={requestId:randomUUID(),images:{front}}
-  replies.push({data:{file_token:'token_front'}},new Response('sensitive text',{status:403}))
-  await assert.rejects(service().scan(input,signal),/^Error: Check your Tripo key and provider access\.$/)
+  replies.push({data:{file_token:'token_front'}},new Response('sensitive text',{status:500}))
+  await assert.rejects(service().scan(input,signal),/^Error: Tripo request failed \(HTTP 500\)\. Check the job before retrying\.$/)
   assert.match(calls[1].url,/image-to-model$/)
   assert.equal(JSON.parse(calls[1].body).input,'token_front')
   await assert.rejects(service().scan(input,signal),/Already submitted/)
@@ -170,4 +171,54 @@ test('failed preflight upload can resume with the same request ID before any pai
   assert.deepEqual(await service().scan(input,signal),{task})
   assert.deepEqual(await service().scan(input,signal),{task})
   assert.equal(calls.filter(c=>c.url.endsWith('image-to-model')).length,1)
+})
+
+test('a refused scan names the cause without provider text and can be retried with the same inputs',async t=>{
+  const {calls,replies,service,dir}=await fixture(t)
+  const input={requestId:randomUUID(),images:{front}}
+  const upload={data:{file_token:'token_front'}}
+  const secret='sensitive https://example.test/?key=fake-tripo-key'
+  const generic=status=>'Tripo refused the request (HTTP '+status+'). Check your API key, credits, and plan or model access.'
+  const badKey='Tripo did not accept your API key. Check it in Settings → Tripo.'
+  const quota='Tripo quota reached. Check billing and rate limits.'
+  for(const [status,body,message] of [
+    [401,{code:1002},badKey],
+    [401,secret,badKey],
+    [402,{code:9999},generic(402)],
+    [403,{code:2010},'Your Tripo account has insufficient credits. Top up your balance and try again.'],
+    [403,{code:'constructor'},generic(403)],
+    [403,secret,generic(403)],
+    [403,'x'.repeat(65e3),generic(403)],
+    [403,null,generic(403)],
+    [429,{code:2000},'Tripo is already running the maximum number of jobs for your account. Wait for one to finish and try again.'],
+    [429,{code:1007},quota],
+    [400,{code:2008},'Tripo rejected these images under its content policy. Use different images.'],
+    [400,{code:2015},'Tripo no longer supports this model version. Update Humanoit or change the configured model.'],
+    [422,{code:1004},generic(422)]
+  ]){
+    const reply=body?.code?JSON.stringify({...body,message:secret}):body
+    replies.push(upload,new Response(reply,{status}))
+    await assert.rejects(service().scan(input,signal),{message})
+    assert.deepEqual(await readdir(dir),[])
+  }
+  replies.push(upload,{data:{task_id:task}})
+  assert.deepEqual(await service().scan(input,signal),{task})
+  const count=calls.length
+  assert.deepEqual(await service().scan(input,signal),{task})
+  assert.equal(calls.length,count)
+})
+
+test('ambiguous scan replies keep the receipt locked without another request',async t=>{
+  const {calls,replies,service}=await fixture(t)
+  const broken=()=>new Response(new ReadableStream({start(c){c.error(Error('sensitive'))}}))
+  for(const reply of [Error('sensitive'),new DOMException('sensitive','TimeoutError'),new DOMException('sensitive','AbortError'),
+    new Response(null,{status:500}),Response.json({code:1008},{status:503}),new Response(null,{status:404}),
+    new Response('not json'),broken(),new Response('x'.repeat(1e6+1)),{data:{}},{code:2010,message:'sensitive'}]){
+    const input={requestId:randomUUID(),images:{front}}
+    replies.push({data:{file_token:'token_front'}},reply)
+    await assert.rejects(service().scan(input,signal),e=>!/sensitive/.test(e.message))
+    const count=calls.length
+    await assert.rejects(service().scan(input,signal),/Already submitted/)
+    assert.equal(calls.length,count)
+  }
 })

@@ -48,7 +48,7 @@ function figure(){
   const base=new Float32Array(JOINTS*3)
   const fit={rest:db.native,base,lids:{open:base}}
   const previewPose=s=>poseFromFit(db,anchor,s,fit)
-  const head={rawControls:raw,previewPose,previewJoints:()=>previewPose({})}
+  const head={rawControls:raw,mappedExpressions:entries,previewPose,previewJoints:()=>previewPose({})}
   return {db,anchor,head,fit,inputs:expressionMap(db)}
 }
 

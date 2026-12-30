@@ -354,10 +354,12 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
   const preview=fitting&&!reviewingFit&&outputs['fit-preview']
   const sheet=preview||fitting&&outputs['review-sheet']
   const apparel=isApparel(id)
-  const draft=apparel&&preview
+  const draft=(apparel||id==='head')&&preview
   const accepted=phase==='acceptedDraft'
   const review=status==='review'&&active&&!fitting
   const reviewPreviews=review&&id==='previews'
+  const reopen=active&&fitting&&(status==='approved'||status==='done')
+  const rejecting=(review||reopen)&&reject
   const step=id==='head'&&headStep(state)
   const slots=Object.entries(outputs).filter(([slot,image])=>slot!=='template'&&image!==sheet&&!proofSlot(slot))
   const note=scheduleText(state,node,phase)
@@ -396,9 +398,12 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
   const details=<>
     {step&&<div className="hw-head-step" title={step.action}>
       <ScanFace size={14}/><strong>{step.label}</strong>
-      {node.surface?.meanMm!=null&&<span title="Mean distance on held-out scan samples for the measured candidate">
+      {node.surface?.meanMm!=null&&<span title={node.surface.dense?
+        "Mean distance on fixed facial samples. The solver can see these vertices. Check triangle centres separately.":
+        "Mean distance on held-out scan samples for the measured candidate"}>
         {node.surface.meanMm.toFixed(2)} mm · {node.surface.motionFlags?
-          node.surface.motionFlags+' flagged poses':node.surface.blinkSteps+' blink checks'}
+          node.surface.motionFlags+' flagged poses':node.surface.dense?
+            node.surface.dense.moved.toLocaleString()+' vertices · '+node.surface.dense.jawSteps+' jaw checks':node.surface.blinkSteps+' blink checks'}
       </span>}
     </div>}
     {phase==='handoff'&&<p>Click <strong>Copy LLM instructions</strong> above and paste them into your assistant’s chat.</p>}
@@ -460,7 +465,9 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
                 {comparison}
               </ApparelReview>:comparison}
               {(id==='result'||id==='assembly')&&state.nodes.clothing.apparel?.draft&&
-                <DraftExceptions apparel={state.nodes.clothing.apparel}/>}
+                <DraftExceptions exceptions={state.nodes.clothing.apparel.exceptions}/>}
+              {['head','assembly','result'].includes(id)&&state.nodes.head.accepted&&
+                <DraftExceptions title="face" exceptions={state.nodes.head.accepted.exceptions}/>}
               {sheet?(step||slots.length>0||id==='hair'||node.scanId)&&<details className="hw-assets">
                 <summary><ChevronRight size={14}/>Details{slots.length>0&&' and images'}</summary>
                 {details}
@@ -472,8 +479,11 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
       </div>
       {state.started&&<div className="hw-card-controls">
         {reviewingFit&&<FitDecision title={title} busy={busy} decide={action}/>}
-        {active&&fitting&&(status==='approved'||status==='done')&&<div className="hw-card-decision hw-fit-reopen">
-          <button type="button" className="hw-card-btn" disabled={busy} onClick={()=>action('reject')}>Request changes</button>
+        {/* This replaces Approve in the same place, so a second click on Approve can land here. Never reject on that click. */}
+        {reopen&&<div className="hw-card-decision hw-fit-reopen">
+          {reject?<><span>Explain what needs to change.</span>
+            <button type="button" className="hw-card-btn" onClick={()=>setReject(false)}>Cancel</button>
+          </>:<button type="button" className="hw-card-btn" disabled={busy} onClick={()=>setReject(true)}>Request changes</button>}
         </div>}
         {reviewPreviews&&!reject&&<p className="hw-review-note">{state.tripo?'Approval starts one paid Tripo head scan with your paired assistant.':'Approval unlocks Body, Head, Hair and Clothing.'}</p>}
         {review&&<div className={'hw-card-decision'+(reviewPreviews&&!reject?' hw-review-actions':'')}>
@@ -485,10 +495,10 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
               <Check size={14}/>{reviewPreviews?'Approve 10 views':id==='result'?'Approve character':'Approve'}</button>
           </>}
         </div>}
-        <Composer placeholder={review&&reject?'Describe the changes you want…':
+        <Composer placeholder={rejecting?'Describe the changes you want…':
             phase==='rejected'?'Add feedback for the next fit…':'Message the agent…'}
-            requireText={review&&reject} disabled={busy} submitLabel={review&&reject?(reviewPreviews?'Send request':'Reject'):'Send'}
-            onSubmit={({text,files})=>act({type:review&&reject?'reject':'message',nodeId:id,text,files})}/>
+            requireText={rejecting} disabled={busy} submitLabel={rejecting?(reviewPreviews?'Send request':'Reject'):'Send'}
+            onSubmit={({text,files})=>act({type:rejecting?'reject':'message',nodeId:id,text,files,...(rejecting&&reopen&&{reviewImage:outputs['review-sheet']})})}/>
       </div>}
     </>}
     {viewer&&<Viewer {...viewer} imageUrl={imageUrl} close={()=>setViewer(null)} reviewImage={reviewingFit?sheet:draft}>

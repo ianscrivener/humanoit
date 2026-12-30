@@ -7,7 +7,7 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n))
 // The native frame is in centimetres. Soft clipping keeps relief shallow
 // even where smoothing crosses a sharp crease or a lip margin.
 function shallowField(db,offsets){
-  const {reliefIds:ids,reliefRow:row,reliefIndex:col}=db
+  const {reliefIds:ids,reliefRow:row,reliefIndex:col,reliefFade:fade}=db
   const index=new Int32Array(HEAD).fill(-1)
   for(let i=0;i<ids.length;i++)index[ids[i]]=3*i
   const out=new Float32Array(offsets.length)
@@ -17,7 +17,8 @@ function shallowField(db,offsets){
     for(let j=row[v];j<row[v+1];j++){
       const p=index[col[j]]
       if(p<0)continue
-      x+=offsets[p];y+=offsets[p+1];z+=offsets[p+2];n++
+      const weight=fade?.[p/3]??1
+      x+=weight*offsets[p];y+=weight*offsets[p+1];z+=weight*offsets[p+2];n+=weight
     }
     if(!n)continue
     x=offsets[k]-x/n;y=offsets[k+1]-y/n;z=offsets[k+2]-z/n
@@ -103,10 +104,10 @@ export function createRelief(db){
     }
     const out=delta.slice()
     for(let j=0;j<ids.length;j++){
-      const v=ids[j],w=strength*(factors?factors[v]:1)
+      const v=ids[j],w=strength*(factors?factors[v]:1),fade=db.reliefFade?.[j]??1
       for(let axis=0;axis<3;axis++){
         const k=3*v+axis,t=3*j+axis,i=src+k
-        out[i]+=shallow?Math.min(1,w)*fine[t]:w*displacement(k,t,j)
+        out[i]+=fade*(shallow?Math.min(1,w)*fine[t]:w*displacement(k,t,j))
       }
     }
     return out

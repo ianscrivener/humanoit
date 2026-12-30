@@ -1,3 +1,6 @@
+import {headCacheKey} from '../head/cache-key.js'
+import {namedTapes} from './tapes.js'
+import {headLandmarks,headRanges} from './head-landmarks.js'
 import {shapeContour} from './contour.js'
 import {shapeProportions} from './proportions.js'
 import {displacement,poseTorso,shapeTorso} from './torso.js'
@@ -5,6 +8,9 @@ import {updateHelpers} from './bind.js'
 import {fitSections} from '../survey/sections.js'
 import {applySurveyCorrection} from "../survey/correct.js"
 import {createExtremities} from '../extremities/index.js'
+import {attachSoles,fittedSoles} from './soles.js'
+import {rigSupport} from './exports.js'
+import {applyLowerLeg,finishKnees,shapeCalves} from '../extremities/lower-leg.js'
 import {footResidualRevision} from '../extremities/foot-residual.js'
 import {controlsFor} from '../extremities/controls.js'
 import {createRanges,bodyGroups} from './ranges.js'
@@ -14,11 +20,13 @@ import {shinGain} from './shin.js'
 import {createSculptor} from './sculpt.js'
 import {createShape} from './shape.js'
 import {createPoser,loadPoseSkin,createBindCleanup} from '../posing/index.js'
-import {normals} from '../math/mesh.js'
+import {normals,topology} from '../math/mesh.js'
+import {surfaceFlow} from '../character/surface-flow.js'
 
 import {asianPreset} from '../survey/asian.js'
+import {evan} from '../content/body-presets.js'
 import {designInputs} from './design.js'
-export const presets=Object.freeze(designInputs({asian:asianPreset}))
+export const presets=Object.freeze(designInputs({asian:asianPreset,evan:evan.measurements}))
 export {referenceAngles} from './stance.js'
 import {stanceSolver} from './stance.js'
 import {templates} from '../posing/templates.js'
@@ -30,13 +38,21 @@ export async function loadEpic(options={}){
     readEpic({...options,onProgress:f=>options.onProgress?.(f*.8)}),
     options.poseSkin || (!options.bytes?loadPoseSkin():null)
   ])
+  // Only the first fitted release had separate display and solver meshes.
+  // Current profiles arrive from readEpic with one connected surface.
+  const display=data.surfaceFlow===1?surfaceFlow(data):null
+  if(display)display.topology=topology(data.vertexCount,display.triangles)
+  attachSoles(data,display)
   data.poseSkin=poseSkin
+  data.rigSupport=rigSupport
+  data.uvTiles=['Face','Body']
   const fitter=createShape(data),pose=stanceSolver(data,createPoser(data)),refine=createSculptor(data),clean=createBindCleanup(data)
   const {ranges,controls,rangeTable}=createRanges(data,fitter)
   const digits=createExtremities(data)
   const solve=identityMixer(data,fitter,presets)
   const normal=new Float32Array(data.base.length)
   let key='',rest,head,loadingHead,fitKey='',base,anatomyKey='',anatomy,digitKey,digitRest,contourKey,contourRest
+  const keyForHead=headCacheKey()
   let native,loadingNative
   async function enableReference(){
     if(native)return native
@@ -111,17 +127,19 @@ export async function loadEpic(options={}){
     const residual=digitShape.some(c=>c?.footResidual)?footResidualRevision:0
     const sculptKey=JSON.stringify([shapeKey,digitShape,proportions,proportionVersion,residual])
     if(sculptKey!==digitKey){
-      digitRest=options.digits?digits.sculpt(anatomy,options.digits):anatomy
+      // Fit the cover to the final shin, including proportion and contour edits.
+      digitRest=options.digits?digits.sculpt(anatomy,options.digits,{deferCalves:true}):anatomy
       digitRest=shapeProportions(data,digitRest,proportions,proportionVersion)
       digitKey=sculptKey
     }
     const profileKey=JSON.stringify([sculptKey,localContours])
     if(profileKey!==contourKey){
       contourRest=shapeContour(data,digitRest,localContours)
+      contourRest=shapeCalves(data,contourRest,digitShape)
       contourKey=profileKey
     }
     const facePreview=options.posePreview?.face
-    const cache=JSON.stringify([profileKey,options.head,!!options.inspectTeeth,!!facePreview])
+    const cache=keyForHead(options.head,profileKey,!!options.inspectTeeth,!!facePreview)
     if(cache!==key){
       rest=contourRest
       if(head&&options.head)rest=head.apply(rest,options.head,!!options.inspectTeeth,facePreview)
@@ -132,12 +150,16 @@ export async function loadEpic(options={}){
     const out=digits.finish(pose(rest,poseId,opts),options.digits,{rest,ground:options.ground!==false,footContact:options.footContact})
     if(preview)preview.skin=out.skin
     poseTorso(data,rest,out,preview??options.posePreview)
+    const seated=poseId==='sitting'&&(options.amount??1)>.99
+    const legs=seated?{...out,seated}:out
+    applyLowerLeg(data,rest,legs,options.digits,out.footLoads)
+    out.kneeFold=finishKnees(data,rest,legs,options.digits)
     const n=normals(out.positions,data.triangles,normal)
-    return {...out,seated:poseId==='sitting'&&(options.amount??1)>.99,digits:options.digits,head:rest.head,normals:n,restPositions:rest.positions,restBodyPositions:contourRest.positions,restJoints:rest.joints,restRotations:rest.rotations,
-      shinDefinition:shinGain(options.detail),creatorValues:base.values,creatorSamples:base.samples,values:rest.values,samples:rest.samples,stature:rest.stature,raw:rest.raw,globals:rest.globals,rest}
+    return {...out,seated,digits:options.digits,head:rest.head,normals:n,restPositions:rest.positions,restBodyPositions:contourRest.positions,restJoints:rest.joints,restRotations:rest.rotations,
+      tapes:namedTapes(rest),shinDefinition:shinGain(options.detail),creatorValues:base.values,creatorSamples:base.samples,values:rest.values,samples:rest.samples,stature:rest.stature,raw:rest.raw,globals:rest.globals,rest}
   }
   if(options.native??(!options.bytes&&typeof window!=='undefined'))await enableReference()
   options.onProgress?.(1)
-  return {...data,engine:'epic',presets,poses,controls,evaluate,designRest,fitter,ranges,rangeTable,enableHead,enableReference,get native(){return native},get nailMask(){return digits.nailMask},
+  return {...data,...display,landmarks:headLandmarks,headRanges,solesForSkin:fittedSoles,engine:'epic',presets,poses,controls,evaluate,designRest,fitter,ranges,rangeTable,enableHead,enableReference,get native(){return native},get nailMask(){return digits.nailMask},
     get head(){return head}}
 }

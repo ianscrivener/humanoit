@@ -1,6 +1,6 @@
 // Humanoit modification: use one worker where memory cannot be shared
 // between threads (e.g. the web editor with Companion pairing).
-const WASM_BUILD_TAG = 'v101_20261211_0001-h2';
+const WASM_BUILD_TAG = new URL(import.meta.url).searchParams.get('v') || 'anyhair-1.3.0';
 const singleThread = !self.crossOriginIsolated || typeof SharedArrayBuffer === 'undefined';
 
 let modulePromise = null;
@@ -80,26 +80,33 @@ async function getModule(id) {
   return modulePromise;
 }
 
+// Humanoit modification: stop before writing to a null allocation.
+// In memory64 a failed allocation returns 0n rather than a numeric zero.
+const memoryError = 'Not enough memory to solve this hairstyle. Try a simpler mesh.';
+function allocate(mod, bytes, allocs) {
+  const ptr = mod._mtg_wasm_alloc(bytes);
+  if (!ptr) throw new Error(memoryError);
+  allocs.push(ptr);
+  return ptr;
+}
+
 function allocAndCopyF32(mod, arr, allocs) {
   if (!arr || arr.length === 0) return nullPtr();
-  const ptr = mod._mtg_wasm_alloc(arr.byteLength);
-  allocs.push(ptr);
+  const ptr = allocate(mod, arr.byteLength, allocs);
   mod.HEAPF32.set(arr, ptrWord(ptr));
   return ptr;
 }
 
 function allocAndCopyI32(mod, arr, allocs) {
   if (!arr || arr.length === 0) return nullPtr();
-  const ptr = mod._mtg_wasm_alloc(arr.byteLength);
-  allocs.push(ptr);
+  const ptr = allocate(mod, arr.byteLength, allocs);
   mod.HEAP32.set(arr, ptrWord(ptr));
   return ptr;
 }
 
 function allocAndCopyU8(mod, arr, allocs) {
   if (!arr || arr.length === 0) return nullPtr();
-  const ptr = mod._mtg_wasm_alloc(arr.byteLength);
-  allocs.push(ptr);
+  const ptr = allocate(mod, arr.byteLength, allocs);
   mod.HEAPU8.set(arr, ptrByte(ptr));
   return ptr;
 }
@@ -206,6 +213,7 @@ self.onmessage = async (ev) => {
       allocs.length = 0;
 
       if (!session) {
+        if (mod._mtg_wasm_solve_out_of_memory()) throw new Error(memoryError);
         const err = mod.UTF8ToString(ptrByte(mod._mtg_wasm_last_error())) || 'WASM solve failed';
         throw new Error(err);
       }

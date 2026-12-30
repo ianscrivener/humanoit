@@ -76,8 +76,22 @@ async function fixture(t){
     assert.deepEqual(await save('autosave'),{file,status:'queued'})
   }
   const tick=async ms=>{t.mock.timers.tick(ms);await settled()}
-  return {ctx,save,edit,tick,writes,notices,puts:()=>puts,projectWorkspace}
+  return {ctx,save,edit,tick,writes,notices,rows,puts:()=>puts,projectWorkspace}
 }
+test('an unsupported recovery stays available to its original editor',async t=>{
+  const {ctx,edit,rows,writes,projectWorkspace}=await fixture(t)
+  await edit()
+  const key=history.state.assistantRecovery
+  const row=rows.get(key)
+  row.state.engine='example'
+  const original=structuredClone(row)
+  const reload=projectWorkspace(ctx)
+  await assert.rejects(reload.recovery.read(ctx.origin,ctx.s),/example/)
+  assert.deepEqual(rows.get(key),original)
+  assert.equal(history.state.assistantRecovery,key)
+  assert.equal(writes.length,0)
+})
+
 test('strict mode options preserve legacy saves and require an existing target',()=>{
   const accepts=args=>commands.humanoit_save_project.inputSchema.safeParse(args).success
   for(const mode of ['autosave','flush','checkpoint']){

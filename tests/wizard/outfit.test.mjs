@@ -5,6 +5,7 @@ import {normalizeWardrobe,packWardrobe} from '../../src/clothing/wardrobe.js'
 import {garmentPresets} from '../../src/clothing/atelier.js'
 import {meshPattern} from '../../src/clothing/pattern.js'
 import {garmentInput} from '../../src/clothing/nedo.js'
+import sleeves from '../../docs/shirt-sleeves.json' with {type:'json'}
 import {drapeKey} from '../../src/clothing/drape.js'
 
 function editor(t){
@@ -145,6 +146,21 @@ test('native sewing blocks validate without mutation and create editable project
     assert.equal(layer.regions.front.fabric,'jersey')
     assert.equal(layer.regions.front.material.color,'#113322')
   }
+})
+
+test('sleeve placement survives MCP preview, apply, project reload and readback',async t=>{
+  const {ctx,list,call,history}=editor(t)
+  const {version}=await list()
+  const args={version,pattern:sleeves}
+  const preview=await call('set_pattern',{...args,preview:true})
+  assert.equal(history.length,0)
+  const {id,vertices}=await call('set_pattern',args)
+  assert.equal(vertices,preview.vertices)
+  ctx.s.wardrobe=normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(ctx.s.wardrobe))))
+  const {pattern}=await call('read_pattern',{id},'control',{files:true})
+  assert.deepEqual(pattern.panels.map(p=>p.placement),['front','back','leftArm','rightArm'])
+  assert.equal(pattern.seams.length,12)
+  assert.equal(pattern.seams[6].b.start,1)
 })
 
 const apron=()=>({

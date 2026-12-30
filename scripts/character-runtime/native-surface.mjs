@@ -1,4 +1,4 @@
-import {spatialParents} from './spatial.mjs'
+import {spatialParents} from '../../src/character/spatial.js'
 import {decodeOrder} from './order.mjs'
 import {assemble,subdivide} from './topology.mjs'
 import {unwrap} from './layout/unwrap.mjs'
@@ -23,9 +23,13 @@ export function nativeSurface({base,blocks,traversal}){
 export function nativeTiles({base,triangles,headEnd}){
   const face=unwrap(base,triangles.subarray(0,headEnd))
   const body=unwrap(base,triangles.subarray(headEnd))
-  const indices=new Uint32Array(triangles.length)
+  return joinTiles(face,body)
+}
+
+export function joinTiles(face,body){
+  const indices=new Uint32Array(face.indices.length+body.indices.length)
   indices.set(face.indices)
-  indices.set(body.indices.map(i=>i+face.uv.length/2),headEnd)
+  indices.set(body.indices.map(i=>i+face.uv.length/2),face.indices.length)
   const uv=new Float32Array(face.uv.length+body.uv.length)
   uv.set(face.uv)
   uv.set(body.uv,face.uv.length)
@@ -35,7 +39,7 @@ export function nativeTiles({base,triangles,headEnd}){
 
 // Attach existing painted maps by triangle corner without resampling them.
 // Reconstructing the geometry is already complete before this step.
-export function materialSurface(surface,legacy){
+export function materialSurface(surface,legacy,tiles){
   const {layout,starts,diagonal,triangles}=surface
   let {baseIndex,quads}=surface
   if(legacy){
@@ -45,7 +49,7 @@ export function materialSurface(surface,legacy){
       throw Error('Material mapping does not fit this surface')
   }
   const indices=legacy?triangulate(quads,diagonal):triangles
-  const chart=legacy?layout:nativeTiles(surface)
+  const chart=legacy?layout:tiles??nativeTiles(surface)
   const merged=combine(baseIndex.length,indices,chart)
   const buffers=arrays=>Buffer.concat(arrays.map(a=>Buffer.from(a.buffer,a.byteOffset,a.byteLength)))
   return new Map([

@@ -22,7 +22,7 @@ function patch(layer='beard',spacing=.7,length=3){
   g.setAttribute('normal',new Float32BufferAttribute([0,0,1,0,0,1,0,0,1,0,0,1,0,0,1],3))
   g.setAttribute('uv',new Float32BufferAttribute([0,0,.5,0,0,1,.5,1,.75,.5],2))
   g.setIndex([0,1,2])
-  const body={engine:'epic',baseIndex:[0,1,2,0,0],indices:[0,1,2],tileUV:g.attributes.uv.array}
+  const body={baseIndex:[0,1,2,0,0],indices:[0,1,2],tileUV:g.attributes.uv.array}
   const figure={body,portrait:{face,group},surface:{attributes:{},uniforms:{},attrs:'',assign:''}}
   const look={faceFidelity:true,shade:'studio',fiberOutput:'strands'}
   const visibility=(change={},all=false)=>groomVisibility(figure,g,{...look,...change},all)

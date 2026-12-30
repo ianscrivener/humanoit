@@ -1,0 +1,7 @@
+.arch-lab .cl-pair{min-height:clamp(168px,56vw,415px)}
+.arch-lab .cl-legend{padding-block:10px;text-align:left}
+@media(max-width:620px){
+  .arch-lab .cl-range:not([hidden]){gap:2px}
+  .arch-lab .cl-ranges{gap:10px}
+  .arch-lab .cl-title .cl-status{font-size:12px}
+}

@@ -1,3 +1,5 @@
+import {fittedSites} from './beard-sites.js'
+import {strandLengths} from './strand-lengths.js'
 import {Vector3} from 'three'
 import {random,sat,smooth,bell,lerp} from './surface.js'
 import {beardZones} from './fidelity-settings.js'
@@ -21,19 +23,22 @@ function noise(x,y){
 // Millimetres on the welded neutral template. Positive x on either side
 // means away from the midline. Use the lip loops as a hard exclusion even
 // if a photo or brush stroke would otherwise extend the growth field.
-function zone(anchor,position,fuzz){
+function zone(anchor,position,fuzz,extended){
   const x=Math.abs(position.x)*1000,y=position.y*1000-1600,z=position.z*1000
-  if(x>77||y< -146||y>82||z<26)return
+  // Only photo fits use the extra skin below the welded neutral earlobe.
+  // The lip and inner-mouth exclusions still apply. Legacy IDs never move.
+  const back=extended&&!fuzz&&x>38&&y<anchor[22672*3+1]*1000-1602&&z<33&&z>8&&y>-121
+  if(x>77||y< -146||y>82||z<26&&!back)return
   // Exclude the oral cavity. Behind the chin the skin curves under the
   // mandible, so a fixed frontal depth gate would cut a line at the rim.
   const throat=smooth(-84,-107,y)
   const turn=Math.max(throat,smooth(25,44,x)*smooth(-54,-83,y))
   const inner=lerp(Math.max(26,97-.014*x*x),26,turn)
-  if(z<inner)return
+  if(z<inner&&!back)return
   const [top,bottom]=x<28?lipBounds(anchor,x):[-62,-65]
   if(x<28&&(y>bottom-1&&y<top+1||!Number.isFinite(top+bottom)))return
   const side=Math.sign(position.x)||1
-  const edge=smooth(76,66,x)*smooth(32,53,z)*smooth(inner,inner+8,z)
+  const edge=back?1:smooth(76,66,x)*smooth(32,53,z)*smooth(inner,inner+8,z)
   const cheek=smooth(18,43,x)
   if(fuzz){
     const eyes=smooth(12,22,Math.abs(y-12))*smooth(8,17,x)
@@ -54,7 +59,15 @@ function zone(anchor,position,fuzz){
     // envelope, independent of the diagonal cheek line at each corner.
     const above=smooth(top+.5,top+2.6,y)*smooth(-40,-45,y-1.2*lock+2.2*bell(x/5))
     const cover=1.45*edge*above*smooth(29,22,x)*(.55+.45*smooth(0,5,x))*(1+.52*clump)
-    return {layer:'mustache',cover,side,sweep:.19+1.06*smooth(0,16,x),lift:.36,patch:0,cheek,
+    // The default part thins and lowers both halves at the philtrum.
+    // A dense reference can fill the gap on upper lip skin, never the
+    // nostrils, oral cavity or vermilion. Keep the legacy random stream.
+    let centerExtra=0
+    if(x<9&&z>120){
+      const fill=smooth(9,3,x)*smooth(-39.8,-42,y)*smooth(-52,-47,y)*smooth(top+1,top+3,y)
+      centerExtra=fill*Math.max(0,1.25-cover)
+    }
+    return {layer:'mustache',cover,centerExtra,side,sweep:.19+1.06*smooth(0,16,x),lift:.36,patch:0,cheek,
       clump,lay:lay*.75,depth:0,trim:.83+.17*smooth(0,9,x)}
   }
   const below=bottom-y
@@ -81,7 +94,7 @@ function zone(anchor,position,fuzz){
 // Stochastic rounding by neutral surface area (m² -> mm²), independent of
 // UV scale. Reserve a second population so density strokes have headroom.
 // A triangle owns its random stream, even when another triangle is masked.
-export function plantFacialRoots({anchor,triangles},fuzz=false){
+export function plantFacialRoots({anchor,triangles},fuzz=false,extended=false){
   const layers={beard:[],mustache:[],fuzz:[]}
   const a=new Vector3(),e=new Vector3(),f=new Vector3(),normal=new Vector3(),p=new Vector3()
   for(let i=0;i<triangles.length;i+=3){
@@ -104,8 +117,8 @@ export function plantFacialRoots({anchor,triangles},fuzz=false){
       if(u+v>1){u=1-u;v=1-v}
       const rank=rng()*2
       p.copy(a).addScaledVector(e,u).addScaledVector(f,v)
-      const field=zone(anchor,p,fuzz)
-      if(!field||!(field.cover>0))continue
+      const field=zone(anchor,p,fuzz,extended)
+      if(!field||!(field.cover>0||field.centerExtra>0))continue
       const id=(i/3)*8192+2*n+Number(fuzz)
       layers[field.layer].push({j,k,l,u,v,id,position:p.clone(),field,rank,shell})
     }
@@ -156,7 +169,7 @@ function swirl(anchor,candidate,flow,strengths){
   return 0
 }
 
-function density(look,layer){
+export function rootDensity(look,layer){
   if(layer==='fuzz')return ()=>look.fuzzDensity*.01
   const beard=sat((look.beardDensity??0)*.01)
   if(layer==='mustache'){
@@ -224,8 +237,17 @@ function flow(anchor,root,edit,drape,reach){
   return weights
 }
 
+// Cache the additional sites once. Re-evaluate their weight alongside
+// density on each cut change, without resampling the whole lower face.
+export function rootCoverage(field,centerFill=0){
+  return field.centerExtra?field.cover+sat(centerFill*.01)*field.centerExtra:field.cover
+}
+
 function rootEvaluator(anchor,look,layer,sample,eligible){
-  const coverage=density(look,layer),vary=look[layer+'Variation']*.01
+  const fitted=fittedSites(look,layer)?.sites
+  const scales=strandLengths(look,layer)?.scales
+  const center=look.faceGroomPhoto?.mustacheSites?.centerFill
+  const coverage=rootDensity(look,layer),vary=look[layer+'Variation']*.01
   const trimRegion=layer==='beard'&&regional(look,'LengthMm')
   const rotate=layer==='beard'&&regional(look,'Direction')
   const strengths=beardZones.map(zone=>(look['beard'+zone+'Swirl']??0)*.01)
@@ -235,8 +257,21 @@ function rootEvaluator(anchor,look,layer,sample,eligible){
   return function evaluate(candidate,i){
     const {id,field,position,j,k,l,u,v,rank}=candidate
     const photo=layer!=='fuzz'&&samplePhoto(look,layer,field.side,Math.abs(position.x)*1000,position.y*1000-1600)
-    const edit=sample(position,id,photo?{density:photo.density,direction:[field.side*photo.dx,photo.dy,0],weight:photo.confidence}:undefined)
-    const base=coverage(field)*field.cover
+    const site=fitted?.get(id)
+    const densityAtRoot=fitted?(site?.density??0):photo?.density
+    const edit=sample(position,id,photo?{density:densityAtRoot,direction:[field.side*photo.dx,photo.dy,0],weight:photo.confidence}:undefined)
+    // The solver has already applied the fitted neck cut (12%). Preserve
+    // subsequent slider changes and density strokes without a second taper.
+    const calibrated=fitted&&layer==='beard'?1-.88*field.zones[2]:1
+    let base=fitted?coverage(field)/calibrated:coverage(field)*rootCoverage(field,look.mustacheCenterFill)
+    if(fitted&&field.centerExtra&&center!==undefined&&center!==look.mustacheCenterFill){
+      base*=rootCoverage(field,look.mustacheCenterFill)/Math.max(1e-6,rootCoverage(field,center))
+    }
+    const variation=site?.variation??0
+    if(variation&&!edit.guide){
+      edit.length*=1+.60*variation
+      edit.weight*=1-.52*variation
+    }
     const amount=base*edit.density
     eligible[i]=base>0&&(rank<base*Math.max(1,edit.density)||edit.guide)
     if(!(amount>0)||rank>=amount&&!edit.guide)return
@@ -246,14 +281,15 @@ function rootEvaluator(anchor,look,layer,sample,eligible){
     const trim=lerp(1,field.trim??1,sat(4*vary))
     const varied=trim*Math.max(.1,1+vary*(.89*noise()+.72*clump))
     const cut=trimRegion?trimRegion(field,length):length
-    const reach=cut?Math.min(maxLength,Math.max(0,edit.guideLengthMm??cut*edit.length*varied)):0
+    const natural=cut?Math.min(maxLength,Math.max(0,edit.guideLengthMm??cut*edit.length*varied)):0
+    const reach=scales?Math.min(maxLength,natural*(scales.get(id)??1)):natural
     const diameter=look[layer+'DiameterMm']*edit.diameter*Math.max(.2,1+vary*(.56*noise()+.56*clump))
     const free=(1-edit.weight)*(1-.85*(edit.clump??0))
     const direction=(look[layer+'Direction']+(rotate?rotate(field,0):0))*Math.PI/180
     const drape=layer==='beard'?smooth(2.2,7,reach)*free*Math.max(0,Math.cos(direction)):0
     const root={id,j,k,l,u,v,guide:!!edit.guide,seed,diameter,gray:edit.gray,dye:edit.dye,reach,flow:flow(anchor,candidate,edit,drape,reach)}
     if(!reach)return root
-    const curl=look[layer+'Curl']*.01
+    const curl=Math.min(1,look[layer+'Curl']*.01+.53*variation)
     root.clearance=smooth(.35,.95,reach)
     root.pitch=field.lift+.94*(look[layer+'Lift']*.01-.2)+vary*(.78*noise()+.49*clump)+edit.elevation
     if(layer==='mustache')root.pitch=Math.max(root.pitch,.44*free*smooth(1.8,4,reach))

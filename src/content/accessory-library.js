@@ -14,7 +14,7 @@ const local=prefix+'local.'
 const reserved=new Set(contentItems.map(item=>item.id))
 const downloads=libraryItems.filter(item=>item.kind==='accessories'&&!item.bundled)
 
-export function accessoryLibrary(storage){
+export function accessoryLibrary(storage,community=[]){
   // Isolate corrupt entries. A bad package must never hide healthy ones or
   // change a project that already contains its own copy of a recipe.
   function list(){
@@ -54,15 +54,18 @@ export function accessoryLibrary(storage){
     else storage.setItem(hiddenKey,includedAccessories.id)
   }
   function active(){
-    return [...included()?[includedAccessories]:[],...list().flatMap(row=>row.pack?[row.pack]:[])]
+    const installed=list().flatMap(row=>row.pack?[row.pack]:[])
+    // A local copy of a community collection wins, including unpublished edits.
+    return [...included()?[includedAccessories]:[],
+      ...community.filter(pack=>!reserved.has(pack.id)&&!installed.some(own=>own.id===pack.id)),...installed]
   }
   return {list,install,active,included,showIncluded,remove:id=>storage.removeItem(local+id)}
 }
 
-export function browserAccessories(){
+export function browserAccessories(community){
   let storage
   try{storage=localStorage}catch{}
-  return accessoryLibrary(storage)
+  return accessoryLibrary(storage,community)
 }
 
 // Downloaded recipes use the same Companion grant, revision and per-file pins

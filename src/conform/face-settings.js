@@ -11,7 +11,8 @@ export async function replaceOptionalParts(head,settings,input,options){
   const result=next?{...original,partOffsets:next}:original
   const checked=head.neutral({...result,faceFidelity:true})
   for(const [name,points] of Object.entries(parts)){
-    if(!checked[name]?.every((x,i)=>Math.abs(x-points[i])<.001))throw Error('Could not verify the fitted '+name+'.')
+    const mask=name==='teeth'?checked.teethMask:null
+    if(!checked[name]?.every((x,i)=>mask?.[Math.floor(i/3)]===0||Math.abs(x-points[i])<.001))throw Error('Could not verify the fitted '+name+'.')
   }
   return {head:result,transforms}
 }

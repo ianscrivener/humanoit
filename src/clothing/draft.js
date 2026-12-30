@@ -274,7 +274,11 @@ export function createDraft({host,onChange,onSelect=()=>{},onWidth=()=>{},onClos
         if(e.key==='Enter')name.blur()
       }
       const place=attr(h('select'),{'aria-label':'Panel placement'})
-      place.add(new Option('Front','front'));place.add(new Option('Back','back'));place.value=p.placement||'front'
+      place.add(new Option('Front','front'));place.add(new Option('Back','back'))
+      if(pattern.kind!=='skirt'&&!pattern.trousers){
+        place.add(new Option('Left arm','leftArm'));place.add(new Option('Right arm','rightArm'))
+      }
+      place.value=p.placement||'front'
       place.onchange=()=>edit((n,p)=>{p.placement=place.value})
       detail.append(div('draft-row',name,place,del),div('draft-row',span('draft-caption','Size'),field('w','width'),field('h','height'),'mm'),
         div('draft-row',span('draft-caption','Fabric direction'),grain,'°'))

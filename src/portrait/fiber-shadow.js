@@ -135,9 +135,12 @@ function fiberVolume(){
   return {update,dispose(){shadow.dispose();areaField?.dispose();packed?.dispose()}}
 }
 
+// The film is premultiplied and divided by its alpha in the fragment. On a
+// triangle below one pixel, MSAA can shade from a center outside it, where
+// the extrapolated alpha reaches zero before the pigment does.
 const varyings=`
 varying vec3 vFiberLight;
-varying vec4 vFiberCoat;
+centroid varying vec4 vFiberCoat;
 `
 const vertex=`
 ${atlasSampler}

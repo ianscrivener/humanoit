@@ -18,16 +18,24 @@ if(process.env.HAIR_BROWSER==='1')for(const isolated of [false,true])test(
     ['/pack-worker.js',await bundle({entryPoints:['src/platform/web/worker.js']})],
     ['/run.js',await bundle({define:{'import.meta.env.BASE_URL':'"/"'},stdin:{resolveDir:process.cwd(),contents:`
       import {example} from './src/hair-studio/example.js'
-      import {solve,fitDefaults,fittedGeometry} from './src/hair-studio/import.js'
+      import {solve,fitDefaults,fittedGeometry,encodeAsset,decodeAsset} from './src/hair-studio/import.js'
       await navigator.serviceWorker.register('/pack-worker.js',{type:'module'})
       await navigator.serviceWorker.ready
-      const geo=fittedGeometry(example(),fitDefaults)
+      const mesh=example(),geo=fittedGeometry(mesh,fitDefaults)
       const button=document.querySelector('button')
       button.onclick=()=>{
         window.job=new AbortController()
         window.progress=[]
         window.result=solve(geo,fitDefaults,p=>progress.push(p),job.signal)
-          .then(g=>g.links.length,e=>e.message)
+          .then(g=>{
+            const bytes=encodeAsset({...mesh,...g})
+            const saved=decodeAsset(bytes)
+            const original=new Uint8Array(bytes),again=new Uint8Array(encodeAsset(saved))
+            return {
+              guides:saved.guideLockId.length,strands:saved.links.length,labels:saved.renderLockId.length,
+              preserved:again.length===original.length&&again.every((x,i)=>x===original[i])
+            }
+          },e=>e.message)
       }
       button.disabled=false
     `}})]
@@ -62,7 +70,7 @@ if(process.env.HAIR_BROWSER==='1')for(const isolated of [false,true])test(
   await page.evaluate(()=>window.job.abort())
   assert.equal(await page.evaluate(()=>window.result),'Solve cancelled')
   await grow.click()
-  assert.equal(await page.evaluate(()=>window.result),20000)
+  assert.deepEqual(await page.evaluate(()=>window.result),{guides:480,strands:20000,labels:20000,preserved:true})
   assert(await page.evaluate(()=>progress.includes(16)&&progress.includes(96)))
   assert.equal(page.context().pages().length,1)
   assert.deepEqual(errors,[])

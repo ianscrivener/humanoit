@@ -8,6 +8,35 @@ export {bodyNormals}
 import {readFaceState,writeFaceState} from './binary.js'
 import {originalBytes,fingerprint,originalName} from './source.js'
 
+// A saved face has one XYZ displacement per editable sample. Extra border
+// rows take their local displacement from the same neighbour as the shape
+// decoder. Write only the original slots so older readers can still open it.
+function expandOffsets({ids,border},offsets){
+  if(!offsets.length)return new Float32Array(3*ids.length)
+  if(!border)return offsets
+  const values=new Float32Array(3*ids.length)
+  let cursor=0
+  for(let i=0;i<border.length;i++)if(!border[i]){
+    for(let k=0;k<3;k++)values[3*i+k]=offsets[cursor++]
+  }
+  if(cursor!==offsets.length)throw Error('Incompatible sculpt offsets')
+  for(let i=0;i<border.length;i++)if(border[i]){
+    const at=3*(border[i]-1)
+    values.copyWithin(3*i,at,at+3)
+  }
+  return values
+}
+
+function archiveOffsets(border,offsets){
+  if(!border)return offsets
+  const result=new Float32Array(border.reduce((n,v)=>n+(v?0:3),0))
+  let cursor=0
+  for(let i=0;i<border.length;i++)if(!border[i]){
+    for(let k=0;k<3;k++)result[cursor++]=offsets[3*i+k]
+  }
+  return result
+}
+
 export function decodeFace(db,id,s){
   if(!/^dna:[a-f0-9]{64}$/.test(id))throw Error('Invalid face archive identifier.')
   if(s.markers.length>512)throw Error('The sculpt tool handles up to 512 landmarks.')
@@ -16,7 +45,7 @@ export function decodeFace(db,id,s){
     const t=Array.from(center,(v,k)=>(v-db.regions.origins[i*3+k])*10)
     const q=new Quaternion().fromArray(quaternion).normalize()
     const e=new Euler().setFromQuaternion(q,'ZYX')
-    return {translation:t,rotation:[e.x,e.y,e.z].map(v=>v*180/Math.PI),scale,weights,unit:1,offsets:offsets.length?offsets:new Float32Array(3*db.patches[i].ids.length)}
+    return {translation:t,rotation:[e.x,e.y,e.z].map(v=>v*180/Math.PI),scale,weights,unit:1,offsets:expandOffsets(db.patches[i],offsets)}
   })
   // The source's EvaluateBodyState and body normals are independent of the
   // patch solve. Preserve them in the attachment for subsequent re-export.
@@ -60,7 +89,12 @@ export function encodeFace(db,states,delta,landmarks,h){
   }
   // Serialize writes DeformedVertices with unscaled local offsets. The
   // global scale is a separate editor setting applied on evaluation.
-  const actual=states.map((p,i)=>({...p,details:[{patch:{unit:1,offsets:patches[i].offsets},amount:1}]}))
+  const actual=states.map((p,i)=>{
+    const region=db.patches[i]
+    patches[i].offsets=archiveOffsets(region.border,patches[i].offsets)
+    const offsets=expandOffsets(region,patches[i].offsets)
+    return {...p,details:[{patch:{unit:1,offsets},amount:1}]}
+  })
   const unscaled=db.regions.geometry(actual,1)
   const points=db.mean.map((v,i)=>v+unscaled[i])
   return {version:3,patches,points,evaluated,markers,factor,symmetry,evaluateBody:true,orientation:0}

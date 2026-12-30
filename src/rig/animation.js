@@ -1,72 +1,12 @@
+import {setBodyPose,trackTable,resetAssembly} from './body-tracks.js'
+export {setBodyPose,trackTable,resetAssembly}
 import {faceSample,performanceSettings} from '../head/performance.js'
 import {facialTransfer} from './transfer.js'
-import {AnimationClip,Quaternion,Vector3,QuaternionKeyframeTrack,VectorKeyframeTrack,NumberKeyframeTrack} from 'three'
+import {AnimationClip,NumberKeyframeTrack} from 'three'
 import {animateIdentity} from '../motion/frame.js'
 import {poses} from './morphs.js'
 import {gridWeights} from './pose-grid.js'
 
-// Convert the preview's global body matrices back to the local bone channels
-// expected by glTF. Helpers and animated scales are part of the pose.
-export function setBodyPose(assembly,b,m){
-  const q=new Quaternion(),p=new Vector3()
-  for(let i=0;i<assembly.count;i++){
-    const bone=assembly.bones[i],parent=b.parents[i]
-    if(m.localTRS){
-      bone.position.fromArray(m.localTRS,i*10)
-      bone.quaternion.fromArray(m.localTRS,i*10+3).normalize()
-      bone.scale.fromArray(m.localTRS,i*10+7)
-      continue
-    }
-    const sp=parent<0?1:m.scales?.[parent]||1
-    bone.position.fromArray(m.joints,i*3)
-    bone.quaternion.fromArray(m.rotations,i*4).normalize()
-    if(parent>=0){
-      q.fromArray(m.rotations,parent*4).normalize().invert()
-      bone.position.sub(p.fromArray(m.joints,3*parent)).applyQuaternion(q).divideScalar(sp)
-      bone.quaternion.premultiply(q)
-    }
-    bone.scale.setScalar((m.scales?.[i]||1)/sp)
-  }
-}
-export function trackTable(rig,n){
-  const rows=[]
-  for(const [id,bone] of rig.bones.entries()){
-    for(const key of ['position','quaternion','scale']){
-      const prop=bone[key],d=key==='quaternion'?4:3
-      rows.push({prop,key,d,name:bone.uuid+'.'+key,first:rig.bind[id][key].toArray(),data:new Float32Array(n*d),variable:false})
-    }
-  }
-  function record(frame){
-    for(const row of rows){
-      const {prop,d,data,first}=row,k=frame*d
-      prop.toArray(data,k)
-      if(d===4){
-        const dot=frame?data[k]*data[k-4]+data[k+1]*data[k-3]+data[k+2]*data[k-2]+data[k+3]*data[k-1]:
-          data[0]*first[0]+data[1]*first[1]+data[2]*first[2]+data[3]*first[3]
-        if(dot<0)for(let i=k;i<k+4;i++)data[i]*=-1
-      }
-      if(!row.variable)for(let i=0;i<d;i++)if(Math.abs(data[k+i]-first[i])>1e-7){row.variable=true;break}
-    }
-  }
-  function complete(name,times){
-    const tracks=[]
-    for(const {d,name:key,data,variable} of rows){
-      if(!variable)continue
-      const Track=d===4?QuaternionKeyframeTrack:VectorKeyframeTrack
-      tracks.push(new Track(key,times,data))
-    }
-    if(!tracks.length)throw Error('The selected range has no motion. Choose a different clip or time.')
-    return new AnimationClip(name,times.at(-1),tracks).optimize()
-  }
-  return {record,complete}
-}
-export function resetAssembly(rig){
-  for(const [i,b] of rig.bones.entries()){
-    const a=rig.bind[i]
-    b.position.copy(a.position);b.quaternion.copy(a.quaternion);b.scale.copy(a.scale)
-  }
-  rig.root.updateMatrixWorld(true)
-}
 export async function animation(rig,b,m,state,source,progress){
   const {clip,start=0,end=clip.length,fps=clip.fps}=source
   if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>clip.length+1e-6||start>end||fps<1||fps>120)throw Error('Invalid animation range.')

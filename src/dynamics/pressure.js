@@ -90,10 +90,13 @@ function band(frame,ids,regions,tool,compliance){
   return {points,apply,falloff,finish,result,limit}
 }
 
-function probeField(frame,topology,tool,compliance,balance){
+function probeField(frame,topology,tool,compliance,balance,seated=0){
   let volume
   const base=at(frame.positions,tool.vertex),n=at(frame.normals,tool.vertex).normalize()
-  const radius=tool.radius*.001,depth=Math.min(radius*.48,tool.depth*.001*compliance)
+  const radius=tool.radius*.001,requested=Math.min(radius*.48,tool.depth*.001*compliance)
+  // A coupled shank has already yielded. The fine surface supplies
+  // only the unsatisfied travel, never a second full-depth indentation.
+  const used=Math.min(requested,Math.max(0,seated)),depth=requested-used
   const center=base.clone().addScaledVector(n,radius-depth)
   const seen=new Set([tool.vertex]),todo=[tool.vertex],delta=vec(),points=[]
   // Traverse the material surface. A nearby folded limb stays separate.
@@ -116,9 +119,9 @@ function probeField(frame,topology,tool,compliance,balance){
     const d=Math.min(depth*1.3,Math.max(depth*profile/.77,overlap>0?overlap:-Infinity))*smooth((height/radius+1.2)*1.3)*fade(dist,radius*1.8,radius*2.4)
     volume?.record(k/3,d,Math.sqrt(sq)/radius,height/radius)
     p[k]-=d*n.x;p[k+1]-=d*n.y;p[k+2]-=d*n.z
-    return clamp(d/.008)
+    return clamp((d+(used?used*Math.exp(-2.8*(dist/radius)**2):0))/.008)
   }
-  return {points,apply,falloff,limit:depth,result:{center,radius,peak:depth},
+  return {points,apply,falloff,limit:requested,result:{center,radius,peak:requested},
     prepare(region){if(tool.balance&&depth>0&&region)volume=balance(region,n,depth)},
     finish(){volume?.finish()}}
 }
@@ -154,7 +157,7 @@ export function createPressure(body,ids,regions,model){
     if(tools.cuff!=null&&softness('legs')>0)for(const side of ['l','r'])
       fields.push(cuffField(body,frame,ids,regions,side,tools.cuff,softness('legs')))
     const ring=tools.ring&&band(frame,ids,regions,tools.ring,softness(zone(segments[tools.ring.key][0])))
-    const probe=tools.probe&&probeField(frame,body.topology,tools.probe,softness(ids.zone[tools.probe.vertex]),balance)
+    const probe=tools.probe&&probeField(frame,body.topology,tools.probe,softness(ids.zone[tools.probe.vertex]),balance,tools.seated)
     if(ring)fields.push(ring)
     if(probe)fields.push(probe)
     if(tools.supportPlane){

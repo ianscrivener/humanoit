@@ -13,7 +13,8 @@ export const realisticFields=[
   percent('nailWindow','Nail catchlight',0),
   percent('contactDetail','Contact detail',0),toggle('matteFloor','Dark matte floor',false),
   {...percent('diffusion','Skin diffusion',0),group:'Screen-space diffusion'},
-  {...toggle('deepDiffusion','Second diffusion layer',false),requires:'diffusion'}
+  {...toggle('deepDiffusion','Second diffusion layer',false),requires:'diffusion'},
+  {...toggle('dermisSplit','Preserve surface pigment',false),requires:'diffusion'}
 ]
 
 const angle=(id,label,initial,min,max)=>({id,label,type:'number',min,max,step:1,unit:'°',default:initial})

@@ -63,8 +63,8 @@ export function skinMotionControls(options){
     if(motion.active){
       const peak=side=>Math.round(100*Math.max(...Object.values(motion.weights[side])))
       summary='Peak activation · Left '+peak('left')+'% · Right '+peak('right')+'%'
-      if(uniforms.customFace.value.x===1||uniforms.customFace.value.y===1)
-        summary+=' · Custom textures override matching channels.'
+      if((uniforms.customFace.value.x===1||uniforms.customFace.value.y===1)&&!uniforms.customFaceDetail.value)
+        summary+=' · Custom textures override matching channels. Raise Skin detail over maps to layer them.'
     }
     if(motion.active&&view.value===7&&!uniforms.poseCount?.value)
       summary='No expression map is active for this pose.'

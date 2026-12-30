@@ -4,7 +4,7 @@ import {project} from './scissors.js'
 // The nearest hair varies across a brush, especially at a silhouette. Keep
 // the front layer per two screen pixels for the duration of a stroke. Include
 // other sections in the depth test even when they can't be edited.
-export function hairLayer({points:p,w,h,perspective},lazy=false){
+export function hairLayer({points:p,w,h,perspective,tiles},lazy=false){
   const width=Math.ceil(w/2),front=new Float32Array(width*Math.ceil(h/2)).fill(Infinity)
   const segment=new Uint32Array(front.length)
   const slot=(x,y)=>Math.floor(y/2)*width+Math.floor(x/2)
@@ -30,7 +30,9 @@ export function hairLayer({points:p,w,h,perspective},lazy=false){
     }
     if(left>=right)return
     right=Math.min(w,right);bottom=Math.min(h,bottom)
-    for(let i=3;i<p.length;i+=3){
+    const list=tiles?.segments(left,top,right,bottom)
+    for(let item=list?0:1,last=list?list.length:p.length/3;item<last;item++){
+      const i=3*(list?list[item]:item)
       if(!(i/3%N))continue
       const ax=p[i-3],ay=p[i-2],bx=p[i],by=p[i+1],z0=p[i-1],z1=p[i+2]
       if(ax<left&&bx<left||ay<top&&by<top||ax>=right&&bx>=right||ay>=bottom&&by>=bottom||perspective&&(z0<=0||z1<=0))continue
@@ -83,7 +85,7 @@ function closest(x,y,dx,dy,length,z0,z1){
 // time even after a trim. The depth tests include unselected hair, so
 // restricting an edit to a group cannot expose the far side of the head.
 export function pickLocks(projection,end,ui={},start=end){
-  const {points:p,perspective,depth,fibers:{ids,times},zones,w,h}=projection
+  const {points:p,perspective,depth,fibers:{ids,times},zones,w,h,tiles}=projection
   const {size:radius=52,zone,guideFilter,singleGuide,strength=80,brushDepth=12}=ui
   if(guideFilter?.size===0||!(radius>0&&strength>0&&brushDepth>=0&&Number.isFinite(brushDepth)))return []
   const reach=brushDepth*.001,front=projection.front??hairLayer(projection,true)
@@ -92,9 +94,9 @@ export function pickLocks(projection,end,ui={},start=end){
   front.cover(left,top,right,bottom)
   const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy)
   const cos=length?dx/length:1,sin=length?dy/length:0
-  const found=new Map()
-  for(let fiber=0;fiber<ids.length;fiber++){
-    const id=ids[fiber]
+  const found=new Map(),list=tiles?.fibers(left,top,right,bottom)
+  for(let item=0,last=list?list.length:ids.length;item<last;item++){
+    const fiber=list?list[item]:item,id=ids[fiber]
     if((zone&&zones[id]!==zone)||(guideFilter&&!guideFilter.has(id)))continue
     const offset=fiber*N
     for(let j=1;j<N;j++){

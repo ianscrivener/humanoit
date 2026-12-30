@@ -217,6 +217,24 @@ test('solver failures and unstable meshes never expose diagnostics or commit cha
   assert.equal(history.length,0)
 })
 
+test('a failed bake reports the solver reason but never paths or secrets',async t=>{
+  const {result,start,status}=editor(t)
+  const {job}=await start()
+  result.reject(Error('Unstable NeDO result at step 222'))
+  await setImmediate()
+  const failed=await status(job)
+  assert.equal(failed.status,'error')
+  assert.equal(failed.message,'Unstable NeDO result at step 222')
+  const scene=editor(t)
+  const again=await scene.start()
+  scene.result.reject(Error('spawn uv ENOENT /private/var/folders/seed'))
+  await setImmediate()
+  const guarded=await scene.status(again.job)
+  assert.equal(guarded.status,'error')
+  assert.match(guarded.message,/Check pins, panel placement/)
+  assert.doesNotMatch(JSON.stringify(guarded),/private|seed/)
+})
+
 test('local NeDO settles a pinned custom panel through the MCP transaction',{skip:process.env.WIZARD_NEDO!=='1'},async t=>{
   const {nativeCapabilities}=await import('../../companion/native.mjs')
   const {runBake}=await import('../../services/cloth-bake.mjs')

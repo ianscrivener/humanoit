@@ -19,10 +19,12 @@ function projectFolder(signal){
   function refresh(){
     const folder=projectStore.projectsName
     const note=!projectStore.connected?' · Access required':projectStore.sessionOnly?' · This session':''
-    name.textContent=folder?folder+note:'Choose a folder here or when you open or save a project.'
-    choose.lastElementChild.textContent=folder?'Change Projects folder':'Choose Projects folder'
+    const companion=projectStore.source==='companion'
+    name.textContent=companion?'Using the Projects folder set in Companion on this computer. Choose a folder to use that instead.':
+      folder?folder+note:'Choose a folder here or when you open or save a project.'
+    choose.lastElementChild.textContent=folder&&!companion?'Change Projects folder':'Choose Projects folder'
     grant.hidden=!folder||projectStore.connected
-    forget.hidden=!folder
+    forget.hidden=!folder||companion
   }
   window.addEventListener('humanoit-projects-changed',refresh,{signal})
   refresh()

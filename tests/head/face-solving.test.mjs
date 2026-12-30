@@ -10,7 +10,7 @@ import {createDmt,encodeMarkers,packRegions} from '../../src/head/dmt.js'
 import {readFaceFitModel,faceFitMask} from '../../src/conform/face-fit-model.js'
 import {bindFaceModel} from '../../src/conform/face-projection.js'
 import {solveAlignment} from '../../src/conform/alignment.js'
-import {anchors,prepare,register} from '../../src/precision/solve/surface.js'
+import {anchors,featureMarks,prepare,register} from '../../src/precision/solve/surface.js'
 import {setFaceBlend} from '../../src/head/operations.js'
 import {project,calculate} from '../../src/app/models.js'
 import {rig} from '../../scripts/qa/shape.mjs'
@@ -48,6 +48,14 @@ test('seven precision marks recover a planar scan registration and reject a miss
   const fit=await register(plane,p,points)
   close(fit.rms,0)
   close(fit.matrix[0],.12)
+  assert.equal(fit.landmarks.length,7)
+  // Optional feature marks reach the solver without moving the alignment.
+  const [corner]=featureMarks[0]
+  const detailed=await register(plane,p,{...points,[corner]:[430,530]})
+  assert.deepEqual(detailed.matrix,fit.matrix)
+  assert.equal(detailed.landmarks.length,8)
+  assert.equal(detailed.landmarks[7].i,corner)
+  close(detailed.landmarks[7].target[0],fit.matrix[0]*(430.5-450)/.9+fit.matrix[12])
   points[anchors[0][0]]=[-500,-500]
   await assert.rejects(register(plane,p,points),/Off the surface/)
 })

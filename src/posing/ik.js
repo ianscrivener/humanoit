@@ -1,3 +1,4 @@
+import {controlFrame} from '../character/body-tree.js'
 import {Euler,Quaternion,Vector3} from 'three'
 
 const deg=180/Math.PI
@@ -34,6 +35,8 @@ export function mirrorRotation(ctx,id,values){
   motion.y*=-1;motion.z*=-1
   channel(ctx,j).write(ctx.s.angles,motion)
 }
+
+export {channel as poseChannel}
 
 // Snapshot the actual posed frame once per gesture. Both engines use
 // parent * bind * ZYX. Cancel the incoming parent swing before storing
@@ -330,7 +333,7 @@ function solveFor(ctx,id,normal,view){
   if(chain)return limb(ctx,chain,id,normal,view)
   // Other connected joints steer their parent instead of detaching the
   // joint from the skin. Only a root or pelvis gets a free translation.
-  const i=ctx.body.jointNames.indexOf(id),p=ctx.body.parents[i]
+  const i=ctx.body.jointNames.indexOf(id),p=controlFrame(ctx.body,i)
   if(p<0||p===i)return
   if(!view?.fixed&&(vertebra.test(id)||id==='head'||id==='c_head')){
     const bend=torso(ctx,i)

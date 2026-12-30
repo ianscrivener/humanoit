@@ -5,6 +5,7 @@ import {activeDetail} from '../epic/breasts.js'
 import {loadEpic} from '../epic/index.js'
 import {defaultRanges} from '../epic/ranges.js'
 import {studioLook} from '../studio/fabric.js'
+import {usesFootContact,requireFootContact} from '../extremities/foot-contact.js'
 
 import {bodyPreset,names,presetsFor,defaultPresetFor} from './studio-presets.js'
 export {names,order,presetsFor,defaultPresetFor,engines} from './studio-presets.js'
@@ -40,7 +41,7 @@ export function getEngine(key,onProgress){
     }
     const {loadBody,controls,defaults,presets,poses}=await import('../body/index.js')
     const data=await loadBody({onProgress})
-    return {...data,engine:'momentum',controls:controls.map(c=>({...c,metric:c.id==='height',group:c.group==='Body'?'Global':c.group})),defaults,presets,poses,
+    return {...data,engine:'momentum',controls:controls.map(c=>({...c,group:c.group==='Body'?'Global':c.group})),defaults,presets,poses,
       triangles:data.indices}
   }).catch(e=>{delete cache[key];throw e})
   return cache[key]
@@ -51,7 +52,12 @@ export function getEngine(key,onProgress){
 // Keep the starting ground correction relative to the fitted root. Still
 // allow the floor to push up, and preserve explicit root translations.
 export function calculate(body,s,extra={}) {
-  const m=evaluate(body,s,extra)
+  const source=body?.contactBody??body
+  // Preserve dormant digit settings when the character has no soles.
+  const savedDigits=source&&!source.soles?null:s.digits
+  const digits='digits' in extra?extra.digits:savedDigits
+  if(s.footContact||usesFootContact(digits))requireFootContact(source,s.engine)
+  const m=evaluate(body,s,extra,digits)
   if(s.poseGround!=null&&!s.keepRootHeight&&Object.keys(s.angles).length){
     const offset=s.poseGround+(s.translations[s.engine==='epic'?'root':'body_world']?.[1]??0)
     const lift=m.restJoints[1]+offset-m.joints[1]
@@ -63,7 +69,7 @@ export function calculate(body,s,extra={}) {
   return m
 }
 
-function evaluate(body,s,extra) {
+function evaluate(body,s,extra,digits) {
   // Only the survey's Studio pose was calibrated with the optional
   // contact relaxation. The rest pose, the A-pose and the other poses retain
   // their original skeleton-reproducible surfaces.
@@ -79,7 +85,8 @@ function evaluate(body,s,extra) {
   const values={...body.defaults,...s.targets}
   const poseDeltas=new Float32Array(130)
   for(const [key,v] of Object.entries(s.angles))if(+key>=0&&+key<130)poseDeltas[+key]=Number(v)*Math.PI/180
-  const m=body.evaluate(values,s.pose,{correctives:s.correctives,poseDeltas,angles:s.angles,translations:s.translations,posePreview:extra.posePreview})
+  const contact=body.soles?{digits,footContact:s.footContact,ground:!(s.poseOffsets&&s.keepRootHeight===true)}:null
+  const m=body.evaluate(values,s.pose,{...contact,correctives:s.correctives,poseDeltas,angles:s.angles,translations:s.translations,posePreview:extra.posePreview})
   return {...m,values,stature:values.height}
 }
 

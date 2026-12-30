@@ -9,8 +9,11 @@ const offsets=[]
 for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++)offsets.push(i*1048576+j*1024+k)
 
 export function foldClearance(){
-  const grid=new Map()
+  const grid=new Map(),margin=reach*(1+1e-6)
+  let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity
   function support(x,y,z,tree,depth){
+    x0=Math.min(x0,x-margin);y0=Math.min(y0,y-margin);z0=Math.min(z0,z-margin)
+    x1=Math.max(x1,x+margin);y1=Math.max(y1,y+margin);z1=Math.max(z1,z+margin)
     const id=key(x,y,z)
     let cell=grid.get(id)
     if(!cell)grid.set(id,cell=[])
@@ -20,7 +23,9 @@ export function foldClearance(){
   }
   function apply(tree,source,out,clearance,contacts){
     for(let i=0;i<source.length;i+=3){
-      const x=source[i],y=source[i+1],z=source[i+2],id=key(x,y,z)
+      const x=source[i],y=source[i+1],z=source[i+2]
+      if(!(x>=x0&&x<=x1&&y>=y0&&y<=y1&&z>=z0&&z<=z1))continue
+      const id=key(x,y,z)
       let amount=0,nx=0,ny=0,nz=0
       for(const offset of offsets){
         const cell=grid.get(id+offset)

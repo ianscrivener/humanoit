@@ -315,7 +315,7 @@ export function createTailored(body,outer){
     const previous=m.facePlayback?piece.previous:null
     let same=!!previous&&piece.bend===bend
     piece.bend=bend
-    const clearance=smooth(103,117,m.values[7])
+    const clearance=smooth(103,117,m.tapes.hips.cm)
     for(let k=0;k<piece.vertices.length;k++){
       const v=piece.vertices[k],a=3*v.a,b=3*v.b,t=v.t
       const {amount,ratio,value}=shape[k]

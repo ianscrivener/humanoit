@@ -1,4 +1,4 @@
-import {translate} from '../i18n/engine.js'
+import {searchable,translate} from '../i18n/engine.js'
 import {attr,button,div,h,icon,info,span} from '../ui.js'
 import {integrationPages} from '../api-keys.js'
 import {settingsSession} from './session.js'
@@ -46,7 +46,7 @@ export function settingsDialog(ctx,start='editor'){
         ...Array.from(page.content.querySelectorAll('[aria-label]'),el=>el.getAttribute('aria-label'))]
       const walker=document.createTreeWalker(page.content,NodeFilter.SHOW_TEXT)
       while(walker.nextNode())terms.push(walker.currentNode.data)
-      page.index=[...terms,...terms.map(translate)].join(' ').toLowerCase()
+      page.index=searchable([...terms,...terms.map(translate)].join(' '))
       const scope=page.scope||(page.project?'Current project':page.account?'Local account':'This browser')
       const note=page.project?'Save the project to keep these changes in its file.':
         page.account?'Saved on this computer for your account. Keys stay out of project files.':null
@@ -77,7 +77,7 @@ export function settingsDialog(ctx,start='editor'){
     target.load?.()
   }
   function filter(){
-    const words=search.value.trim().toLowerCase().split(/\s+/)
+    const words=searchable(search.value.trim()).split(/\s+/)
     for(const group of groups){
       for(const page of group.pages)page.control.hidden=!words.every(w=>page.index.includes(w))
       group.head.hidden=group.pages.every(p=>p.control.hidden)

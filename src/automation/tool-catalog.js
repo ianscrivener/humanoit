@@ -15,7 +15,7 @@ export function toolCatalog(){
 }
 
 export const guidePaths={
-  guide:'mcp/SKILL.md',hair:'skills/humanoit-hair/references/photo.md',
+  guide:'mcp/SKILL.md',beard:'skills/humanoit-hair/references/beard.md',hair:'skills/humanoit-hair/references/photo.md',
   clothing:'skills/humanoit-clothing/SKILL.md','clothing-materials':'skills/humanoit-clothing/references/materials.md',
   wizard:'skills/humanoit-wizard/SKILL.md',fitting:'skills/humanoit-fitting/SKILL.md',face:'skills/humanoit-face/SKILL.md',
   body:'skills/humanoit-body/SKILL.md',hands:'skills/humanoit-hands/SKILL.md',feet:'skills/humanoit-feet/SKILL.md',

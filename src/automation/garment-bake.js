@@ -1,5 +1,6 @@
 import {web} from '../platform/host.js'
 import {CommandError} from './errors.js'
+import {sanitizeBakeReason} from './bake-reason.js'
 import {versionOf} from './outfit.js'
 
 // No jobs or receipts enter a save. Only the committed drape travels with
@@ -20,6 +21,8 @@ function report(ctx,item,job){
     progress:status==='baked'?100:job?.progress??0}
   if(job)result.job=job.id
   if(messages[status])result.message=messages[status]
+  // The generic text stays when a sanitized solver reason is unavailable.
+  if(status==='error')result.message=sanitizeBakeReason(job?.reason)??messages.error
   if(job&&status==='baked'){
     if(job.backend)result.backend=job.backend
     if(Number.isFinite(job.movementMm))result.movementMm=job.movementMm
@@ -81,7 +84,10 @@ export function run(ctx,name,args,{signal,transfer}){
       job.backend=result.stats.backend
       job.movementMm=result.stats.meanMovementMm
     }
-  }).catch(()=>{if(!lifetime.aborted)job.status='error'})
+    if(result.status==='error')job.reason=result.reason
+  }).catch(error=>{
+    if(!lifetime.aborted){job.status='error';job.reason=error.message}
+  })
     .finally(()=>lifetime.removeEventListener('abort',stop))
   return report(ctx,item,job)
 }

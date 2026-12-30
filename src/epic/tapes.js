@@ -1,4 +1,9 @@
 export {sampleMeasurements as tapeSamples} from './sampling.js'
+
+export function namedTapes({samples,values}){
+  return {waist:{samples:samples[4],cm:values[4]},hips:{samples:samples[7],cm:values[7]}}
+}
+
 export function samplePoints(tape,p,scale=1) {
   const values=new Float32Array(3*tape.length)
   let shift=0

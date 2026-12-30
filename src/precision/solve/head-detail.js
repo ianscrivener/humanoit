@@ -5,12 +5,14 @@ import {refinePoints} from './refine-points.js'
 import {modelGrid,overlap} from './head-volume.js'
 
 // Sample the vault independently of the facial crop. The baseline fixes the
-// locations and split. Reject the neck, ears and the front of the face.
+// locations and split. Reject the neck, ears and the front of the face. The
+// sides sit between the crown and the ear roots, where temple and face width
+// controls also move the skull.
 export function vaultSamples(data){
   const samples=[],seen=new Set()
   for(let i=0;i<HEAD;i++){
     const u=point(data.anchor,i)
-    const name=u.y>63?'Crown':u.y> -43&&u.z< -105?'Back':null
+    const name=u.y>63?'Crown':u.y> -43&&u.z< -105?'Back':u.y>4&&Math.abs(u.x)>48&&u.z<30?'Sides':null
     if(!name)continue
     const bin=u.toArray().map(v=>Math.floor(v/5)).join('/')
     if(seen.has(bin))continue

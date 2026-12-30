@@ -2,32 +2,15 @@
 // corrective translations and the three root controls, which use metres.
 import {Quaternion,Matrix3,Matrix4,Vector3,Euler} from 'three'
 import {createCorrectives} from '../posing/correctives.js'
+import {segmentMotion} from '../posing/segment-motion.js'
+import {controlFrame} from '../character/body-tree.js'
 import {drivers,twists} from '../posing/solver-data.js'
 import {updateHelpers} from '../epic/bind.js'
 
 const B=342
 export const solverCounts=[drivers.length,Object.keys(twists).length]
 
-export function controls(b){
-  const names=[...b.rawNames,...Array.from({length:15},(_,i)=>'global_'+i),
-    ...[...'xyz'].map(k=>'pose_rigid_root.t'+k)]
-  const axes=[]
-  function add(name,order){
-    const j=b.jointNames.indexOf(name)
-    for(const axis of order){
-      const k='xyz'.indexOf(axis)
-      axes.push({j,k,id:names.length})
-      names.push((j===1?'pose_rigid_':'pose_driver_')+name+'.r'+axis)
-    }
-  }
-  add('pelvis','yzx')
-  for(const name of b.jointNames){
-    if(/^(spine_0[1-5]|neck_0[12]|head|(clavicle|upperarm|lowerarm|hand|foot|thigh|calf|ball|thumb_01|\w+_metacarpal)_[lr])$/.test(name))add(name,'xyz')
-    else if(/^(index|pinky|thumb|middle|ring)_0[1-3]_[lr]$/.test(name))add(name,'z')
-  }
-  if(names.length!==580)throw Error('This body has a different pose driver layout.')
-  return {axes,names}
-}
+export {controls} from './fit-controls.js'
 
 export function rawFor(b,state){
   const raw=new Float32Array(429)
@@ -50,10 +33,11 @@ export function jointCenters(b,raw,positions){
 
 export function skeleton(b,axes){
   const make=fn=>Array.from({length:B},(_,j)=>fn(j))
+  const segment=b.segmentDrivers&&segmentMotion(b.segmentDrivers),nativeRotation=new Quaternion()
   const bind=make(j=>new Quaternion().fromArray(b.jointRotation,j*4).normalize())
   const local=make(j=>{
     const q=bind[j].clone()
-    if(j)q.premultiply(bind[b.parents[j]].clone().invert())
+    if(j)q.premultiply(bind[controlFrame(b,j)].clone().invert())
     return q
   })
   const q=make(()=>new Quaternion()),world=make(()=>new Quaternion()),m=make(()=>new Matrix4())
@@ -69,7 +53,7 @@ export function skeleton(b,axes){
       new Quaternion().setFromEuler(euler.fromArray(angles.subarray(j*3,j*3+3))))
     for(const {j,k,id} of axes){
       r.copy(input[j])
-      if(absolute)r.premultiply(input[b.parents[j]].clone().invert())
+      if(absolute)r.premultiply(input[controlFrame(b,j)].clone().invert())
       r.premultiply(local[j].clone().invert()).normalize()
       euler.setFromQuaternion(r,'ZYX')
       const angle=[euler.x,euler.y,euler.z][k]
@@ -81,21 +65,25 @@ export function skeleton(b,axes){
     for(const {j,k,id} of axes)offsets[9*j+3+k]=state[id]
     correct.evaluate(offsets,q,state.subarray(429,444))
     for(let j=0;j<B;j++){
-      const parent=b.parents[j],a=9*j
+      const parent=b.parents[j],frame=controlFrame(b,j),a=9*j
       u.fromArray(centers,j*3)
       pos.copy(u)
-      if(j)pos.sub(s.fromArray(centers,parent*3)).applyQuaternion(r.copy(bind[parent]).conjugate())
+      if(j)pos.sub(s.fromArray(centers,frame*3)).applyQuaternion(r.copy(bind[frame]).conjugate())
       pos.x+=100*offsets[a];pos.y+=100*offsets[a+1];pos.z+=100*offsets[a+2]
       r.multiplyQuaternions(local[j],q[j])
       s.set(1+offsets[a+6],1+offsets[a+7],1+offsets[a+8])
       m[j].compose(pos,r,s)
+      // Return the native local angles to the importer, while the scan
+      // residuals and world pose use the live segment hierarchy.
+      if(capture)nativeRotation.copy(r)
+      if(segment)segment(j,m[j],pos,r,s)
       world[j].copy(r)
       if(j){m[j].premultiply(m[parent]);world[j].premultiply(world[parent])}
       if(capture){
         pos.multiplyScalar(state[580])
         if(j===1)pos.add(s.fromArray(state,444).multiplyScalar(100*state[580]).applyQuaternion(world[0].clone().invert()))
         pos.toArray(def,3*j)
-        const rot=inv.makeRotationFromQuaternion(r).elements,d=Math.hypot(rot[0],rot[1])
+        const rot=inv.makeRotationFromQuaternion(nativeRotation).elements,d=Math.hypot(rot[0],rot[1])
         const k=3*(B+j)
         def[k]=(d>1e-10?Math.atan2(rot[6],rot[10]):0)*180/Math.PI
         def[k+1]=Math.atan2(-rot[2],d)*180/Math.PI

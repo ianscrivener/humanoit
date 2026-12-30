@@ -1,3 +1,4 @@
+import {scanPoint} from './custom/anchors.js'
 import {Matrix4,OrthographicCamera,PerspectiveCamera,Vector3} from 'three'
 import {packViews,cameraForScan,projectScanPoint} from './custom/camera.js'
 import {customFaceLandmarks,customKeypoints} from './custom/presets.js'
@@ -123,7 +124,7 @@ export function exampleMarkers(view,target,known){
   const marks=[]
   for(const m of customFaceLandmarks){
     if(!/^pt_(eye_corner_|mouth_corner_|lip_|mentolabial_fold_|browmiddle_)/.test(m.name))continue
-    const p=new Vector3().fromArray(known,3*m.index).applyMatrix4(target.matrix)
+    const p=new Vector3().fromArray(scanPoint(known,m.index,m.anchor)).applyMatrix4(target.matrix)
     const xy=projectScanPoint(view,p.toArray())?.position
     if(xy&&xy[0]>=0&&xy[0]<=view.width&&xy[1]>=0&&xy[1]<=view.height)marks.push({...m,position:xy})
   }

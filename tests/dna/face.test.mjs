@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {resolveAsset} from '../../services/epic-paths.mjs'
 import {rig} from '../../scripts/qa/shape.mjs'
+import {fittedHead} from '../../src/head/performance.js'
+import {writeDNA} from '../../src/epic/package-writer.js'
 import {faceSettings} from '../../src/app/models.js'
 import {importFaceDNA,exportFaceDNA} from '../../src/dna/face.js'
 import {importBodyDNA,sniffDNA} from '../../src/dna/index.js'
@@ -126,4 +128,15 @@ test('a sculpt made on an imported neutral is portable to a fresh, offline edito
   const without=await exportFaceDNA(fresh,{name:'Personalized',head:reopened.head,includeMetadata:false})
   assert.equal(descriptor(layer(without,'desc'),8).meta.size,0)
   assert.ok(equalBytes(layer(output,'geom'),layer(without,'geom')))
+})
+
+test('rig face DNA matches the aged neutral surface and keeps authored controls intact',async()=>{
+  const state={engine:'epic',name:'Adult',detail:{age:74},head:faceSettings('kai')}
+  const original=structuredClone(state)
+  const bytes=await writeDNA(b,'face',null,state)
+  const result=await importFaceDNA(b,bytes)
+  const expected=model.neutral(fittedHead(state))
+  assert.notDeepEqual(expected.head,model.neutral(state.head).head)
+  assert.deepEqual(result.meshes[0].positions,expected.head)
+  assert.deepEqual(state,original)
 })

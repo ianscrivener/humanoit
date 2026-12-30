@@ -1,6 +1,6 @@
 # Humanoit Companion
 
-The [local browser preview](packages.md#browser-preview) opens Petite without Companion. Companion runs native tools such as cloth simulation and 3D hair generation on supported hardware. Projects stay in a browser-selected folder.
+The [local browser preview](packages.md#browser-preview) opens Petite without Companion. Companion runs native tools such as cloth simulation and 3D hair generation on supported hardware. Projects stay in a browser-selected folder unless you [serve one from Companion](#serve-a-projects-folder).
 
 ## First use
 
@@ -43,8 +43,22 @@ Your own files stay where they are, whatever `HUMANOIT_HOME` is set to, so movin
 
 | Location | Contents |
 | --- | --- |
-| `~/Humanoit/Projects` | Projects saved by the local dev server |
+| `~/Humanoit/Projects`, or `HUMANOIT_PROJECTS` if set | Projects saved by the local dev server, and by the web editor when Companion serves the folder |
 | `~/Library/Application Support/Humanoit/api-keys.json` (Mac), `%LOCALAPPDATA%\Humanoit\api-keys.json` (Windows), `~/.config/humanoit/api-keys.json` (Linux) | Provider keys |
+
+### Serve a Projects folder
+
+The web editor normally asks you to pick a Projects folder in the browser. A headless browser cannot open that picker. Set `HUMANOIT_PROJECTS` to an absolute path, then start Companion from the same terminal with the restart command it printed. It serves that folder instead.
+
+```sh
+export HUMANOIT_PROJECTS="$HOME/Humanoit/Projects"
+```
+
+In PowerShell use `$env:HUMANOIT_PROJECTS="$HOME\Humanoit\Projects"`. The browser still needs one approved connection. Turn on **Remember this connection** so later headless runs reuse it.
+
+While no browser folder is connected, the editor lists, opens, saves and exports through Companion. A folder chosen in the browser always takes priority. `humanoit_inspect` reports the current one as `"projects":{"source":"companion","writable":true}`.
+
+This is off by default. When it is on, every editor you approve or already approved can list, read and save project files in that one folder, read its meshes and **Hairstyles**, and write new GLB exports. It cannot browse subfolders or replace an existing export. Companion never sends the folder’s path to the page.
 
 Earlier versions used `~/Library/Application Support/Humanoit/safe-hair` (Mac) or `%LOCALAPPDATA%\Humanoit\safe-hair` (Windows) for the hair runtime, `~/.local/share/ultrahuman/cloth-bake` (Mac) or `%LOCALAPPDATA%\Humanoit\cloth-bake` (Windows) for the cloth solver, `~/.cache/forma/cloth`, `~/.forma/hair-jobs` and `~/Library/Logs/Humanoit`. Without `HUMANOIT_HOME`, Companion keeps using such a folder while the new one is missing, so nothing has to move.
 
@@ -74,8 +88,9 @@ Do not delete the data root itself. `PrivateAssets` holds your character package
 | Pattern garments on Intel Mac | Unavailable with the pinned [Warp distribution](https://pypi.org/project/warp-lang/1.18.0/#files). Other companion services work independently. |
 | Pattern garments on Windows x64 | Try Warp CUDA if a CUDA device is present. Otherwise use Warp CPU if its test succeeds. By default CUDA accelerates physics while the learned update runs on CPU. AMD and Intel GPUs currently use the CPU path. |
 | Voice | Local CPU inference using separately installed speech models and Python dependencies. |
+| Motion prompts | Companion passes each prompt to a [motion provider](prompted-motion.md) that you install and run on this computer. It includes no motion model. The local editor passes prompts on itself. |
 | 3D hair from a portrait | Optional SAFE-Hair setup on macOS 14+ or Windows 10+ x64. Internal noncommercial research only. Inference runs locally with Metal on supported Macs, CUDA on compatible NVIDIA PCs, or CPU. The Mac fitting pass uses the CPU. |
-| Nano Banana and Tripo | The companion manages credentials and jobs locally. Generation sends prompts and images to Google or Tripo using the user's account and may cost money. |
+| Nano Banana, Meshy and Tripo | The companion manages credentials and jobs locally. Cloud requests can send prompts or images to the selected provider and incur charges on the user's account. |
 | MCP | The local MCP client launches the bundled stdio process using the copied configuration. The assistant may use an external LLM. Review the client's data policy before sharing editor state. |
 
 ### Optional models and solvers
@@ -90,9 +105,9 @@ The optional runtime stays in `~/Humanoit/Runtimes/safe-hair`. Close Companion b
 
 Review the [SAFE-Hair notices](../public/licenses/SAFE-Hair.txt). The reference head and scalp roots come from Liwen Hu, Chongyang Ma, Linjie Luo and Hao Li, *Single-View Hair Modeling Using a Hairstyle Database* (2015). [USC-HairSalon](https://huliwenkidkid.github.io/liwenhu.github.io/) prohibits redistribution and requires citation and forwarding of public reports or papers to the principal investigator on release. The [SAFE-Hair weights](https://huggingface.co/WANGAndyYucheng/SAFE-Hair) and [face parser](https://huggingface.co/jonathandinu/face-parsing#license-and-citation) have additional terms.
 
-**Cloth** requires a separate setup. Open the installed release directory printed by Companion. On Mac install uv and Xcode Command Line Tools, then run `sh scripts/cloth-bake/setup.sh`. On Windows install Git, uv and Visual Studio Build Tools with Desktop development with C++ and the Windows SDK. Run `node companion/windows/setup.mjs` in an x64 Visual Studio Developer PowerShell. These are developer preview prerequisites. Setup fetches pinned NeDO sources and Python packages and builds a local accelerator. Wait for running cloth jobs to finish before setup.
+**Cloth** requires a separate setup. Open the installed release directory printed by Companion. On Mac install uv and Xcode Command Line Tools, then run `sh scripts/cloth-bake/setup.sh`. On Windows install Git and uv, then run `node companion\windows\setup.mjs` in PowerShell. You don't need Visual Studio. Setup fetches pinned NeDO sources and Python packages. On Windows it installs NeDO's official prebuilt accelerator and a pinned Zig compiler (about 100 MB) from PyPI for Humanoit's contact library. On Mac it builds both with Xcode Command Line Tools. Wait for running cloth jobs to finish before setup.
 
-From source use `npm run setup:cloth` on macOS or `scripts/cloth-bake/setup-windows.ps1` from an x64 Visual Studio Developer PowerShell on Windows. The solver directory is `~/Humanoit/Runtimes/cloth-bake`. Setup keeps uv's cache and the Python it downloads in the same folder. Set `HUMANOIT_HOME` or `FORMA_NEDO_HOME` consistently for setup and launch to change it.
+From source use `npm run setup:cloth` on macOS or `scripts/cloth-bake/setup-windows.ps1` on Windows. The solver directory is `~/Humanoit/Runtimes/cloth-bake`. Setup keeps uv's cache and the Python it downloads in the same folder. Set `HUMANOIT_HOME` or `FORMA_NEDO_HOME` consistently for setup and launch to change it.
 
 **Experimental CUDA graph update (pattern garments only).** To also run the learned update on NVIDIA GPUs, install a [CUDA build of PyTorch](https://pytorch.org/get-started/locally/) in the cloth solver's core `venv` (not the Metal environment). Set `HUMANOIT_CUDA_GRAPH=1` before starting Companion. Check the garment probe or job's `device` field for `CUDA graph network`. Unset the variable and restart to revert. Normal setup does not install or import PyTorch.
 
@@ -104,11 +119,13 @@ In the Clothing inspector, check the fit and device on the garment itself. **Met
 
 **Voice** requires `~/Humanoit/PrivateAssets/Speech`. The public installer neither includes the required `face.bin` face-control mapping nor provides a tool to generate it from MetaHuman DNA. Without the mapping, Voice is unavailable even when the editor is fully installed. If you already have the mapping, also provide the licensed `epic/Source/MetaHumanSpeech2Face/Private/DataDefs.h` and the audio encoder and animation decoder assets under `epic/data`. Install [the requirements](../scripts/speech/requirements.txt) in `Speech/.venv`. A short silence sample verifies the actual mapping and output. The bundle excludes private models and licensed packs.
 
-**AI services** use **Settings → Integrations → Nano Banana** or **Tripo**. The local settings file is `~/Library/Application Support/Humanoit/api-keys.json` on Mac and `%LOCALAPPDATA%\Humanoit\api-keys.json` on Windows. The file stores credentials as plain JSON under the local account. The settings API returns presence flags and permissions. A new key passes from its input field to the companion. It is never included in a project or the MCP instructions. If a paid request loses its response, check the provider before resubmitting.
+**AI services** use **Settings → Integrations → Nano Banana**, **Meshy**, or **Tripo**. The local settings file is `~/Library/Application Support/Humanoit/api-keys.json` on Mac and `%LOCALAPPDATA%\Humanoit\api-keys.json` on Windows. The file stores credentials as plain JSON under the local account. The settings API returns presence flags and permissions. A new key passes from its input field to the companion. It is never included in a project or the MCP instructions. If a paid request loses its response, check the provider before resubmitting.
+
+**Generate 3D Hair** still runs SAFE-Hair locally. To try a cloud mesh instead, enable Meshy and save your API key in **Settings → Integrations → Meshy**. Review a single image showing just the hairstyle, choose **Generate mesh with Meshy**, and confirm that you want to send the image and use your Meshy credits. Companion uses Meshy Image to 3D v2 with the `latest` geometry model and imports the untextured GLB through the existing mesh import flow. **Resume Meshy job** checks a saved job without submitting another. Earlier Tripo jobs can still be resumed separately.
 
 ## Shared architecture
 
-The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. It has no general file, command or project endpoint. The site must run on a dedicated, trusted origin.
+The [CLI installer](../companion/install.mjs) and optional native launchers start [one Node entry point](../companion/main.mjs). It reuses the editor's local middleware modules on a narrow set of authenticated routes. The [listener](../companion/server.mjs) binds only to `127.0.0.1:5868`. It exposes read-only access to exact catalogued pack files and accepts empty install requests for named packages. It passes motion prompts to one port on this computer. It has no general file, command or project endpoint. The site must run on a dedicated, trusted origin.
 
 The [browser client](../src/platform/web/companion.js) waits for explicit use. An unpaired status request reveals the service identifier, protocol and support for remembering connections. Approval is a separate, non-embeddable loopback window. It validates the requested origin and uses a single-use challenge. The page verifies the popup, its origin and a random nonce. The grant is bound to the exact editor origin. The popup explicitly states when the grant can survive restarts. For a remembered connection, Companion stores the origin and a SHA-256 hash of the token in `~/Humanoit/PrivateAssets/Companion/connections.json`. This browser keeps the encrypted token in the site’s IndexedDB and checks it with Companion before use. Turning off remembering removes both saved records and leaves a temporary session in memory. Temporary sessions end on disconnect, page exit, Companion restart or after twelve hours. URLs and projects never include the grant. Approval grants the trusted editor access to all companion services, including provider settings. It does not authorize an MCP assistant to use them.
 
@@ -175,3 +192,9 @@ To repeat the browser test with a trusted extracted native package, set `HUMANOI
 ### Public release work
 
 The optional native Mac builds use ad hoc signatures. Complete [Developer ID signing and notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and test on clean Macs before distributing those launchers. The Windows package is a portable developer build. Verify setup, CPU and CUDA execution on Windows and prepare a signed launcher before a general release. Repeat the approval and download tests on the actual HTTPS origin. Complete the [asset and license review](../LICENSES.md) before publishing.
+
+## Community extension recipes
+
+The independent [Humanoit Plugin Suite](https://github.com/grtninja/Humanoit-Plugin-Suite) catalog organizes optional external tools by workflow: garment patterns and cloth, fit validation, hair, materials, rigging, motion, and local asset management. Its manifest distinguishes documented upstream dependencies from prospective adapters and research-only references.
+
+This is a community resource, not an official plugin loader or a claim of compatibility for every entry. Verify licenses and versions before using external tools; the catalog does not distribute private character assets or model weights. Existing Humanoit and Companion setup remains unchanged.

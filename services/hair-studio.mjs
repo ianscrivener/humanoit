@@ -1,21 +1,24 @@
-import {execFile} from 'node:child_process'
-import {promisify} from 'node:util'
 import {join} from 'node:path'
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises'
 import {createHash} from 'node:crypto'
 import {turnaround} from '../scripts/hair-studio/turnaround.mjs'
 import {providerConfig} from './api-keys.mjs'
+import {gcloudToken} from './gcloud.mjs'
 import {humanoitPaths} from './humanoit-home.mjs'
 import {safeHairService} from './safe-hair.mjs'
+import packageInfo from '../package.json' with {type:'json'}
 
 const tripo='https://openapi.tripo3d.ai/v3'
+const meshy='https://api.meshy.ai/openapi/v2'
+const userAgent='humanoit/'+packageInfo.version
+const taskId=/^[\w-]{6,120}$/
 const hash=x=>createHash('sha256').update(x).digest('hex')
 const imageData=x=>{
   const m=typeof x==='string'&&x.match(/^data:image\/(png|jpeg);base64,([\w+/=]+)$/)
   if(!m||m[2].length>26e6)throw Error('Choose a PNG or JPEG under 19 MB.')
   return {mimeType:'image/'+m[1],data:m[2]}
 }
-async function json(fetcher,url,opts){
+async function jsonResponse(fetcher,url,opts){
   const response=await fetcher(url,{...opts,signal:AbortSignal.timeout(150000)})
   const body=await response.json()
   if(!response.ok||body.code){
@@ -29,7 +32,14 @@ async function json(fetcher,url,opts){
     }
     throw Error(reason.slice(0,350))
   }
-  return body.data??body
+  return {data:body.data??body,headers:response.headers}
+}
+async function json(fetcher,url,opts){
+  return (await jsonResponse(fetcher,url,opts)).data
+}
+function retryAfter(headers){
+  const seconds=parseInt(headers.get('Retry-After'),10)
+  return seconds>0?seconds:5
 }
 export function createService(env,dir,fetcher=fetch){
   const project=env.FORMA_GOOGLE_PROJECT
@@ -39,7 +49,7 @@ export function createService(env,dir,fetcher=fetch){
     const googleKey=env.GEMINI_API_KEY
     if(!googleKey&&!project)throw Error('Add your Gemini key in Settings → Nano Banana.')
     if(!prompt?.trim()||prompt.length>1200||!Number.isInteger(variant)||variant<0||variant>3)throw Error('Invalid design request')
-    const token=googleKey?null:env.FORMA_GOOGLE_TOKEN||(await promisify(execFile)('gcloud',['auth','print-access-token']).catch(()=>{throw Error('Sign in to gcloud for the selected Gemini project.')})).stdout.trim()
+    const token=googleKey?null:env.FORMA_GOOGLE_TOKEN||await gcloudToken()
     const directions=['Match the description closely.','Explore the sweep of the fringe.','Explore the crown volume and outline.','Explore the layering of the ends.']
     const text='Design a single realistic wearable wig. '+prompt+'. '+directions[variant]+' Preserve every explicit constraint. '+(reference?'Use the reference hairstyle as a starting point. ':'')+'Isolated wig only on an invisible head form. Front view, natural broad studio light, distinct locks, transparent background, full silhouette, square crop with margins. Absolutely no person, skin, face, ears, stand, neck, text, accessories or contact sheet.'
     const parts=reference?[{inlineData:imageData(reference)}]:[]
@@ -97,23 +107,68 @@ export function createService(env,dir,fetcher=fetch){
     if(!task.task_id)throw Error('Missing Tripo task ID. Check the provider before retrying.')
     return {task:task.task_id}
   }
+  function meshyHeaders(){
+    if(!permissions().meshy)throw Error('Enable Meshy in Settings → Integrations.')
+    const key=env.MESHY_API_KEY
+    if(!key)throw Error('Add your Meshy key in Settings → Integrations.')
+    return {Authorization:'Bearer '+key,'User-Agent':userAgent}
+  }
+  async function meshyShape(image,headers){
+    const {data,headers:responseHeaders}=await jsonResponse(fetcher,meshy+'/image-to-3d',{
+      method:'POST',headers:{...headers,'Content-Type':'application/json'},redirect:'error',
+      body:JSON.stringify({image_url:image,ai_model:'latest',should_texture:false,should_remesh:true,target_polycount:100000,target_formats:['glb']})
+    })
+    if(typeof data.id!=='string'||!taskId.test(data.id))throw Error('Missing Meshy task ID. Check the provider before retrying.')
+    return {task:data.id,retryAfter:retryAfter(responseHeaders)}
+  }
+  async function pollMeshy(task){
+    const headers=meshyHeaders()
+    if(typeof task!=='string'||!taskId.test(task))throw Error('Invalid Meshy job.')
+    const {data,headers:responseHeaders}=await jsonResponse(fetcher,meshy+'/tasks/'+task,{headers,redirect:'error'})
+    if(['PENDING','IN_PROGRESS'].includes(data.status))return {progress:data.progress||0,retryAfter:retryAfter(responseHeaders)}
+    if(data.status!=='SUCCEEDED')throw Error('Meshy job did not succeed. Check its status in Meshy before resubmitting.')
+    const url=new URL(data.output?.model_urls?.glb)
+    if(url.protocol!=='https:')throw Error('Invalid Meshy model URL.')
+    const response=await fetcher(url,{headers:{'User-Agent':userAgent},redirect:'error',signal:AbortSignal.timeout(90000)})
+    if(!response.ok||!response.body||Number(response.headers.get('content-length'))>96e6)
+      throw Error('Could not retrieve the Meshy model within the 96 MB budget.')
+    const chunks=[]
+    let size=0
+    for await(const chunk of response.body){
+      size+=chunk.length
+      if(size>96e6)throw Error('Could not retrieve the Meshy model within the 96 MB budget.')
+      chunks.push(chunk)
+    }
+    const bytes=Buffer.concat(chunks)
+    if(bytes.length<12||bytes.toString('ascii',0,4)!=='glTF'||bytes.readUInt32LE(4)!==2||bytes.readUInt32LE(8)!==bytes.length)
+      throw Error('Expected a binary GLB from Meshy.')
+    return bytes
+  }
   function permissions(){
     const flags=env.integrations
     const tripo=flags?.tripoEnabled!==false
-    return {hair:flags?.geminiEnabled!==false&&flags?.geminiHair!==false,tripo,
+    return {hair:flags?.geminiEnabled!==false&&flags?.geminiHair!==false,tripo,meshy:flags?.meshyEnabled===true,
       single:tripo&&flags?.tripoSingle!==false,multi:tripo&&flags?.tripoMulti!==false}
   }
   async function submit(kind,input){
     // Reject disabled requests before reserving a paid operation ID.
     const allowed=permissions()
+    const useMeshy=kind==='shape'&&input.provider==='meshy'
+    let headers
     if(kind==='concept'){
       if(!allowed.hair)throw Error('Enable hair designs in Settings → Nano Banana.')
+    }else if(useMeshy){
+      headers=meshyHeaders()
+      if(input.approved!==true)throw Error('Approve the paid Meshy job before submitting.')
+      if(input.key||Object.keys(input.extra||{}).length)throw Error('Meshy accepts one image in Hair Studio.')
+      imageData(input.image)
     }else{
+      if(input.provider!==undefined&&input.provider!=='tripo')throw Error('Unknown hair provider.')
       const multi=input.key&&Object.keys(input.extra||{}).length>0
       if(!(multi?allowed.multi:allowed.single))throw Error('Enable '+(multi?'multi-view':'single-image')+' jobs in Settings → Tripo.')
     }
     if(!/^[a-f0-9-]{36}$/.test(input.requestId))throw Error('Invalid operation ID.')
-    const id=hash(kind+JSON.stringify(input))
+    const id=hash(useMeshy?'meshy-shape:'+input.requestId:kind+JSON.stringify(input))
     if(pending.has(id))return pending.get(id)
     const job=(async()=>{
       await mkdir(dir,{recursive:true,mode:0o700})
@@ -125,7 +180,7 @@ export function createService(env,dir,fetcher=fetch){
         if(record.image||record.task)return record
         throw Error('Previous submission uncertain. Check the provider before creating a new job.')
       }
-      const record=await (kind==='concept'?concept:shape)(input)
+      const record=await (useMeshy?meshyShape(input.image,headers):(kind==='concept'?concept:shape)(input))
       await writeFile(file+'.tmp',JSON.stringify(record),{mode:0o600})
       await rename(file+'.tmp',file)
       return record
@@ -133,10 +188,12 @@ export function createService(env,dir,fetcher=fetch){
     pending.set(id,job)
     try{return await job}finally{pending.delete(id)}
   }
-  async function poll(task){
+  async function poll(task,provider){
+    if(provider==='meshy')return pollMeshy(task)
+    if(provider!==undefined&&provider!=='tripo')throw Error('Unknown hair provider.')
     if(!permissions().tripo)throw Error('Enable Tripo in Settings to resume this job.')
     const key=env.TRIPO_API_KEY
-    if(!key||!/^[\w-]{6,120}$/.test(task))throw Error('Invalid Tripo job or missing API key.')
+    if(!key||!taskId.test(task))throw Error('Invalid Tripo job or missing API key.')
     const data=await json(fetcher,tripo+'/tasks/'+task,{headers:{Authorization:'Bearer '+key}})
     if(['failed','cancelled','canceled','expired','banned','unknown'].includes(data.status))throw Error('Tripo job '+data.status+'. Review your task before resubmitting.')
     if(data.status!=='success')return {progress:data.progress||0}
@@ -151,6 +208,7 @@ export function createService(env,dir,fetcher=fetch){
   return {submit,poll,get status(){
     const allowed=permissions()
     return {concept:allowed.hair&&!!(env.GEMINI_API_KEY||project),shape:allowed.tripo&&!!env.TRIPO_API_KEY,
+      meshy:allowed.meshy&&!!env.MESHY_API_KEY,
       single:allowed.single,multi:allowed.multi,model,mannequin:'P2-20260801'}
   }}
 }
@@ -188,7 +246,7 @@ function setup(server){
         if(Number.isFinite(result.edge))res.setHeader('X-Hair-Edge',String(result.edge))
         return res.end(result)
       }
-      const data=req.url==='/poll'?await service.poll(input.task):await service.submit(req.url.slice(1),input)
+      const data=req.url==='/poll'?await service.poll(input.task,input.provider):await service.submit(req.url.slice(1),input)
       if(Buffer.isBuffer(data)){res.setHeader('Content-Type','model/gltf-binary');res.end(data)}
       else res.end(JSON.stringify(data))
     }catch(err){res.statusCode=400;res.end(JSON.stringify({error:err.message}))}
@@ -197,4 +255,3 @@ function setup(server){
 export const hairService={name:'forma-hair',configureServer:setup,configurePreviewServer:setup,
   config(){const headers={'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}
     return {server:{headers},preview:{headers}}}}
-

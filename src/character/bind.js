@@ -1,3 +1,5 @@
+import {buildBodyTree} from './body-tree.js'
+
 // Forward kinematics of the learned local rest channels. Keep world
 // transforms in double precision until storing the rig's float32 palette.
 export function composeFaceBind(data){
@@ -34,11 +36,41 @@ function sparse(starts,ids,weights,rows,cols){
     throw Error('Invalid sparse rig')
 }
 
+function checkCurves({psdRows,psdCols,psdValues,psdCurveOffsets:offsets}){
+  if(!(psdRows instanceof Uint16Array)||!(psdCols instanceof Uint16Array)||!(psdValues instanceof Float32Array)||
+     !(offsets instanceof Uint32Array)||offsets.length<2||offsets[0]||offsets.at(-1)!==psdRows.length||
+     psdCols.some(i=>i>=263)||psdValues.some(v=>v<=0))throw Error('Invalid corrective curves')
+  for(let r=1;r<offsets.length;r++){
+    const start=offsets[r-1],end=offsets[r]
+    if(end<start+3||end>psdRows.length||start&&psdRows[start]<=psdRows[start-1])
+      throw Error('Invalid corrective span')
+    const seen=new Set()
+    let slope=1
+    for(let i=start;i<end;i++){
+      if(psdRows[i]!==psdRows[start]||seen.has(psdCols[i]))throw Error('Invalid corrective controls')
+      seen.add(psdCols[i])
+      if(i<end-1)slope*=psdValues[i]
+    }
+    if(!slope||!Number.isFinite(Math.fround(slope+psdValues[end-1])))throw Error('Invalid corrective gain')
+  }
+}
+
 export function checkRig(info,data){
   const n=data.jointNames.length,face=info.id==='face'
-  const keys=face?['skinOffsets','skinIds','skinWeights','native','bindLocal','parents','mean',
+  const generated=info.bodyTree!==undefined
+  if(Object.hasOwn(data,'segmentDrivers')||Object.hasOwn(info.parameters,'segmentDrivers'))
+    throw Error('Invalid procedural body hierarchy')
+  if(generated){
+    if(info.id!=='body'||Object.hasOwn(info.parameters,'parents')||Object.hasOwn(data,'parents'))
+      throw Error('Invalid procedural body hierarchy')
+    Object.assign(data,buildBodyTree(data.jointNames,info.bodyTree))
+  }
+  const keys=face?['skinOffsets','skinIds','skinWeights','bindLocal','parents',
+    ...(info.petite?['attachments','fitAttachments','fitJoints']:['native','mean']),
     'jointControlOffsets','jointChannels','jointValues','psdRows','psdCols','psdValues']:
-    ['offsets','jointIds','weights','jointRotation','parents']
+    ['offsets','jointIds','weights','jointRotation']
+  if(!face&&!generated)keys.push('parents')
+  if(face&&data.psdCurveOffsets!==undefined)keys.push('psdCurveOffsets')
   for(const key of keys){
     if(!Object.hasOwn(info.parameters,key)||info.parameters[key][1]<info.layerBytes)
       throw Error('Missing learned rig field '+key)
@@ -51,6 +83,7 @@ export function checkRig(info,data){
        psdRows.length!==psdCols.length||psdRows.length!==psdValues.length||
        psdRows.some(i=>i<263||i>=808)||psdCols.some(i=>i>=826||i>=263&&i<808)||
        !psdValues.every(Number.isFinite))throw Error('Invalid facial parameters')
+    if(info.parameters.psdCurveOffsets)checkCurves(data)
     sparse(data.skinOffsets,data.skinIds,data.skinWeights,native.length/3,n)
     sparse(data.jointControlOffsets,data.jointChannels,data.jointValues,808,9*n)
   }else{

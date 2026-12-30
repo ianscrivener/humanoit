@@ -42,11 +42,11 @@ export function managedPython(home,platform=process.platform){
   return resolve(home,'env/.venv',platform==='win32'?'Scripts/python.exe':'bin/python')
 }
 
-async function downloadUv(target,work,signal){
+async function downloadUv(target,signal){
   const url='https://github.com/astral-sh/uv/releases/download/'+version+'/'+target.archive
   const timeout=AbortSignal.timeout(180000)
   const response=await fetch(url,{signal:signal?AbortSignal.any([timeout,signal]):timeout})
-  if(!response.ok)throw Error('Could not download the Python installer. Check access to GitHub and try again.')
+  if(!response.ok)throw Error('Could not download the Python installer (HTTP '+response.status+'). Check access to GitHub and try again.')
   const data=Buffer.alloc(target.size)
   let offset=0
   for await(const chunk of response.body){
@@ -55,7 +55,7 @@ async function downloadUv(target,work,signal){
   }
   if(offset!==target.size||createHash('sha256').update(data).digest('hex')!==target.sha256)
     throw Error('The Python installer failed its integrity check. Try setup again.')
-  await writeFile(join(work,target.archive),data)
+  return data
 }
 
 export async function installManagedPython(home,{progress=()=>{},signal,wheels,check}){
@@ -80,11 +80,14 @@ export async function installManagedPython(home,{progress=()=>{},signal,wheels,c
   async function run(program,args,timeout=300000){
     return (await execute(program,args,{cwd:work,env,signal,timeout,windowsHide:true})).stdout.trim()
   }
-  let action='Downloading the Python installer'
-  function stage(message){action=message;progress({message})}
+  let action,hint
+  function stage(message,advice){action=message;hint=advice;progress({message})}
   try{
-    stage(action)
-    await downloadUv(target,work,signal)
+    stage('Downloading the Python installer','Check access to github.com and release-assets.githubusercontent.com, then try again.')
+    const data=await downloadUv(target,signal)
+    stage('Saving the Python installer','Check write access to the local installation folder.')
+    await writeFile(join(work,target.archive),data)
+    stage('Unpacking the Python installer','Check that the system tar utility can run and write to the local installation folder.')
     const binary=windows?'uv.exe':target.archive.slice(0,-7)+'/uv'
     await run(join(system,windows?'tar.exe':'tar'),['-xf',target.archive,binary])
     const uv=join(work,binary)
@@ -96,17 +99,16 @@ export async function installManagedPython(home,{progress=()=>{},signal,wheels,c
     stage(message)
     await run(uv,['pip','install','--python',python,'--no-index','--require-hashes',
       '--no-build','--requirements',requirements],3600000)
-    stage('Checking the installed Python packages')
+    stage('Checking the installed Python packages',windows&&'Check the Microsoft Visual C++ x64 runtime, then try again.')
     await run(uv,['pip','check','--python',python])
     return await check({python,run})
   }catch(error){
     signal?.throwIfAborted()
     if(error.name==='AbortError')throw error
     if(error.stderr===undefined&&error.code===undefined&&!(error instanceof TypeError))throw error
-    const storage=/no space|disk full|not enough space/i.test(error.stderr??'')
+    const storage=error.code==='ENOSPC'||/no space|disk full|not enough space/i.test(error.stderr??'')
     const advice=storage?'Free up disk space and try setup again.':
-      windows&&action.startsWith('Checking')?'Check the Microsoft Visual C++ x64 runtime, then try again.':
-      'Check your connection and free disk space, then try setup again.'
+      hint||'Check your connection and free disk space, then try setup again.'
     throw Error(action+' failed. '+advice,{cause:error})
   }finally{
     await rm(work,{recursive:true,force:true,maxRetries:3})

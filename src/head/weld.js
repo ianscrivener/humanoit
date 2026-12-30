@@ -1,11 +1,12 @@
 // The portrait renderer expects detached parts in the local face frame.
 // Fit the neutral identity to the final body before adding expressions.
 import {Matrix4,Vector3} from 'three'
+import {headLandmarks} from '../epic/head-landmarks.js'
 import {headFrame} from './projection.js'
 import {HEAD,JOINTS,LEFT,RIGHT,LIDS} from './archive.js'
 
-const pivot=points=>new Vector3().fromArray(points,3*9958).lerp(new Vector3().fromArray(points,3*15954),.5)
-const basis=points=>headFrame(points).setPosition(pivot(points))
+const pivot=points=>new Vector3().fromArray(points,3*headLandmarks.left.cheek).lerp(new Vector3().fromArray(points,3*headLandmarks.right.cheek),.5)
+const basis=points=>headFrame(points,headLandmarks).setPosition(pivot(points))
 const origin=JOINTS*3
 // The expression solver writes local template displacements. The eyes
 // and teeth are rendered in a frame that follows the *moving* landmarks.

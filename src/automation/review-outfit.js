@@ -2,6 +2,7 @@ import {garmentInfo} from '../studio/garment-meshes.js'
 import {committedBody} from '../app/committed-body.js'
 import {fittedBandKeys} from '../clothing/contact.js'
 import {createLayerLight} from '../clothing/layer-light.js'
+import {supportedGarments} from '../clothing/support.js'
 import {createLayer,underLayer} from '../clothing/layers.js'
 import {samePose} from '../clothing/rest-fit.js'
 import {hasClothing} from '../clothing/visibility.js'
@@ -31,7 +32,7 @@ export function checkDrape(layer,item,frame,preview){
 // publication. No live instance, test, pin, overlay or solver is advanced.
 export function reviewOutfit(ctx,figure,model,look,instances){
   const {s}=ctx
-  const items=structuredClone(s.wardrobe?.items??[])
+  const items=structuredClone(supportedGarments(ctx,model))
   const live=new Map(ctx.clothing?.instances?.().map(({item,instance})=>[item.id,instance]))
   // Collision caches are keyed by body object, even for a detached frame.
   const root={...ctx.runtime.root}

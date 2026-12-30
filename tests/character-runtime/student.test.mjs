@@ -1,7 +1,7 @@
 import {composeFaceBind} from '../../src/character/bind.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {bindStudent,predict,predictSurface} from '../../src/character/student.js'
+import {bindStudent,jacobianRow,predict,predictSurface} from '../../src/character/student.js'
 import {readArray} from '../../src/character/arrays.js'
 import {skinForShape} from '../../src/posing/skin.js'
 
@@ -18,7 +18,14 @@ test('one latent projection can serve both patch projection and solver derivativ
   for(const id of ['face','fitting']){
     const model={patches:[{id:'p',modes:2}],pIds:[0]}
     bindStudent(id,model,bytes,header,readArray)
-    assert.deepEqual([...model.pPca],[6,-2,8,-3,1,-4])
+    const [patch]=model.patches
+    assert.equal(model.pPca,undefined)
+    assert.equal(typeof Object.getOwnPropertyDescriptor(patch,'pca').get,'function')
+    assert.deepEqual([...jacobianRow(patch.student,1,new Float32Array(2))],[-2,1])
+    patch.pca=model.pPca
+    assert.deepEqual([...patch.pca],[6,-2,8,-3,1,-4])
+    assert.equal(Object.getOwnPropertyDescriptor(patch,'pca').get,undefined)
+    assert.equal({...patch}.pca,patch.pca)
     assert.deepEqual([...predict(model.patches[0].student,[1,2],new Float64Array(3))],[0,0,0])
     if(id==='face')assert.deepEqual([...model.pPcaScale],[1,1])
   }

@@ -1,3 +1,5 @@
+import {savedEngine} from './studio-presets.js'
+
 // A tab reopens its own edits independently of the wizard graph. Only an
 // opaque key goes in history. Never store MCP settings or credentials here.
 let database
@@ -23,7 +25,7 @@ function identity(origin,state){
 }
 const revision=origin=>origin?.file?origin.version:origin?.id?origin.updated:undefined
 
-export function assistantRecovery(ctx,workspace,dirty,fingerprint){
+export function assistantRecovery(ctx,workspace,dirty,fingerprint,same=Object.is){
   const records=new WeakMap()
   const conflicts=new WeakMap()
   let sweep=true
@@ -62,7 +64,7 @@ export function assistantRecovery(ctx,workspace,dirty,fingerprint){
     async function write(){
       // Freeze the committed edit before another command or gesture can
       // change it. IndexedDB orders transactions on the same object store.
-      const state=ctx.snapshot(true)
+      const state=ctx.frozen?ctx.frozen(true):ctx.snapshot(true)
       const row={updated:Date.now(),source:identity(origin,state),revision:revision(origin),state}
       if(!origin.file&&!origin.id)row.base=structuredClone(origin.state)
       await access('readwrite',store=>{
@@ -93,6 +95,10 @@ export function assistantRecovery(ctx,workspace,dirty,fingerprint){
     const key=history.state?.assistantRecovery
     if(!key)return
     const row=await access('readonly',store=>store.get(key))
+    if(row){
+      savedEngine(row.state)
+      if(row.base)savedEngine(row.base)
+    }
     if(!row||row.source!==identity(origin,state))throw Error('Recovery does not match this project.')
     return {...row,key,conflict:row.revision!==revision(origin)}
   }
@@ -101,7 +107,7 @@ export function assistantRecovery(ctx,workspace,dirty,fingerprint){
   async function ensure(signature){
     const {origin}=ctx
     let record=records.get(origin)
-    if(!record?.ready||record.signature!==signature||record.revision!==revision(origin)){
+    if(!record?.ready||!same(record.signature,signature)||record.revision!==revision(origin)){
       changed(true,signature)
       record=records.get(origin)
     }

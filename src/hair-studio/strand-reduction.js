@@ -18,9 +18,23 @@ export function projectStrands(input,axes,delta){
   const {path,info,shape,roots,choices,spans,finish,skin,surface}=input
   const point=[0,0,0]
   const count=choices.length/N,total=spans+count,scale=pixelsPerMetre
+  const [ux,uy,uz,vx,vy,vz,wx,wy,wz]=axes
+  const memo=delta?null:input.rest
+  if(memo?.px){
+    const {px,py,pz,width,arc,pigment,phase,starts}=memo
+    const x=new Float32Array(total),y=x.slice(),z=x.slice()
+    let extent=0
+    for(let i=0;i<total;i++){
+      x[i]=(ux*px[i]+uy*py[i]+uz*pz[i])*scale
+      y[i]=(vx*px[i]+vy*py[i]+vz*pz[i])*scale
+      z[i]=(wx*px[i]+wy*py[i]+wz*pz[i])*scale
+      extent=max(extent,abs(x[i]),abs(y[i]))
+    }
+    return {x,y,z,width,arc,pigment,phase,starts,extent,axes}
+  }
+  const rest=memo?{px:new Float64Array(total),py:new Float64Array(total),pz:new Float64Array(total)}:null
   const x=new Float32Array(total),y=x.slice(),z=x.slice(),width=x.slice(),arc=x.slice(),pigment=x.slice()
   const phase=new Uint16Array(total),starts=new Uint32Array(count+1)
-  const [ux,uy,uz,vx,vy,vz,wx,wy,wz]=axes
   let index=0,extent=0
   for(let i=0;i<count;i++){
     const guide=info[i*4],shade=info[i*4+1],len=abs(info[i*4+3])
@@ -70,6 +84,7 @@ export function projectStrands(input,axes,delta){
           px=point[0];py=point[1];pz=point[2]
         }
         py-=1.51;pz-=.01
+        if(rest){rest.px[index]=px;rest.py[index]=py;rest.pz[index]=pz}
         x[index]=(ux*px+uy*py+uz*pz)*scale
         y[index]=(vx*px+vy*py+vz*pz)*scale
         z[index]=(wx*px+wy*py+wz*pz)*scale
@@ -85,6 +100,7 @@ export function projectStrands(input,axes,delta){
   }
   if(index!==total)throw Error('Invalid strand subdivision count')
   starts[count]=index
+  if(rest)Object.assign(memo,rest,{width,arc,pigment,phase,starts})
   return {x,y,z,width,arc,pigment,phase,starts,extent,axes}
 }
 
@@ -180,10 +196,10 @@ export function reduceStrands(samples,weights,budget,{threshold=.047,guard=0,bia
   const sorted=new Float32Array(costs.length)
   let count=0
   for(let i=0;i<costs.length;i++)if(costs[i]>0)sorted[count++]=costs[i]
-  const prices=sorted.subarray(0,count).sort()
-  const cut=quota?prices[max(0,count-quota)]??0:Infinity
+  const prices=sorted.subarray(0,count)
+  const cut=quota?count?select(prices,max(0,count-quota)):0:Infinity
   let ties=quota
-  for(let i=count-1;i>=0&&prices[i]>cut;i--)ties--
+  for(let i=0;i<count;i++)if(prices[i]>cut)ties--
   const words=new Uint32Array(budget*2),centers=new Float32Array(budget*3)
   let size=0,t=0
   for(let bucket=0;bucket<groups;bucket++){
@@ -212,6 +228,25 @@ export function reduceStrands(samples,weights,budget,{threshold=.047,guard=0,bia
       left=j
     }
   }
+}
+
+function select(a,k){
+  let lo=0,hi=a.length-1
+  while(lo<hi){
+    const x=a[lo],y=a[(lo+hi)>>1],z=a[hi]
+    const pivot=x<y?(y<z?y:x<z?z:x):(x<z?x:y<z?z:y)
+    let lt=lo,gt=hi,i=lo
+    while(i<=gt){
+      const v=a[i]
+      if(v<pivot){a[i]=a[lt];a[lt++]=v;i++}
+      else if(v>pivot){a[i]=a[gt];a[gt--]=v}
+      else i++
+    }
+    if(k<lt)hi=lt-1
+    else if(k>gt)lo=gt+1
+    else return pivot
+  }
+  return a[k]
 }
 
 export function portraitSpans(input,direction,scale=1){

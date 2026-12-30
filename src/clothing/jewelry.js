@@ -138,6 +138,12 @@ function fitJewelry(body,frame,item,side,design,geometry){
   const front=new Vector3(0,digit?sign:-sign,0).applyQuaternion(q)
   const right=new Vector3().crossVectors(axis,front).normalize()
   front.crossVectors(right,axis)
+  if(hand&&fit.inclination){
+    // The palm-facing edge sits closer to the palm. Rotate the entire
+    // band plane around the transverse axis, not its engraved pattern.
+    axis.applyAxisAngle(right,fit.inclination*Math.PI/180)
+    front.crossVectors(right,axis).normalize()
+  }
   if(digit&&!hand&&fit.inclination){
     // Tilt about the dorsal direction before sampling the bore and edges.
     // Equal settings mirror on opposite feet, including the contact projection.

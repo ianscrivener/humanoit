@@ -40,7 +40,7 @@ function region(p,mean,offset){
       columns.push(col)
     }
   }
-  return {ids,weights,modes,offset,columns,base,local:vector(n),world:vector(n),
+  return {ids,weights,modes,offset,columns,base,border:p.border,local:vector(n),world:vector(n),
     rotation:new Quaternion(),shift:new Vector3(),frame:new Matrix4(),
     diagonal:vector(n),factor:vector(columns.length**2)}
 }
@@ -131,12 +131,15 @@ export function fitRegions({mean,patches,mask},observed,target){
   })
   const weights=vector(size),gradient=vector(size)
   const count=new Uint8Array(observed.length),confidence=vector(observed.length)
-  for(const b of blocks)for(const v of b.ids)count[v]++
+  // A feather sample contributes to the projected position, but is
+  // extrapolated from a neighbour. It is not an independent observation
+  // and must not impose a second full-strength continuity constraint.
+  for(const b of blocks)for(let i=0;i<b.ids.length;i++)if(!b.border?.[i])count[b.ids[i]]++
   for(let v=JOINTS;v<count.length;v++)confidence[v]=observed[v]*(mask[v-JOINTS]??1)**2
   for(const b of blocks){
     for(let i=0;i<b.ids.length;i++){
       const v=b.ids[i],w=b.weights[i]
-      const d=confidence[v]*w*w+agreement*observed[v]*(count[v]-1)
+      const d=confidence[v]*w*w+(b.border?.[i]?0:agreement*observed[v]*(count[v]-1))
       b.diagonal.fill(d,3*i,3*i+3)
     }
   }
@@ -160,7 +163,7 @@ export function fitRegions({mean,patches,mask},observed,target){
         world[k+2]=m[2]*x+m[6]*y+m[10]*z+(pose?shift.z-base[k+2]:0)
         for(let c=0;c<3;c++){
           change[j+c]+=w*world[k+c]
-          sum[j+c]+=world[k+c]
+          if(!b.border?.[i])sum[j+c]+=world[k+c]
         }
       }
     }
@@ -175,7 +178,7 @@ export function fitRegions({mean,patches,mask},observed,target){
     for(const b of blocks){
       const {ids,columns,offset,modes,local,world}=b,m=b.frame.elements
       for(let i=0;i<ids.length;i++){
-        const v=ids[i],j=3*v,k=3*i,w=b.weights[i],s=agreement*observed[v]
+        const v=ids[i],j=3*v,k=3*i,w=b.weights[i],s=b.border?.[i]?0:agreement*observed[v]
         const x=w*change[j]+s*(count[v]*world[k]-sum[j])
         const y=w*change[j+1]+s*(count[v]*world[k+1]-sum[j+1])
         const z=w*change[j+2]+s*(count[v]*world[k+2]-sum[j+2])

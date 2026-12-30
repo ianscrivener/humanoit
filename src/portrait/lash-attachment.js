@@ -1,3 +1,4 @@
+import {seededLashRows} from '../character/lash-layout.js'
 import {Matrix4,Vector3} from 'three'
 import {lids,lidRims} from './cornea.js'
 import {lerp,sat} from './surface.js'
@@ -83,18 +84,17 @@ export function lashBinding(data,{strips,lashBase}){
 // Keep both edges of each card attached independently, retaining the
 // authored curl and motion relative to its root. Never modify rig buffers.
 export function fitLashCards(layout,data){
-  const {stripCounts,stripTop,strips,lashBase}=layout
+  const {strips,lashBase}=layout
   const bind=lashBinding(data,layout),columns=[],byVertex=[],out=new Float32Array(lashBase.length)
-  let offset=0
-  for(let i=0;i<stripCounts.length;i++){
-    const count=stripCounts[i]
+  // Column IDs also identify the exported root palette. Keep the same
+  // labels when an eye's attachment and atlas traversal changes.
+  for(const {cursor:offset,steps:count,top} of seededLashRows(layout)){
     for(let across=0;across<2;across++){
-      const root=bind({cursor:offset,across,top:stripTop[i]},columns.length)
+      const root=bind({cursor:offset,across,top},columns.length)
       const col={...root,guide:strips[offset+across],offset:offset+across,count}
       columns.push(col)
       for(let k=0;k<count;k++)byVertex[strips[col.offset+k*2]]=col
     }
-    offset+=count*2
   }
   const fit=({lashes,anchor:local},anchor=local)=>{
     for(const {offset,count,j,k,u} of columns){

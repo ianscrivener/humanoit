@@ -34,7 +34,7 @@ export function supportField(direction){
     snapshot.margin=margin
     return true
   }
-  const ox=width/2,oy=height-42
+  const ox=width/2,oy=height-42,fall=new Float64Array(6)
   const e=inverse.elements
   const X=(x,y,z)=>(x*e[0]+y*e[4]+z*e[8]+e[12])/pitch+ox
   const Y=(x,y,z)=>(x*e[1]+y*e[5]+z*e[9]+e[13])/pitch+oy
@@ -44,12 +44,13 @@ export function supportField(direction){
       const x=p[k],y=p[k+1],z=p[k+2]
       const u=X(x,y,z),v=Y(x,y,z),d=Z(x,y,z)+margin
       if(d<-.06||u<0||u>=width||v<0||v>=height)continue
-      const i=floor(u),j=floor(v)
+      const i=floor(u),j=floor(v),a0=max(0,i-2),a1=min(i+3,width-1)
+      for(let a=a0;a<=a1;a++)fall[a-a0]=.0014*(u-a)**2
       for(let b=max(0,j-2);b<=min(j+3,height-1);b++){
-        const h=d-.0014*(v-b)**2
-        for(let a=max(0,i-2);a<=min(i+3,width-1);a++){
-          const m=b*width+a
-          map[m]=max(map[m],h-.0014*(u-a)**2)
+        const h=d-.0014*(v-b)**2,o=b*width
+        for(let a=a0;a<=a1;a++){
+          const m=o+a
+          map[m]=max(map[m],h-fall[a-a0])
         }
       }
     }

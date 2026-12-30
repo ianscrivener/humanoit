@@ -1,103 +1,118 @@
-// A short-range, displacement-driven plantar contact model. Positions are
-// welded, in world metres. Floor height is independent of the camera. There
-// is no implicit re-registration or inferred weight on a lifted foot.
-import {smooth,clamp} from '../math/mesh.js'
-import {toes} from './controls.js'
-import {createPlantarField,padStrength} from '../dynamics/plantar.js'
+import {characterProblem} from '../character/support.js'
+import {expand,normals} from '../math/mesh.js'
+import {createContactStep,patches} from '../dynamics/pad-contact.js'
 
-// The binding is entirely in the immutable anchor mesh. Share the expensive
-// nearest-neighbour pass, never a contact solver or its pressure buffers.
-const bindings=new WeakMap()
-export function plantarBinding(data,side){
-  const {anchor,jointIds,jointNames,offsets}=data
-  let cached=bindings.get(jointIds)
-  if(!cached||cached.anchor!==anchor||cached.jointNames!==jointNames||cached.offsets!==offsets){
-    cached={anchor,jointNames,offsets}
-    bindings.set(jointIds,cached)
+export function usesFootContact(digits){
+  return ['left','right'].some(side=>(digits?.[side]?.padResponse??digits?.padResponse)>0||
+    (digits?.[side]?.padCompression??digits?.padCompression)>0)
+}
+
+export function footContactSupport(body,engine,{rest,motion,dynamics}={}){
+  const problem=characterProblem(body,engine)
+  if(problem)return problem
+  const {soles}=body
+  if(!soles?.left||!soles.right)return {status:'unsupported',reason:'Foot contact needs bound soles on both feet.'}
+  if(motion&&!soles.motion)return {status:'unsupported',reason:'This character does not support the foot motion rig.'}
+  const incompatible={status:'incompatible',reason:'The foot contact binding belongs to a different character surface.'}
+  for(const side of ['left','right']){
+    if(!belongs(soles[side],body,side)||dynamics&&!belongs(dynamics[side],body,side))return incompatible
   }
-  if(cached[side])return {...cached[side]}
-  const sign=side==='right'?-1:1,groups=Array.from({length:8},()=>[])
-  for(let i=0,k=0;k<anchor.length;i++,k+=3){
-    if(anchor[k]*sign<=0||anchor[k+1]>.117)continue
-    const d=toes.indexOf(jointNames[jointIds[offsets[i]]].split('_')[0])
-    const g=d<0?(anchor[k+2]<.019?5:anchor[k+2]<.074?6:7):d
-    groups[g].push(k)
+  if(rest?.some(p=>!matches(soles[p.side],p)))return incompatible
+  return {status:'available',reason:'The character supplies bound sole samples.'}
+}
+
+function belongs(sole,body,side){
+  return sole?.side===side&&sole.anchor===body.anchor&&sole.triangles===body.triangles
+}
+
+function matches(sole,p){
+  if(!sole||sole.revision!==p.revision||p.samples.length!==sole.indices.length*3)return false
+  if(sole.indices===p.indices)return true
+  // A worker can reopen a pinned topology instead of cloning its binding.
+  return sole.topologyRevision&&sole.topologyRevision===p.topologyRevision&&
+    sole.indices.length===p.indices.length&&sole.indices.every((k,i)=>k===p.indices[i])
+}
+
+export function dynamicSoles(body,skin){
+  return body?.solesForSkin?.(body,skin)??body?.soles?.dynamics
+}
+
+export function requireFootContact(...args){
+  const support=footContactSupport(...args)
+  if(support.status!=='available')throw Error(support.reason)
+}
+
+function areas({anchor:p,triangles=[]}){
+  const result=new Float32Array(p.length/3)
+  for(let i=0;i<triangles.length;i+=3){
+    const a=3*triangles[i],b=3*triangles[i+1],c=3*triangles[i+2]
+    const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2]
+    const u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2]
+    const share=Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u)/6
+    result[a/3]+=share;result[b/3]+=share;result[c/3]+=share
   }
-  // Protect the interdigital seams. On a tightly fitted foot there may
-  // be less than a tenth of a millimetre of clearance at the inner edge.
-  const freedom=new Float32Array(anchor.length/3)
-  for(let d=0;d<5;d++)for(const k of groups[d]){
-    let nearest=.006**2
-    for(const j of [d-1,d+1]){
-      if(j<0||j>=5)continue
-      for(const m of groups[j]){
-        const x=anchor[k]-anchor[m],y=anchor[k+1]-anchor[m+1],z=anchor[k+2]-anchor[m+2]
-        nearest=Math.min(nearest,x*x+y*y+z*z)
+  return result
+}
+
+// Convert named patches of welded skin into transferable, sole-local samples.
+export function soleSamples({anchor,triangles},side,revision,offsets,mobility){
+  const ids=[],regions={}
+  for(const name of patches){
+    regions[name]=offsets[name].map(k=>{
+      const offset=ids.length*3
+      ids.push(k/3)
+      return offset
+    })
+  }
+  return {anchor,triangles,side,revision,regions,rest:expand(anchor,ids),indices:Uint32Array.from(ids,i=>3*i),
+    freedom:Float32Array.from(ids,i=>mobility[i])}
+}
+
+export function bindSole(data,side,soles=data.soles){
+  const {anchor,triangles,indices,...spec}=soles[side]
+  const ids=indices.map(k=>k/3)
+  const positions=new Float32Array(spec.rest.length),pressure=new Float32Array(ids.length)
+  let restAreas
+  const surface={...spec,
+    get restAreas(){
+      if(!restAreas){
+        const area=areas(data)
+        restAreas=Float32Array.from(ids,i=>area[i])
       }
-    }
-    freedom[k/3]=smooth(.003,.006,Math.sqrt(nearest))
+      return restAreas
+    }}
+  function sample(source,skin,overlay){
+    if(source.anchor!==anchor||source.triangles!==triangles)
+      throw Error('Foot contact samples belong to a different skin.')
+    expand(skin,ids,positions)
+    return {surface,positions,pressure,
+      get normals(){return expand(normals(skin,data.triangles),ids)},
+      bind(){
+        for(let i=0,k=0;i<ids.length;i++,k+=3){
+          const id=ids[i],j=id*3
+          skin[j]=positions[k];skin[j+1]=positions[k+1];skin[j+2]=positions[k+2]
+          overlay[id]=Math.max(overlay[id],pressure[i])
+        }
+      }}
   }
-  cached[side]={side,groups,freedom}
-  return {...cached[side]}
+  function rest(positions){
+    return {side,revision:surface.revision,topologyRevision:surface.topologyRevision,indices,samples:expand(positions,ids)}
+  }
+  return {surface,sample,rest}
 }
 
 export function createFootContact(data){
+  requireFootContact(data)
   const pressure=new Float32Array(data.anchor.length/3)
-  const feet=['left','right'].map(side=>plantarBinding(data,side))
-  function apply(positions,{floor=0,load=1,left=load,right=load,digits,previousLoad,compression,manual}={}){
-    const p=positions
+  const soles={left:bindSole(data,'left'),right:bindSole(data,'right')}
+  const solve=createContactStep([soles.left.surface,soles.right.surface])
+  function apply(positions,options){
     pressure.fill(0)
-    for(const foot of feet){
-      const {side,groups,freedom}=foot
-      const share=clamp(side==='left'?left:right,0,1)
-      if(!share)continue
-      const settings=digits?.[side]
-      const response=padStrength(settings)
-      if(response){
-        foot.field??=createPlantarField(data.anchor,groups,freedom)
-        foot.field(p,pressure,settings,{floor,share,previous:previousLoad?.[side],heel:compression?.[side]})
-      }
-      // In a manual pose only the enhanced field assumes equal support.
-      // A stored pad loading gesture still blends against its original.
-      const classic=manual?(manual[side]?.padCompression??manual.padCompression??0)*.01:share
-      const amount=clamp(classic,0,1)*(1-response)
-      if(!amount)continue
-      for(const [id,group] of groups.entries()){
-        const pad=id===5?.019:id>=6?.013:id===0?.010:.0075
-        let sx=0,sz=0,n=0
-        for(const k of group){
-          const w=smooth(pad,0,p[k+1]-floor)
-          sx+=w*p[k];sz+=w*p[k+2];n+=w
-        }
-        if(n<1e-6)continue
-        sx/=n;sz/=n
-        for(const k of group){
-          const y=p[k+1]-floor
-          if(y>=pad*1.3)continue
-          const weight=amount*smooth(pad,0,y)
-          pressure[k/3]+=weight
-          // Compress the soft bottom band and distribute the lost height
-          // laterally around the local centre of the loaded patch.
-          const expansion=amount*smooth(0,pad*.42,y)*smooth(pad*1.3,pad*.45,y)
-          const dx=p[k]-sx,dz=p[k+2]-sz
-          const bulge=expansion*(id<5?freedom[k/3]:1)*Math.min(.069,pad*.052/Math.max(.001,Math.hypot(dx,dz)))
-          p[k]+=dx*bulge;p[k+2]+=dz*bulge
-          p[k+1]=floor+Math.max(0,y)*(1-.55*weight)
-        }
-      }
-    }
-    return p
+    solve(side=>soles[side].sample(data,positions,pressure),options)
+    return positions
   }
   function rest(positions,pads){
-    return feet.filter(foot=>pads[foot.side].padResponse).map(foot=>{
-      const indices=foot.indices??=Uint32Array.from(foot.groups.flat())
-      const samples=new Float32Array(indices.length*3)
-      let n=0
-      for(const k of indices){
-        samples[n++]=positions[k];samples[n++]=positions[k+1];samples[n++]=positions[k+2]
-      }
-      return {indices,samples}
-    })
+    return Object.values(soles).filter(foot=>pads[foot.surface.side].padResponse).map(foot=>foot.rest(positions))
   }
   return {apply,pressure,rest}
 }

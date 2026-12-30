@@ -1,5 +1,6 @@
 import {BufferAttribute,BufferGeometry,DoubleSide,FrontSide,Matrix4,Mesh,MeshStandardMaterial,Quaternion,SkinnedMesh,Vector3} from 'three'
 import {fiberState} from '../portrait/fiber-light.js'
+import {sampleLashCells} from '../character/lash-surface.js'
 import {browVolume,hybridRibbons} from './fiber-hybrid.js'
 import {faceRootLookup} from './fiber-roots.js'
 import {fiberCorrections} from '../rig/fiber-residual.js'
@@ -122,6 +123,22 @@ export function bindRoots(geometry,skin,bindings,stride){
   return maximum
 }
 
+// Use the same interior sample for positions, UVs and expression deltas.
+// Run on the export clone for both the posed body and the full facial rig.
+export function portableLashCards(geometry,fans){
+  if(!fans)return
+  const {position,normal,uv}=geometry.attributes
+  const fields=new Set([position,normal,uv,...geometry.morphAttributes.position??[]])
+  for(const field of fields){
+    if(!field)continue
+    if(field.count!==fans.count+fans.bend.length)throw Error('Invalid lash export layout')
+    sampleLashCells(fans,field.array,field.itemSize,true)
+  }
+  if(normal)geometry.normalizeNormals()
+  if(geometry.boundingBox)geometry.computeBoundingBox()
+  if(geometry.boundingSphere)geometry.computeBoundingSphere()
+}
+
 // Cards retain their UV seams and authored shape. Each vertex uses the
 // skin palette of its column root, including reduced and multi-weight rigs.
 export function bindLashCards(geometry,body,skin,fit){
@@ -202,7 +219,13 @@ function sparseTarget(writer,data){
     }
     i++
   }
-  const view=(array,size,type)=>writer.processBufferView(new BufferAttribute(array,size),type,0,n).id
+  // The writer pads a view to four bytes. Godot 4.7 reports an error for a sparse shape whose view is
+  // longer than its entries.
+  const view=(array,size,type)=>{
+    const {id}=writer.processBufferView(new BufferAttribute(array,size),type,0,n)
+    writer.json.bufferViews[id].byteLength=array.byteLength
+    return id
+  }
   const componentType=wide?5125:5123
   const sparse={count:n,indices:{bufferView:view(ids,1,componentType),componentType},values:{bufferView:view(values,3,5126)}}
   return writer.json.accessors.push({count,type:'VEC3',componentType:5126,min,max,sparse})-1

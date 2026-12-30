@@ -140,6 +140,23 @@ function controlValue(id,value){
   return id==='philtrumSlope'&&x< -65 ? -65+22*Math.tanh((x+65)/22) : x
 }
 const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x)
+// Extra relief in the calibrated neutral frame, before expression, blink and
+// user smoothing. The paired crest softens the outer edge of each crease.
+// Keep these fields off the lid margin, mouth interior and nostrils.
+const bell=x=>Math.exp(-x*x)
+function ageFolds(x,y,z){
+  const groove=d=>.42*bell((d-4)/4)-bell(d/2.4)
+  const brow=y-1.8*Math.cos(x*.15)+.002*x*x
+  const forehead=ease((z-76)/21)*ease((52-x)/25)*
+    (.85*groove(38-brow)+.74*groove(48-brow)+.52*groove(58-brow))
+  const frown=.78*groove(x-4-.21*(y-24))*bell((y-25)/9)
+  const smile=1.93*groove(x-24+.56*(y+44)+.007*(y+44)**2)*bell((y+46)/14)
+  const corner=1.51*groove(x-28+.22*(y+69))*bell((y+72)/11)
+  const outerEye=ease((x-46)/8)*ease((65-x)/9)*ease((z-68)/19)*
+    (.76*groove(y-6+.62*(x-48))+.51*groove(y-9+.15*(x-48)))
+  return forehead+outerEye+ease((z-95)/16)*(frown+smile+corner)
+}
+const foldField=['ageFolds']
 export function createAnatomy(db,anchor){
   const volume=createCheekVolume(db,anchor)
   const m=db.fit
@@ -174,6 +191,7 @@ export function createAnatomy(db,anchor){
       const mask=guard*ease((z-8)/30)*ease((y+147)/27)
       if(!mask)continue
       v.set(0,0,0)
+      if(id==='ageFolds')v.z=ageFolds(x,y,z)
       // Round the diagonal turn beside the chin. Move material from
       // the ridge to its flanks, keeping the mouth and jaw edge fixed.
       if(id==='cheekCurve'){
@@ -217,9 +235,8 @@ export function createAnatomy(db,anchor){
     if(!settings)return base
     let out=base
     const left=limitLipProfiles(settings.left),right=limitLipProfiles(settings.right)
-    for(const rows of Object.values(shapes))for(const row of rows){
-      const id=row[0],l=controlValue(id,left?.[id]),r=controlValue(id,right?.[id])
-      if(!l&&!r)continue
+    function apply(row,l,r){
+      if(!l&&!r)return
       if(out===base)out=base.slice()
       const a=field(row)
       for(let k=0;k<a.length;k+=5){
@@ -229,6 +246,12 @@ export function createAnatomy(db,anchor){
         out[j+2]+=a[k+4]*w
       }
     }
+    for(const rows of Object.values(shapes))for(const row of rows){
+      const id=row[0]
+      apply(row,controlValue(id,left?.[id]),controlValue(id,right?.[id]))
+    }
+    const folds=controlValue('ageFolds',settings.ageFolds)
+    apply(foldField,folds,folds)
     return volume(out,settings)
   }
 }

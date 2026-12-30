@@ -1,16 +1,16 @@
 import {stockingDetail} from './stocking-pack.js'
 import {presetRegions} from './atelier.js'
 import {setPleats} from './pleated-skirt.js'
-import {validateGathers} from './pattern.js'
+import {draftTrousers,trouserFits,trouserRanges} from './trousers.js'
+import {normalizePattern,validateGathers} from './pattern.js'
 // Bind against the active document at each read. A save replaces the checkpoint
 // while this inspector stays mounted. Imported items may have no checkpoint.
 import {attr,button,div,h,info,pressed,readFile,row,section,select,slider,span,toggle,tool} from '../app/ui.js'
-import {defaultRegion,editRegion,maxBandHeight,maxIndentation,packWardrobe,setBaseCoverage} from './wardrobe.js'
+import {defaultRegion,editRegion,maxBandHeight,maxIndentation,packWardrobe,setBaseCoverage,syncRegions} from './wardrobe.js'
 import {materialControls,shaderOptions,stockingFoldSlot} from './shader-settings.js'
 import {damageHold,damageRegions,surfaceFamily,templates} from './definitions.js'
 import {canUpgradeSheerKnit,upgradeSheerKnit} from './stocking-material.js'
-import {isBandStack} from '../content/accessories.js'
-import {toes} from '../extremities/controls.js'
+import {bandHeightFloor,isBandStack} from '../content/accessories.js'
 
 const find=(state,id)=>state?.wardrobe?.items.find(item=>item.id===id)
 const field=(key,label,min,max,step=1,unit='%',initial=0)=>({key,label,min,max,step,unit,default:initial})
@@ -147,13 +147,13 @@ export function garmentFields(ctx,item,key,active){
       {key:'color',type:'color',label:'Tint'},field('roughness','Roughness',0,1,.01,''),
       field('metalness','Metalness',0,1,.01,'')
     ]))]
-    const fit=[field('height',item.digit?'Along digit':'Ankle height',0,100),
+    const fit=[field('height',item.digit?'Along digit':'Ankle height',bandHeightFloor(item.digit),100,.1),
       field('scale',item.digit?'Band width':'Cuff height',40,150),
       field('thickness','Metal thickness',.5,4,.05,'mm'),
       field('roundness','Roundness',0,100),
       field('clearance','Clearance',0,5,.01,'mm')]
     if(isBandStack(item.accessory.design))fit.push(field('bandShadow','Band shadow',0,100))
-    if(toes.includes(item.digit))fit.push(field('inclination','Band tilt',-15,15,.5,'°'))
+    if(item.digit)fit.push(field('inclination','Band tilt',-15,15,.5,'°'))
     if(!item.digit||item.accessory.design.paths.length)fit.push(field('turn','Rotation',-180,180,1,'°'))
     return [group('Placement',fields('fit',fit))]
   }
@@ -286,7 +286,35 @@ export function garmentFields(ctx,item,key,active){
       position(panel,field('offsetZ','Forward',-1000,1000,1,'mm')),
       position(panel,field('rotation','Rotation',-180,180,1,'°'))
     ]))
-    if(key==='whole')contents.push(group('Garment size',fields('fit',[
+    if(key==='whole'&&item.pattern.trousers){
+      const recut=(patch,phase='commit')=>edit(target=>{
+        const old=target.pattern
+        const pattern=draftTrousers(ctx.runtime.root,ctx.model,{...old.trousers,...patch})
+        pattern.spacing=old.spacing
+        for(const panel of pattern.panels){
+          const prev=old.panels.find(p=>p.id===panel.id)
+          for(const key of ['spacing','grain','offsetX','offsetY','offsetZ','rotation']){
+            if(prev?.[key]!=null)panel[key]=prev[key]
+          }
+        }
+        target.pattern=normalizePattern(pattern,'custom',true)
+        syncRegions(target)
+      },phase)
+      const labels={waistHeight:'Waist height',thighEase:'Thigh ease',kneeEase:'Knee ease',hem:'Hem circumference',
+        length:'Length adjustment',break:'Front break',press:'Pressed crease',pleat:'Front pleat',shoe:'Shoe clearance'}
+      const adjust=Object.entries(labels).map(([idKey,label])=>{
+        const [min,max,v]=trouserRanges[idKey]
+        const read=s=>find(s,id)?.pattern?.trousers?.[idKey]??v
+        return number(ctx,field(idKey,label,min,max,1,idKey==='press'?'%':'mm',v),read,
+          (value,phase)=>recut({[idKey]:value},phase))
+      })
+      contents.push(group('Trouser cut',[
+        info('Changing the cut replaces manual pattern edits. Duplicate first to keep them.'),
+        div('garment-actions',Object.entries(trouserFits).map(([name,patch])=>
+          button(name,()=>recut(patch),'','secondary small'))),
+        ...adjust,info('Ease adds room around each leg. Knee ease uses the widest measurement from knee to calf. Rebake to save the new drape.')
+      ]))
+    }else if(key==='whole')contents.push(group('Garment size',fields('fit',[
       {key:'autoSize',label:'Resize to body',type:'boolean',default:item.type!=='custom'},
       field('ease','Ease',-50,100),field('length','Length',25,250,1,'%',100),
       field('offset','Clearance',0,50,.1,'mm',3)

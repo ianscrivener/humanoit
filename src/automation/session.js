@@ -1,5 +1,6 @@
 import {mcpPorts} from '../../companion/ports.mjs'
 import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof,request,requestEnvelope,sign,signingKey,wizardNeedsFiles} from './protocol.js'
+import {UnsupportedEngine} from '../app/studio-presets.js'
 import {clearPendingFit,CommandError,runEditorCommand} from './editor.js'
 import {forgetKey,preference,preferences,remember,rememberKey,restoreKey} from './session-store.js'
 import {web} from '../platform/host.js'
@@ -48,7 +49,8 @@ export function editorSession(ctx){
       }
       active.scans.abort()
       active.scans=new AbortController()
-      if(scope==='control'||scope===active.job?.grant||scope==='capture'&&['humanoit_head_overview','humanoit_verify_head','humanoit_fit_head'].includes(active.job?.name))
+      if(scope==='control'||scope===active.job?.grant||scope==='capture'&&
+        ['humanoit_head_overview','humanoit_verify_head','humanoit_fit_head','humanoit_head_mask','humanoit_fit_dense_head'].includes(active.job?.name))
         active.job?.abort.abort()
       if(scope!=='capture'){
         ctx.files?.cancelAutosave?.()
@@ -145,7 +147,8 @@ export function editorSession(ctx){
       send({result})
     }catch(e){
       const error=signal.aborted?'Access revoked. Inspect the editor before retrying.':
-        e instanceof CommandError?e.message.slice(0,180):'Could not run this editor command.'
+        e instanceof UnsupportedEngine&&!(typeof e.engine==='string'&&/^[\w.-]+$/.test(e.engine))?'Unsupported engine. Use the editor that created this file.':
+        e instanceof CommandError||e instanceof UnsupportedEngine?e.message.slice(0,180):'Could not run this editor command.'
       send({error})
     }finally{
       clearInterval(timer)

@@ -122,19 +122,31 @@ export function nextTapeVertex(p,bc){
   return id
 }
 
+// Keep a projected sample on its edge or face. Apply the station's inset
+// only after the walk so a tiny shift cannot select another side of a limb.
+function supportedPoint(hit,anchor){
+  if(!anchor)return hit
+  const [a,b,c,u,v,w]=hit
+  if(a===b)return a===anchor[0]?anchor.slice():hit
+  const inset=anchor[4]+anchor[5]
+  const mean=(u+v+w)/(b===c?2:3)
+  const dv=(mean-v)*inset,dw=b===c?0:(mean-w)*inset
+  return [a,b,c,u-dv-dw,v+dv,w+dw]
+}
+
 export function sampleMeasurements(data,p,n){
   const he=halfEdges(data)
-  return data.contours.map(({type,vertex:v,normal})=>{
+  return data.contours.map(({type,vertex:v,normal,anchors})=>{
     if(type==='Semantic')return []
-    if(type==='IndexedLine'||type==='Axis')return v.map(single)
+    if(type==='IndexedLine'||type==='Axis')return anchors?anchors.map(a=>a.slice()):v.map(single)
     const plane=normal?.map(f)
     if(type==='Circumference'){
       const origin=point(p,v[0])
-      const tape=v.map(id=>{
+      const tape=v.map((id,i)=>{
         const a=point(p,id),b=point(n,id)
         const o=along(a,plane,-dot(sub(a,origin),plane))
         const dir=sub(along([0,0,0],plane,dot(b,plane)),b)
-        return nearest(he,p,id,o,dir)
+        return supportedPoint(nearest(he,p,id,o,dir),anchors?.[i])
       })
       tape.push(tape[0]);return tape
     }
@@ -146,7 +158,8 @@ export function sampleMeasurements(data,p,n){
       const a=point(p,v[q-1]),d=sub(point(p,v[q]),a)
       for(let j=0;j<steps;j++){
         const bc=nearest(he,p,start,along(a,d,f(j/(steps-1))),dir)
-        start=nextTapeVertex(p,bc);tape.push(bc)
+        start=nextTapeVertex(p,bc)
+        tape.push(supportedPoint(bc,anchors?.[j*2<steps?q-1:q]))
       }
     }
     return tape

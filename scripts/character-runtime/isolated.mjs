@@ -1,6 +1,9 @@
 import {lstat,readFile,readdir,realpath} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {createHash} from 'node:crypto'
+import {readArray} from '../../src/character/arrays.js'
+import {removeSurfacePrefix} from './petite-surface.mjs'
+import {rebaseFace} from './petite-face.mjs'
 import {isolatedModel} from '../../src/character/isolated.js'
 
 const networks=['body','face','skinning','pose','detail']
@@ -23,8 +26,28 @@ export async function loadIsolated(home){
     assets.set(name,bytes)
   }
   const spec=JSON.parse(assets.get('model.json'))
+  // Keep older local installations usable. Convert verified input before
+  // computing the served manifest, without rewriting the user's files.
+  const oldSurface=Object.hasOwn(spec.geometry,'triangles')
+  const oldFace=!Object.hasOwn(spec.face,'petiteFrame')
+  const converted=oldSurface||oldFace
+  if(oldSurface)assets.set('calibration.bin',removeSurfacePrefix(spec,assets.get('calibration.bin')))
+  if(oldFace){
+    const mesh=readArray(assets.get('calibration.bin'),spec.geometry.bind)
+    const result=rebaseFace(spec.face,assets.get('face.student'),mesh,spec.body.headCount,spec.portrait.fit.gains)
+    spec.face=result.face
+    assets.set('face.student',result.bytes)
+  }
+  if(converted)assets.set('model.json',Buffer.from(JSON.stringify(spec)))
+  return decodeIsolated(assets,converted)
+}
+
+// Re-read the current spans after each private conversion. No stage may
+// write back a stale copy of the preceding stage's packed geometry.
+export function decodeIsolated(assets,converted=false){
+  const spec=JSON.parse(assets.get('model.json'))
   const weights=Object.fromEntries(networks.map(id=>[id,assets.get(id+'.student')]))
-  return {assets,...isolatedModel(spec,assets.get('calibration.bin'),weights)}
+  return {assets,converted,...isolatedModel(spec,assets.get('calibration.bin'),weights)}
 }
 
 export async function localModelOnly(home,web=false){
@@ -32,12 +55,13 @@ export async function localModelOnly(home,web=false){
   const {assets,body}=await loadIsolated(home)
   const {materialSurface}=await import('./native-surface.mjs')
   const {bakeProfileMaps}=await import('../../services/character-maps/index.mjs')
-  const {componentRoute}=await import('../../src/character/components.js')
-  assets.set('layout.bin',materialSurface(body).get('layout.bin'))
+  const {browserProfile,componentRoute}=await import('../../src/character/components.js')
+  const fitted=body.surfaceFit?await (await import('./fitted-materials.mjs')).readFittedMaterials(home,body):null
+  assets.set('layout.bin',fitted?.layout??materialSurface(body).get('layout.bin'))
   const routes=new Map([...assets].map(([k,v])=>[componentRoute+k,v]))
   const {mountMaterials}=await import('./material-routes.mjs')
-  const footMap=await mountMaterials(home,routes)
-  for(const [name,bytes] of await bakeProfileMaps(body))routes.set(name.slice('Runtime'.length),bytes)
+  const footMap=await mountMaterials(home,routes,!!fitted)
+  for(const [name,bytes] of fitted?.maps??await bakeProfileMaps(body))routes.set(name.slice('Runtime'.length),bytes)
   if(web){
     const files={}
     for(const [path,data] of [...routes]){
@@ -51,11 +75,17 @@ export async function localModelOnly(home,web=false){
     }
     const revision=createHash('sha256').update(JSON.stringify(files)).digest('hex')
     routes.set('/character/manifest.json',Buffer.from(JSON.stringify({version:1,revision,files})))
+    // Local preview has one profile. Alias only the public character files,
+    // before any private compatibility or import routes are added.
+    for(const [path,data] of [...routes])routes.set(browserProfile+path.slice('/character/'.length),data)
   }
   const {mountCompatibility}=await import('./local-compatibility.mjs')
   await mountCompatibility(home,routes)
-  function character(req,res,next){
-    const path=req.url.split('?')[0],bytes=routes.get(path)
+  const {legacyImports}=await import('./legacy-imports.mjs')
+  const legacy=legacyImports(home)
+  async function character(req,res,next){
+    const path=req.url.split('?')[0],importing=path.startsWith('/character/import/v1/')
+    let bytes=routes.get(path)
     if(!bytes&&!path.startsWith('/character/')&&!path.startsWith('/api/humanoit/')&&!path.startsWith('/studio/epic.')&&
        !path.startsWith('/epic/')&&!path.startsWith('/head/')&&!path.startsWith('/posing/')&&
        !path.startsWith('/footsie2/')&&!path.startsWith('/presets/'))return next()
@@ -63,11 +93,16 @@ export async function localModelOnly(home,web=false){
     res.setHeader('Cache-Control','private, no-store')
     res.setHeader('Cross-Origin-Resource-Policy','same-origin')
     res.setHeader('X-Content-Type-Options','nosniff')
-    if(!bytes){res.writeHead(404);return res.end()}
+    if(!bytes&&!importing){res.writeHead(404);return res.end()}
     if(!['GET','HEAD'].includes(req.method)||!['::1','127.0.0.1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||
       !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)||origin&&origin!=='http://'+host||
       req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'){
       res.writeHead(403);return res.end()
+    }
+    if(importing){
+      try{bytes=await legacy(path)}
+      catch{res.writeHead(500);return res.end()}
+      if(!bytes){res.writeHead(404);return res.end()}
     }
     res.writeHead(200,{'Content-Type':path.endsWith('/manifest.json')?'application/json':'application/octet-stream','Content-Length':bytes.length})
     res.end(req.method==='HEAD'?undefined:bytes)

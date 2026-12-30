@@ -57,6 +57,18 @@ test('the live player samples the requested routine, updates pressure once per t
   assert.deepEqual(poses,[[0,true],[1/30,false],[4,true],[0,true],[0,true]])
 })
 
+test('the provisional standing routine uses the incoming Dynamics pass outside the lab',async()=>{
+  const ctx=actor()
+  let lab=false
+  ctx.dynamics={active:()=>lab,update:source=>source}
+  const player=await liveRoutine(ctx,'quiet',async()=>({length:5,fps:30}),()=>({
+    pose:()=>({source:'posed'}),forDynamics:()=>({source:'pending'})
+  }))
+  assert.equal(player.pose(0).source,'pending')
+  lab=true
+  assert.equal(player.pose(.5).source,'posed')
+})
+
 test('real Standard drives fitted skin and a bound sweater without modifying the editable fit',async t=>{
   const root=await rig(),s=project('asian')
   await root.enableHead({bytes:await read('public/head/model-v1.bin')})

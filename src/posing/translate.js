@@ -1,14 +1,15 @@
+import {controlFrame} from '../character/body-tree.js'
 import {Quaternion,Vector3} from 'three'
 
 // Hand-placed offsets are metres in the parent's rotating frame. Apply after
 // automatic grounding and foot locks so those solvers can't undo a move.
 // Translation is additive in linear skinning, including for nested edits.
 export function translatePose(data,pose,moves,scale=1){
-  const {parents,jointNames}=data
+  const {jointNames}=data
   const {positions,joints,rotations,skin,skinMatrices}=pose
   const delta=new Float64Array(joints.length),q=new Quaternion(),v=new Vector3()
   for(let i=0;i<jointNames.length;i++){
-    const parent=parents[i],offset=moves[jointNames[i]]
+    const parent=controlFrame(data,i),offset=moves[jointNames[i]]
     v.set(0,0,0)
     if(offset){
       v.fromArray(offset).multiplyScalar(1/scale)

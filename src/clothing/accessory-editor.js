@@ -1,5 +1,5 @@
 import {attr,button,choose,div,h,info,select,span} from '../app/ui.js'
-import {accessoryFormat,back,blankAccessory} from '../content/accessories.js'
+import {bandHeightFloor,accessoryFormat,back,blankAccessory} from '../content/accessories.js'
 import {browserAccessories} from '../content/accessory-library.js'
 import {digitLabel,digitNames} from '../extremities/measure.js'
 import {jewelryPattern} from './jewelry-design.js'
@@ -85,7 +85,7 @@ export function accessoryEditor(ctx,item){
     const changedTarget=(target==='ankle')!==!base.digit
     return {id:designId,name:name.value,side,...target!=='ankle'&&{digit:target},bands,paths,
       gauge:base.gauge,...base.fitSpan&&!changedTarget&&{fitSpan:base.fitSpan},
-      fit:{...fit,clearance:changedTarget?(target==='ankle'?.7:.2):fit.clearance,
+      fit:{...fit,height:Math.max(bandHeightFloor(target),fit.height),clearance:changedTarget?(target==='ankle'?.7:.2):fit.clearance,
         thickness:thickness.valueAsNumber,roundness:roundness.valueAsNumber},
       finish:{color:color.value,metalness:finish.metalness,roughness:finish.roughness}}
   }

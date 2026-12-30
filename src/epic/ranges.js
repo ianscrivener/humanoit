@@ -1,19 +1,20 @@
 // These are ranges for editing the target. A fitted value may lie outside.
-export const bodyGroups={
-  Global:[28,29,27,0],
-  'Upper Torso':[21,23,14,1,2,3,20],
-  'Lower Torso':[4,8,7],
-  Neck:[10,9,24],
-  Arms:[15,16,25,17,18,19,26],
-  Legs:[6,11,12,13],
-  Diagnostics:[22,5]
+const groups={
+  Global:{frame:28,muscle:29,fat:27,height:0},
+  'Upper Torso':{shoulders:21,shoulderToApex:23,frontInterscye:14,chest:1,bustSpan:2,depth:3,torsoLength:20},
+  'Lower Torso':{waist:4,seat:8,hips:7},
+  Neck:{neck:10,neckBase:9,neckLength:24},
+  Arms:{upperArmLength:15,lowerArmLength:16,forearms:25,upperArms:17,elbows:18,wrists:19,handCircumference:26},
+  Legs:{legLength:6,thighs:11,knees:12,calves:13},
+  Diagnostics:{shoulderHeight:22,rise:5}
 }
+export const bodyGroups=Object.fromEntries(Object.entries(groups).map(([group,fields])=>[group,Object.values(fields)]))
 export const defaultRanges={scaleByHeight:true,unlock:false,multiplier:2.5,showMeasurements:true}
 const lerp=([a,b],t)=>a+(b-a)*t
 const bounded=(x,lo,hi)=>Math.max(lo,Math.min(hi,x))
 const pair=r=>r && Number.isFinite(r.lower)&&Number.isFinite(r.upper)?[r.lower,r.upper]:null
 
-function endpoints(c,id,probe){
+function endpoints(c,id,probe,calibrated){
   const fixed=Number.isFinite(c.minInputValue)&&Number.isFinite(c.maxInputValue)
   let min=c.minInputValue,max=c.maxInputValue
   let low=pair(c.minVariableInputRange),high=pair(c.maxVariableInputRange)
@@ -23,7 +24,7 @@ function endpoints(c,id,probe){
     if(!fixed)[min,max]=probe(id)
     low=[min,min];high=[max,max]
   }
-  return {min,max,low,high,metric:c.type!=='Semantic',origin:fixed?'DNA':'global sweep'}
+  return {min,max,low,high,metric:c.type!=='Semantic',origin:calibrated?'Fitted':fixed?'DNA':'global sweep'}
 }
 export function createRanges(data,shape){
   // Missing values are inferred by exercising each *global GUI* channel
@@ -54,11 +55,15 @@ export function createRanges(data,shape){
     }
     return sweep.get(id)
   }
-  const table=data.contours.map((c,id)=>endpoints(c,id,probe))
+  const calibrated=!!data.contours[0]?.anchors
+  const table=data.contours.map((c,id)=>endpoints(c,id,probe,calibrated))
   const index=data.contours.findIndex(c=>c.name.toLowerCase()==='height')
-  const controls=Object.entries(bodyGroups).flatMap(([group,ids])=>ids.map(id=>{
+  const controls=Object.entries(groups).flatMap(([group,fields])=>Object.entries(fields).map(([measure,id])=>{
     const c=data.contours[id],{min,max,metric,origin}=table[id]
-    return {id,group,label:id===1?'Chest':c.name,min,max,metric,origin,step:.01,diagnostic:group==='Diagnostics'}
+    const label=measure==='chest'?'Chest':c.name
+    const diagnostic=group==='Diagnostics'
+    return {id,measure,group,label,min,max,metric,origin,step:.01,diagnostic,pinnable:!diagnostic,
+      ...(measure==='frame'?{frameScale:-.5}:{})}
   }))
   function ranges(values=shape.neutral,targets={},settings={}){
     const {scaleByHeight,unlock,multiplier,scale=1}={...defaultRanges,...settings}

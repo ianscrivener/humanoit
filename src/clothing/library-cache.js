@@ -1,3 +1,4 @@
+import {fittingBody,garmentSupport} from './support.js'
 import {templates} from './definitions.js'
 import {nightDesigns} from './night.js'
 import {equalBuffer,libraryPattern} from './library-fit.js'
@@ -17,15 +18,15 @@ function matches(saved,frame){
 
 function sessionFor(body,model){
   const frame=snapshot(model),source=fittingPose(body,model)
-  const {stature,samples,skin}=source
+  const {stature,tapes,skin}=source
   const ref=equalBuffer(frame.positions,source.positions)?frame:snapshot(source)
   ref.stature=stature
-  ref.samples={4:samples?.[4]?.map(row=>row.slice())}
+  ref.tapes=structuredClone(tapes)
   // Pressure can require skin binding even when the wearer starts
   // in the spread-arm reference pose.
   const {offsets,jointIds,weights}=skin
   ref.skin={offsets:offsets.slice(),jointIds:jointIds.slice(),weights:weights.slice()}
-  return {body:{triangles:body.triangles,jointNames:body.jointNames},frame,ref}
+  return {body:fittingBody(body),frame,ref}
 }
 
 // Allow the six looks to coexist, including both pressured and ordinary
@@ -50,7 +51,7 @@ export function libraryCache(factory=createWorker,limit=4){
   function current(body,model){
     if(wearer!==body||!session||session.ref.stature!==model.stature||
       !equalBuffer(rest,model.restPositions)||!matches(session.frame,model))return false
-    const {skin,samples}=session.ref,waist=samples[4],active=model.samples?.[4]
+    const {skin,tapes}=session.ref,waist=tapes?.waist?.samples,active=model.tapes?.waist?.samples
     return waist?.length===active?.length&&(!waist||waist.every((row,i)=>equalBuffer(row,active[i])))&&
       equalBuffer(skin.offsets,model.skin.offsets)&&equalBuffer(skin.jointIds,model.skin.jointIds)&&
       equalBuffer(skin.weights,model.skin.weights)
@@ -141,7 +142,8 @@ export function libraryCache(factory=createWorker,limit=4){
       wearer=body;rest=model.restPositions.slice()
     }
     const positions=frame===model||equalBuffer(frame.positions,model.positions)?null:frame.positions.slice()
-    const jobs=items.filter(i=>i.visible&&Object.hasOwn(nightDesigns,i.type)).map(i=>enqueue(i,positions))
+    const jobs=items.filter(i=>i.visible&&Object.hasOwn(nightDesigns,i.type)&&
+      garmentSupport(body,model,i).status==='available').map(i=>enqueue(i,positions))
     run()
     await Promise.all(jobs)
   }

@@ -1,6 +1,6 @@
 import {z} from 'zod'
 
-import {commands as controls} from './controls-protocol.js'
+import {commands as controls,variations} from './controls-protocol.js'
 import {commands as design} from './design-protocol.js'
 import {commands as files} from './files-protocol.js'
 import {commands as wizard} from './wizard-protocol.js'
@@ -31,6 +31,7 @@ function group(handler,entries){
   return Object.fromEntries(Object.entries(entries).map(([name,tool])=>[name,{...tool,handler}]))
 }
 export const commands={
+  ...group('variation',variations),
   ...group('controls',controls),...group('files',files),...group('fit',fit),...group('headfit',headfit),
   ...group('garmentMaps',garmentMaps),...group('garmentFit',garmentFit),
   ...group('garmentCapture',garmentCapture),...group('outfit',sewing),
@@ -38,7 +39,7 @@ export const commands={
   ...group('wizard',wizard),...group('outfit',outfit),...group('groom',groom),
   ...group('design',design),...group('faceGroom',faceGroom),
   humanoit_inspect:{
-    description:'Check access, active panel, hair and garment IDs and colors. No filenames or images.',
+    description:'Check access, busy state, active panel, hair and garment colors. With editor control, files and capture report separate permissions. Check projects.writable before saving. No filenames or images.',
     inputSchema:z.strictObject({}),readOnly:true
   },
   humanoit_open_panel:{
@@ -64,12 +65,14 @@ export function wizardNeedsFiles(name,args){
 
 export function permission(name,args){
   if(Object.hasOwn(design,name))return 'files'
+  if(name==='humanoit_set_pose'&&args?.source)return 'files'
   if(name==='humanoit_inspect')return 'inspect'
   if(Object.hasOwn(sewing,name))return 'files'
   if(Object.hasOwn(garmentCapture,name)||Object.hasOwn(garmentFit,name))return 'capture'
   if(Object.hasOwn(wizard,name))return 'capture'
   if((name==='humanoit_read_pattern'||name==='humanoit_set_pattern')&&args?.id)return 'files'
   if(Object.hasOwn(groom,name)||Object.hasOwn(headfit,name))return 'files'
+  if(name==='humanoit_vary')return 'capture'
   if(name==='humanoit_paint_face_hair')return 'capture'
   if(name==='humanoit_check_garment_motion'||name==='humanoit_capture'||name==='humanoit_smooth_face'&&args?.point)return 'capture'
   if(Object.hasOwn(files,name)||Object.hasOwn(fit,name))return 'files'
@@ -83,6 +86,7 @@ export const request=requestEnvelope.extend({name:z.enum(Object.keys(commands)),
 export const state=z.strictObject({
   access:z.enum(['inspect','control']),panel:z.string().max(40),engine:z.enum(['epic','momentum']),
   busy:z.boolean(),busyReason:z.string().max(180).optional(),
+  projects:z.strictObject({source:z.enum(['browser','companion','local']).nullable(),writable:z.boolean()}).optional(),
   files:z.boolean().optional(),capture:z.boolean().optional(),hairColor:color.nullable(),garments:z.array(z.strictObject({id:garment,color})).max(32)
 })
 export const reply=z.union([

@@ -155,7 +155,7 @@ export function authorHair(recipe){
   }
   const edits=[]
   for(const [op,hits] of [['Tint',tints],['Pin',pins]])if(hits.length)edits.push({op,t:.5,delta:[0,0,0],hits})
-  const groom={...settings('custom'),title:name,fit:{...fitDefaults,follow:false},strandOnly:true,pending:false,
+  const groom={...settings('custom'),source:'authored',title:name,fit:{...fitDefaults,follow:false},strandOnly:true,pending:false,
     density:count,clump:0,frizz:0,hold:rootHold(fibers),renderMode:'strands',strandDetail:true,
     lockGroups,rootOffsets,rootLength:0,rootColor,accent,edits}
   if(rows.some(l=>l.curled))groom.curlGuides=lockGroups.flatMap((g,i)=>rows[i].curled?g.guides:[])

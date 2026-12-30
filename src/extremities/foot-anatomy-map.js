@@ -1,4 +1,4 @@
-import {footTopology} from './foot-residual.js'
+import {matchesFootTopology} from './foot-residual.js'
 
 // Reconstruct the fitted cage's UV split from Humanoit's indexed material
 // chart. The study exported a horizontal cut through each shin in triangle
@@ -9,7 +9,7 @@ export function footCageMap(body,fit,side){
   const count=fit.position?.length/3
   const mismatch=()=>{throw Error('Footsie 2 requires the matching Humanoit body topology.')}
   if(fit.topology!==undefined){
-    if(footTopology(body)!==fit.topology||!uv?.length||uv.some(i=>!Number.isInteger(i)||i<0||i>=anchor.length/3))mismatch()
+    if(!matchesFootTopology(body,fit.topology)||!uv?.length||uv.some(i=>!Number.isInteger(i)||i<0||i>=anchor.length/3))mismatch()
     return Uint32Array.from(uv)
   }
   if(!anchor||!baseIndex||!indices||!uv||!Number.isInteger(count)||!count||!fit.tri?.length)mismatch()

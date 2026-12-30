@@ -7,6 +7,36 @@ import {digitControls} from '../extremities/controls.js'
 import {isRigged} from './modes.js'
 export {isRigged,modes,rigTypes} from './modes.js'
 export const rigSlots=['rigBody','rigFace','rigShapes']
+
+// The neutral signature and the 51-shape file format predate this option.
+// Old attachments are legacy fits. Changing the look never rewrites them.
+export function requiresRefit(s){
+  const source=s.attachments?.rigShapes
+  if(!source)return false
+  return (source.faceFidelity===true)!==(s.look?.faceFidelity===true)
+}
+
+export function animationOptions(s){
+  const options=s.rig?.options
+  const face=s.look?.faceFidelity===true
+  const poseMix=face&&options?.mixExport&&Object.values(options.poseMix??{}).some(Boolean)?options.poseMix:null
+  return {multi:options?.multi,poseMix,poseSamples:face&&options?.poseSamples,refit:requiresRefit(s)}
+}
+
+export function rigSupport(body,model,kind,options){
+  if(!body)return {status:'requires-package',reason:'Install the character package in Settings → Integrations → Packages.'}
+  const count=body.jointNames?.length
+  if(!count||body.parents?.length!==count||model?.joints?.length!==3*count||model.rotations?.length!==4*count)
+    return {status:'unsupported',reason:'A rigged GLB needs a posed joint hierarchy.'}
+  const skin=model.skin
+  if(!(skin?skin.jointIds&&skin.weights&&skin.offsets:body.skinIndices&&body.skinWeights))
+    return {status:'unsupported',reason:'A rigged GLB needs skin weights and joint indices.'}
+  if(kind==='glb')return {status:'available',reason:'The character supplies a posed skin.'}
+  if(body.rigSupport)return body.rigSupport(model,kind,options)
+  if(kind==='animation'&&body.assemble)return {status:'available',reason:'The character assembles its own rig.'}
+  return {status:'unsupported',reason:kind==='game'?'This character has no game rig.':'This character has no local rig builder.'}
+}
+
 const hex=/^[0-9a-f]{64}$/
 export function validateRig(s){
   if(s.rig==null){

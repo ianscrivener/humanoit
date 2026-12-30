@@ -97,7 +97,17 @@ export function cameraTools(stage,host){
       if(i>=0)v.fromArray(m.joints,3*i)
       v.y+=y
     }
-    if(crop==='far'){
+    if(crop==='feet'&&angle==='kneel'&&body.engine==='epic'){
+      // The knee stays put while the hip travels to the heel. A sole
+      // crop hides both the fold and the Achilles insertion.
+      const suffix=side==='right'?'_r':'_l'
+      target('calf'+suffix)
+      const reach=v.distanceTo(dir.fromArray(m.joints,3*joint('foot'+suffix)))
+      v.z-=reach*.66;v.y=reach*.64
+      v.add(stage.figure.group.position)
+      size=Math.max(1.75,2.24/stage.camera.aspect)*reach
+      return move(v,size/(2*Math.tan(stage.camera.fov*Math.PI/360)),side==='right'?-1.48:1.48,.12,animated)
+    }else if(crop==='far'){
       const span=box.getSize(dir),radius=span.length()*.5
       size=Math.max(h+.5*radius,(width+.5*radius)/stage.camera.aspect)/pad
     }else if(crop==='mouth'&&body.engine==='epic'){

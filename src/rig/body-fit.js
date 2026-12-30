@@ -4,7 +4,7 @@ import {loadClip} from '../motion/clip.js'
 import {digitAngles} from '../extremities/angles.js'
 import {digitPresets} from '../extremities/controls.js'
 import {HEAD} from '../head/archive.js'
-import {bestFour} from './reduce.js'
+import {bestFour,compactRows} from './reduce.js'
 
 const gestures={stride:'fist',squat:'hold',contrapposto:'pinch',reach:'point',relaxed:'fan',t:'open'}
 const idleSamples=5
@@ -64,6 +64,7 @@ export function motionMetric(rig,m,basis){
   const map=new Map(rig.bones.map((b,i)=>[b,i]))
   for(const [i,bone] of rig.bones.entries())parent[i]=i<rig.count?i:parent[map.get(bone.parent)]
   const diff=new Float64Array(column*cap),target=new Float64Array(column)
+  const packed=new Float64Array(column*cap),used=new Uint8Array(column),index=new Int32Array(column)
   const G=new Float64Array(cap*cap),w=new Float64Array(cap)
   function add(idx,row,n,matrix,factor=1){
     if(n>cap)throw Error('Too many independent skin influences.')
@@ -86,9 +87,10 @@ export function motionMetric(rig,m,basis){
       for(let end=column;end<=n*column;end+=column)
         for(let k=end-idleSamples*3;k<end;k++)diff[k]*=2
     }
+    const moving=compactRows(diff,n,column,used,index,packed)
     for(let i=0;i<n;i++)for(let j=0;j<=i;j++){
       let dot=0
-      for(let k=0,p=i*column,q=j*column;k<column;k++)dot+=diff[p+k]*diff[q+k]
+      for(let k=0,p=i*moving,q=j*moving;k<moving;k++)dot+=packed[p+k]*packed[q+k]
       matrix[i*n+j]=matrix[j*n+i]=matrix[i*n+j]+factor*dot
     }
     return true

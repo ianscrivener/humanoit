@@ -5,15 +5,16 @@ These acknowledgements supplement the AnyHair and MediaPipe notices.
 They apply only to the corresponding software components. The trained
 models have separate provenance. See MediaPipe.txt for their sources.
 
-AnyHair by DSH Studio
+AnyHair by baitouwuya
 ---------------------
 
-Copyright 2026 DSH Studio. Apache License 2.0.
+Copyright 2026 baitouwuya. Apache License 2.0.
 See hair-solver/LICENSE and hair-solver/NOTICE.txt.
-https://github.com/baitouwuya/any-hair/tree/cd15edd88e174b45b95415b825800dbc7daa8569
+https://github.com/baitouwuya/any-hair/tree/77e1a58f20c695d42f1124364e97740c1180e09f
 
-The five worker, loader and WebAssembly files below match web/public/wasm
-at this revision. The upstream build_wasm.py uses Emscripten to compile
+The solver comes from web/public/wasm in AnyHair v1.3.0. The hashes below
+include Humanoit's changes to solver-worker.js and mesh_to_groom.js
+described in NOTICE.txt. The upstream build_wasm.py uses Emscripten to compile
 the C++20 solver for 32-bit and 64-bit WebAssembly with threads and SIMD.
 The script does not pin a compiler version.
 
@@ -60,11 +61,11 @@ upstream builds remain unconfirmed.
 
 Input files • SHA-256, before any bundler renaming
 
-8750feae25a0205e9efc2f5d369654a309a4bd1d24b922242d7077d1be9b05c1  hair-solver/mesh_to_groom.js
-74add5e476fb62733bdff0c3e9721c280858439fa4686fb19093a646721764df  hair-solver/mesh_to_groom.wasm
-c396fdb5f6dd2a9dd058e457cb90bf81cdc40f75709cd3bba1955668772daa0e  hair-solver/mesh_to_groom_64.js
-ea489f48bccc491948b389d21606f03d69b3e46e3dce0e6dfa5b3e1a57b52ad2  hair-solver/mesh_to_groom_64.wasm
-b169cbfc26baab3fd8f1f93ce45256126fb2f377145ff3d701cd95e9117a42e1  hair-solver/solver-worker.js
+ff2fa9fb6c32a45064d8522ed77fb7f07b6485d0e9dac0101e3ed57e035dbd8a  hair-solver/mesh_to_groom.js
+f2088cf031cb4b5fc591e5951538f0e0e28db8048af9900131eb8814924f307f  hair-solver/mesh_to_groom.wasm
+2fb6a1df66fca265c4340bc36f7db987c1bd78cb2a364bcbfbb243578f84c3f7  hair-solver/mesh_to_groom_64.js
+439fe9ae6c5dbc0ed79cfdb0120156bb35d74031c79051aaca0fa14a6631345e  hair-solver/mesh_to_groom_64.wasm
+0d3e9e8c6bef2b0a44ee038cf4715167d8aa7c189002a534736819077675703e  hair-solver/solver-worker.js
 e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c  @mediapipe/tasks-vision/wasm/vision_wasm_internal.js
 6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc  @mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm
 

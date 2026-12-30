@@ -203,6 +203,15 @@ class Pullover:
         # A pin on a UV split fixes both sides of the stitch.
         return np.isin(self.sewn, self.sewn[manual])
 
+    def members(self, labels):
+        if getattr(self, '_member_order', None) is None:
+            self._member_order = np.argsort(self.sewn, kind='stable')
+            self._member_start = np.searchsorted(self.sewn[self._member_order], np.arange(self.sewn.max()+2))
+        start, end = self._member_start[labels], self._member_start[labels+1]
+        size = end-start
+        offset = np.repeat(start-np.cumsum(size)+size, size)
+        return np.sort(self._member_order[offset+np.arange(size.sum())])
+
     def preserve_faces(self, p, q, faces, body, margin, fixed, packed=False):
         """Keep small turned edges from inverting during contact projection.
 
@@ -242,15 +251,17 @@ class Pullover:
             scale = (1.65*limit[bad]-signed[bad]) / np.maximum(norm, 1e-15)
             push = grad * scale[:, None, None]
             push *= np.minimum(1, step / np.maximum(1e-10, np.linalg.norm(push, axis=2)))[:, :, None]
-            labels = self.sewn[cells.ravel()]
-            count = np.bincount(labels, minlength=len(q))
-            move = np.zeros_like(q)
-            np.add.at(move, labels, push.reshape(-1, 3))
-            changed = (count[self.sewn] > 0) & ~fixed
-            ids = self.sewn[changed]
-            if not len(ids):
+            labels, inverse = np.unique(self.sewn[cells.ravel()], return_inverse=True)
+            count = np.bincount(inverse)
+            move = np.zeros((len(labels), 3), q.dtype)
+            np.add.at(move, inverse, push.reshape(-1, 3))
+            changed = self.members(labels)
+            changed = changed[~fixed[changed]]
+            if not len(changed):
                 break
-            q[changed] += move[ids] / count[ids, None]
+            slot = np.searchsorted(labels, self.sewn[changed])
+            ids = labels[slot]
+            q[changed] += move[slot] / count[slot, None]
             gap, _, outward = body.closest(q[changed])
             q[changed] += outward * np.maximum(0, margin-gap)[:, None]
             # Several nearly parallel slivers can share an underarm fold.

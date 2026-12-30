@@ -99,3 +99,17 @@ test('an alternate rest shape keeps its ankle, length and edited toe while the b
   near(joints[5],.11)
   assert.deepEqual(joints.slice(0,3),rest.joints.slice(0,3))
 })
+
+test('a fitted surface keeps welded residuals through chart migration and rejects stale welds',()=>{
+  const {body,positions,joints,bytes}=fixture()
+  const triangles=Uint16Array.of(3,4,5,0,1,2)
+  const chartSource={indices:body.triangles,triangles:body.triangles}
+  const fitted={...body,surfaceFlow:2,triangles,indices:triangles,baseIndex:Uint16Array.of(0,1,2,3,4,5),chartSource}
+  installFootResidual(bytes)
+  const stale={...fitted,baseIndex:Uint16Array.of(1,0,2,3,4,5)}
+  assert.equal(applyFootResidual(stale,1,100,positions,joints),undefined)
+  assert.deepEqual(positions,body.anchor)
+  assert.equal(applyFootResidual(fitted,1,100,positions,joints),true)
+  near(positions[0],.103)
+  assert.deepEqual(positions.slice(9),body.anchor.slice(9))
+})

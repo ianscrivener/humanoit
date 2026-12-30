@@ -1,7 +1,7 @@
 import {softBodyMotion,cageMotion} from './soft-body.js'
 import {poseDelta,surfacePreview} from './surface-preview.js'
 import {normals} from '../math/mesh.js'
-import {readMeasures,tapeSamples} from './tapes.js'
+import {readMeasures,tapeSamples,namedTapes} from './tapes.js'
 import {shapeBreasts} from './breasts.js'
 import {shapeGlutes} from './glutes.js'
 import {Quaternion} from 'three'
@@ -96,6 +96,7 @@ export function torsoPreview(body,model,displayed,region,start){
     // The existing tape anchors move with the preview. Resample the
     // intersections and all native measurements on release.
     frame.values=readMeasures(body,model.samples,cm,model.raw)
+    frame.tapes=namedTapes({samples:model.samples,values:frame.values})
     return frame
   }
 }

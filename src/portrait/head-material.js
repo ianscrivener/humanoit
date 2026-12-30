@@ -45,7 +45,7 @@ export function lashPigment(settings,look){
   return {...pigment(false),white:pigment(true).color,fraction:settings.SaltAndPepper**4}
 }
 export function lashCards(group,head,updatePositions,data){
-  const {faces,vertex,uv}=head.layout.lashAtlas
+  const {faces,vertex,uv,fans}=head.layout.lashAtlas
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.BufferAttribute(new Float32Array(vertex.length*3),3).setUsage(T.DynamicDrawUsage))
   g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(faces,1))
@@ -74,13 +74,13 @@ export function lashCards(group,head,updatePositions,data){
         mat.metalness=metalness
         fit??=fitLashCards(head.layout,data)
         g.userData.lashBindings=fit.bindings
-        updatePositions(g,vertex,fit(current,rim))
+        updatePositions(g,vertex,fit(current,rim),fans)
       }else{
         delete g.userData.lashBindings
         mat.roughness=s.Roughness
         lashTint(s,mat.color)
         applyLashSlot(mat,opts)
-        updatePositions(g,vertex,current.lashes)
+        updatePositions(g,vertex,current.lashes,fans)
       }
     },
     dispose(){obj.removeFromParent();g.dispose();mat.map?.dispose();mat.dispose()}

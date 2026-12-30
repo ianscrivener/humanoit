@@ -72,9 +72,9 @@ export function transferPlan(source,target,size,padding=2,remap=null,geometry=nu
       covered[j]=pass+1;u[j]=u[i];v[j]=v[i]
     }
   }
-  return function transfer({data,size:width,height=width,channels,normal=false,directX=false,collar=false},background=0){
+  return function transfer({data,size:width,height=width,channels,normal=false,directX=false,collar=false,chroma=false},background=0){
     if(!Number.isInteger(width)||width<1||!Number.isInteger(height)||height<1||
-      (collar&&channels!==4)||(normal&&(!basis||channels<3))||![1,2,3,4].includes(channels)||data.length!==width*height*channels)
+      (chroma&&(channels!==4||normal||collar))||(collar&&channels!==4)||(normal&&(!basis||channels<3))||![1,2,3,4].includes(channels)||data.length!==width*height*channels)
       throw Error('Invalid transfer pixels')
     const out=new Uint8Array(n*channels).fill(background)
     const green=directX?-1:1
@@ -83,12 +83,24 @@ export function transferPlan(source,target,size,padding=2,remap=null,geometry=nu
       const p=i*channels
       if(!covered[i]){
         if(normal){out[p]=out[p+1]=128;out[p+2]=255}
+        if(chroma){out[p]=out[p+1]=128;out[p+2]=0;out[p+3]=255}
         continue
       }
       const x=Math.max(0,Math.min(width-1,u[i]*width-.5)),y=Math.max(0,Math.min(height-1,v[i]*height-.5))
       const l=Math.floor(x),t=Math.floor(y),dx=x-l,dy=y-t
       const a=(t*width+l)*channels,b=l===width-1?a:a+channels
       const step=t===height-1?0:width*channels
+      if(chroma){
+        // Interpolate log offsets weighted by confidence. Store unweighted
+        // codes again so a converted file follows the same loading path.
+        const l0=(1-dx)*(1-dy)*data[a+2],r0=dx*(1-dy)*data[b+2]
+        const l1=(1-dx)*dy*data[a+step+2],r1=dx*dy*data[b+step+2]
+        const confidence=l0+r0+l1+r1
+        out[p+2]=Math.round(confidence);out[p+3]=255
+        for(let j=0;j<2;j++)out[p+j]=out[p+2]?Math.round(
+          (data[a+j]*l0+data[b+j]*r0+data[a+step+j]*l1+data[b+step+j]*r1)/confidence):128
+        continue
+      }
       for(let j=0;j<channels;j++){
         const top=data[a+j]*(1-dx)+data[b+j]*dx
         const bottom=data[a+step+j]*(1-dx)+data[b+step+j]*dx

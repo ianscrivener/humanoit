@@ -4,6 +4,9 @@ import {localFacePackages} from '../../content/character-library.js'
 import {accessorySettings} from './accessories.js'
 import {loadAccessories} from '../../content/accessory-library.js'
 import {starter} from '../../content/starter.js'
+import '../community-share.css'
+import {communityRepository} from '../../content/community.js'
+import {communityAccessories,communityCharacterCount,communityCharacters,communityFeet,communityHands} from '../community.js'
 import {currentCompanion} from '../../platform/companion.js'
 import {libraryStatus,markLibrarySeen} from '../../platform/content.js'
 import {packageSize,terms,transferPackage} from '../package-install.js'
@@ -71,6 +74,21 @@ function downloadRow(item,signal,folder){
   return {element,check}
 }
 
+// Merged presets ship inside the editor. Credit each author next to the name.
+function communityContents(){
+  const credit=list=>list.map(({name,title,author})=>(name??title)+(author?' by '+author:'')).join(', ')
+  const count=communityHands.length+communityFeet.length+communityAccessories.length+communityCharacterCount
+  const element=h('details','content-package',
+    h('summary','','Community presets · '+count,span('package-ready','Included')),
+    !count&&info('No community presets yet.'),
+    !!communityHands.length&&info('Hands · '+credit(communityHands)),
+    !!communityFeet.length&&info('Feet · '+credit(communityFeet)),
+    !!communityAccessories.length&&info('Accessories · '+credit(communityAccessories)))
+  if(communityCharacterCount)communityCharacters().then(items=>element.append(info('Characters · '+credit(items))))
+  element.append(attr(h('a','','Add yours'),{href:communityRepository+'/blob/dev/community/README.md',target:'_blank',rel:'noopener'}))
+  return element
+}
+
 export function contentLibrary(signal,folder){
   const contents=h('details','content-package',
     h('summary','',starter.title+' · v'+starter.revision,span('package-ready','Included')),
@@ -79,12 +97,13 @@ export function contentLibrary(signal,folder){
     info('Hands · '+starter.hands.map(f=>f.name).join(', ')),
     info('Feet · '+starter.feet.map(f=>f.name).join(', ')),
     info('Clothing · '+starter.garments.map(g=>g.name).join(', ')))
+  const community=communityContents()
   if(directLibrary)return {element:div('content-library',h('h3','package-section','Humanoit Content Library'),
-    contents,accessorySettings(signal))}
+    contents,community,accessorySettings(signal))}
   const rows=[...libraryItems,...localFacePackages].map(item=>downloadRow(item,signal,folder))
   const guide=updateGuide(signal)
   const element=div('content-library',h('h3','package-section','Humanoit Content Library'),
-    contents,rows.map(row=>row.element),guide,accessorySettings(signal))
+    contents,community,rows.map(row=>row.element),guide,accessorySettings(signal))
   async function load(data){
     guide.hidden=folder||!currentCompanion()?.connected||currentCompanion().services.packages?.updates==='standalone'
     if(!folder&&element.isConnected&&!element.closest('[hidden]'))markLibrarySeen()

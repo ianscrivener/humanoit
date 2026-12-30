@@ -25,11 +25,17 @@ For a new fit start with [the first ten minutes](references/first-pass.md). It g
 | Evidence or symptom | First move |
 | --- | --- |
 | Standing figure, proportions or multiple body views | [Body](../humanoit-body/SKILL.md). Check front, profile and rear oblique together. |
+| Beard, mustache, stubble or facial hair gaps | [Photo beard fit](../humanoit-hair/references/beard.md). Fit the head and lips first. Compare the root sources and reopened groom in both views. |
+| Uneven brow lengths or sparse facial hair | [Measure coverage and strand length](../humanoit-hair/references/beard.md#measure-brow-and-beard-coverage) after settling the lips. Keep existing hair where confidence is low. |
+| Lip tint, pigmentation or a shadow mistaken for a skin mark | [Check lips and skin color](references/first-pass.md#check-lips-and-transfer-skin-color). Calibrate the final groomed head. Compare relights and leave unsupported pixels untouched. |
 | Hairstyle, hairline, part, lock direction, dye or hair motion | [Hair](../humanoit-hair/SKILL.md). Check overall size, silhouette and shoulder fall in front and profile before individual locks or finish. |
 | Stylized proportions, illustrated head or Realistic / Anime preview | [Stylization](../humanoit-stylization/SKILL.md) or `humanoit://stylization`. Choose shape, head and fill independently. |
 | Line art, mismatched turnaround poses, ink or illustrated hair rendering | [Anime](../humanoit-anime/SKILL.md). Separate drawing calibration, face rig and viewport fill. |
 | Ambiguous depth, reconstruction or custom scan | [Tripo and scan fitting](../humanoit-tripo/SKILL.md). Choose the native target and check both directions. |
-| Portrait, gaze, lips, isolated head or neck join | [Face](../humanoit-face/SKILL.md). Check profile, underside and partial expressions early. |
+| Small contour errors across many facial vertices after the editable fit | [Dense skin offsets](../humanoit-face/SKILL.md#refine-facial-skin-with-a-dense-mask). Paint a soft mask on the current head, preview the remaining scan correction or supply a displacement field. |
+| Scan relief or shadow missing after a close surface fit | [Fit geometry and scan detail](references/first-pass.md#fit-geometry-and-scan-detail-in-one-command). Compare the same wearer with and without the normal map under fixed lights. |
+| Closed lips with a reviewed 3D mouth patch | [Fit the lip surface](../humanoit-face/SKILL.md#fit-a-closed-mouth-from-a-3d-patch). Match front contours, side silhouette and curvature together. Verify on the full face. |
+| Portrait, gaze, isolated head or neck join | [Face](../humanoit-face/SKILL.md). Check profile, underside and partial expressions early. |
 | Dent, harsh break, cheek or under-jaw shadow | [Smoothing](../humanoit-smoothing/SKILL.md). Isolate the caster, material and surface first. |
 | Fingers, crossings, knuckles or nails | [Hands](../humanoit-hands/SKILL.md). Compare individual bends, neutral sections and end views. |
 | Toes, arch, standing balance, heel or lift | [Feet](../humanoit-feet/SKILL.md). Include knees, sole and partial load. |
@@ -46,6 +52,12 @@ Use [the private measurement recipes](references/measure.md) for paired PNGs, ga
 - When the effect is below repeatability, a protected neighbor regresses or the picture gets worse as the score improves, restore and change the hypothesis. Check control coverage and the actual draw path before adding any feature. Fix the smallest missing editable capability only when implementation is in scope.
 
 For a complete registered bald scan, follow [360° head verification](../humanoit-face/SKILL.md#verify-a-registered-head-through-360-degrees). Inspect both surface distance directions and the worst projected contour from the intensive fit. After edits, use `humanoit_verify_head` with the same overview ID. Separate scan agreement from identity and matched portrait review.
+
+## Reproduce a reported miss
+
+Treat an artist's correction to an automatic fit as a regression case. Record the exact view, location, visible defect, source checkpoint and one nearby feature to protect. Reproduce it by running the shared method from that checkpoint with the same inputs. Separate errors in registration, surface correspondence, masking, normals, lighting and pigment. Check the failing region before averaging the whole face.
+
+When implementation is in scope, correct the shared method, add a synthetic regression case and rerun from clean inputs. Repeat the failing comparison and the protected check in both views. Keep private evidence outside the repository. Never hide the failure with subject-specific constants or a silent hand edit. If the artist requests a manual exception, label it separately and report the automatic result.
 
 ## Finish in the requested environment
 

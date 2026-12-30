@@ -1,3 +1,4 @@
+import {motionField} from './rig-field.js'
 import {Euler,Matrix4,Quaternion,Vector3} from 'three'
 import {HEAD,JOINTS} from './archive.js'
 import {addPerformance} from './performance.js'
@@ -41,15 +42,37 @@ export function expressionMap(db,muscles){
   }
 }
 
-// LOD 0 controls -> multiplicative pose-space correctives -> sparse linear
-// joint channels. Neck RBF inputs stay at zero because Humanoit poses the neck.
+// Each fitted curve ends in an additional, related control. Ease into the
+// corrective unless that control already moves the same part of the face.
+// A zero factor still disables the row. At full strength the softening
+// vanishes, preserving contacts and cancellations even on clipped products.
+function curvedProducts({psdCurveOffsets:offsets,psdRows,psdCols,psdValues},values){
+  for(let r=1;r<offsets.length;r++){
+    const start=offsets[r-1],end=offsets[r]-1
+    let input=1,slope=1
+    for(let i=start;i<end;i++){
+      input=Math.fround(input*values[psdCols[i]])
+      if(!input)break
+      slope*=psdValues[i]
+    }
+    if(!input)continue
+    const lift=psdValues[end],nearby=saturate(values[psdCols[end]])
+    const strength=input*Math.fround(slope+lift)
+    const blend=strength+(1-strength)*nearby
+    values[psdRows[start]]=strength>=1?1:input*(slope+lift*blend)
+  }
+}
+
+// LOD 0 controls -> pose-space correctives -> sparse linear joint channels.
+// Neck RBF inputs stay at zero because Humanoit poses the neck.
 export function evaluateChannels(db,raw,output=new Float32Array(JOINTS*9),anatomy){
   const values=new Float32Array(826)
   values.set(raw.subarray(0,263))
   const {psdRows,psdCols,psdValues,jointControlOffsets,jointChannels,jointValues}=db
   // Initialize only rows present in the calibration. An absent product
   // must contribute zero, even when its joint offsets are available.
-  if(psdRows?.length&&psdRows.length===psdCols?.length&&psdRows.length===psdValues?.length){
+  if(db.psdCurveOffsets)curvedProducts(db,values)
+  else if(psdRows?.length&&psdRows.length===psdCols?.length&&psdRows.length===psdValues?.length){
     for(const row of psdRows)values[row]=1
     for(let i=0;i<psdRows.length;i++)values[psdRows[i]]*=values[psdCols[i]]*psdValues[i]
   }
@@ -103,10 +126,11 @@ export function createRig(db,anchor){
     const j=9*i+3
     return new Quaternion().setFromEuler(euler.set(bindLocal[j]*DEG,bindLocal[j+1]*DEG,bindLocal[j+2]*DEG))
   })
-  const channels=new Float32Array(JOINTS*9)
+  const channels=new Float32Array(JOINTS*9),field=motionField(db)
   function palette(delta,raw,calibrated,anatomy){
-    const unit=calibrated?1:DEG
-    const d=calibrated??evaluateChannels(db,raw,channels,anatomy),local=fittedBind(db,delta)
+    const unit=calibrated&&!field?1:DEG
+    const input=calibrated??evaluateChannels(db,raw,channels,anatomy)
+    const d=field?field(delta,input,undefined,!!calibrated):input,local=fittedBind(db,delta)
     for(let i=0;i<JOINTS;i++){
       const j=i*9,k=3*i,p=parents[i]
       const r=bindRot
@@ -207,6 +231,11 @@ export function createRig(db,anchor){
       for(let i=skinOffsets[v];i<skinOffsets[v+1];i++)carry(skinIds[i],j,x,y,z,skinWeights[i]*browSkin[v])
     }
     return out
+  }
+  // Skinning and assembled animations use the same fitted driver solve.
+  pose.channels=(delta,raw,out,anatomy)=>{
+    const input=evaluateChannels(db,raw,out,anatomy)
+    return field?field(delta,input,input):input
   }
   const zero=new Float32Array(JOINTS*9)
   return pose

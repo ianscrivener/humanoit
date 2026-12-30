@@ -69,3 +69,45 @@ test('The Petite correction leaves Creator, span and the unloaded skeleton intac
   for(const v of b.contours[2].vertex)
     assert.deepEqual(corrected.restPositions.slice(3*v,3*v+3),other.restPositions.slice(3*v,3*v+3))
 })
+
+test('Flat chest unfolds the Petite lower curve without changing the rest of the fit',()=>{
+  const s=stateFor('asian','epic')
+  s.targets[28]=2
+  const settings=s.detail.breasts
+  const shape=flatten=>{
+    for(const side of ['left','right'])
+      Object.assign(settings[side],{size:-30,projection:-12,flatten})
+    return calculate(b,s)
+  }
+  const old=shape(0),small=shape(50),flat=shape(100)
+  assert.deepEqual(flat.raw,old.raw)
+  assert.deepEqual(flat.creatorValues,old.creatorValues)
+  assert.deepEqual(flat.restJoints,old.restJoints)
+  assert.ok(flat.values[1]<small.values[1]&&small.values[1]<old.values[1])
+  for(const v of b.contours[2].vertex){
+    const i=v*3+2
+    assert.ok(old.restPositions[i]-small.restPositions[i]>.006)
+    assert.ok(small.restPositions[i]-flat.restPositions[i]>.006)
+  }
+  for(let i=0;i<b.anchor.length;i+=3){
+    if(Math.abs(b.anchor[i])<.21&&b.anchor[i+1]>1.13&&b.anchor[i+1]<1.39&&b.anchor[i+2]>.040)continue
+    for(let k=i;k<i+3;k++)assert.equal(flat.restPositions[k],old.restPositions[k])
+  }
+  for(const pose of ['asianFitted','a','study','stride']){
+    s.pose=pose
+    for(const amount of [50,100]){
+      const {positions}=shape(amount)
+      const collisions=contacts(positions).filter(pair=>pair.some(k=>front(3*b.triangles[3*k])))
+      assert.equal(collisions.length,0,pose+' '+amount)
+    }
+  }
+})
+
+test('Flat chest preserves existing underarm contacts in the relaxed pose',()=>{
+  const s=stateFor('neutral','epic')
+  s.pose='relaxed'
+  const pairs=()=>contacts(calculate(b,s).positions).map(pair=>pair.join('/')).sort()
+  const initial=pairs()
+  s.detail.breasts={left:{flatten:100},right:{flatten:100}}
+  assert.deepEqual(pairs(),initial)
+})

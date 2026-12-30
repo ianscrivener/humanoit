@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {strToU8} from 'fflate'
+import {strToU8,zipSync} from 'fflate'
+import {library} from '../platform/digit-store.mjs'
 import {project} from '../../src/app/models.js'
 import {bundle,projectFiles,readProject} from '../../src/app/storage.js'
 import {guides,N,settings} from '../../src/hair-studio/curves.js'
@@ -25,6 +26,21 @@ test('small projects retain their formatting and compact output still obeys the 
   const doc={preset:'neutral',look:{hair:'none'}}
   assert.deepEqual((await projectFiles(doc))['project.json'],strToU8(JSON.stringify(doc,null,2)))
   await assert.rejects(projectFiles({...doc,notes:'界'.repeat(700000)}),/local project budget/)
+})
+
+test('opening a bundled attachment hashes it once and only stores verified bytes',async t=>{
+  const assets=library(t),state=project('neutral'),bytes=Uint8Array.of(1,2,3)
+  const id=Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex')
+  state.attachments.referenceFront={id,name:'front.png',height:1,x:0,y:0,flip:false}
+  const archive=data=>zipSync({'project.json':strToU8(JSON.stringify(state)),['assets/'+id]:data})
+  const digest=t.mock.method(crypto.subtle,'digest')
+  await readProject(archive(bytes))
+  assert.equal(digest.mock.callCount(),1)
+  assert.deepEqual(assets.get(id),bytes)
+
+  assets.clear()
+  await assert.rejects(readProject(archive(Uint8Array.of(1,2,4))),/attachment is incomplete/)
+  assert.equal(assets.size,0)
 })
 
 test('project compression worker returns a portable archive over transferable buffers',async t=>{

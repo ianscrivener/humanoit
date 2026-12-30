@@ -10,7 +10,7 @@ import {materialSlot} from '../studio/material-slots.js'
 import {dentalDefaults,oralDefaults} from './head-properties.js'
 
 // The face rig animates the tongue and throat independently of the arches.
-// Keep only their UV islands, never the crowns or gingiva from the DNA.
+// Only their islands share a draw with the generated arches.
 function oralCavity({toothUV,teeth}){
   const ids=[],index=[],map=new Map()
   for(let i=0;i<teeth.length;i+=3){

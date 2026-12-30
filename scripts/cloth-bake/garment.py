@@ -263,17 +263,36 @@ def probe(requested):
         return
 
 
+def check_stable(x, start, step):
+    """Name the step and the largest movement, so a failed bake can be diagnosed."""
+    if np.isfinite(x).all() and np.abs(x).max() <= 20:
+        return
+    # Diverged vertices can overflow. Measure those that still have a position.
+    finite = np.isfinite(x).all(axis=1)
+    moved = np.linalg.norm(x[finite].astype(np.float64) - start[finite], axis=1)
+    lost = len(x) - int(finite.sum())
+    if not moved.size:
+        detail = 'no valid positions'
+    elif moved.max() > 1000:
+        detail = 'largest displacement over 1 km'
+    else:
+        detail = f'largest displacement {moved.max() * 1000:.0f} mm'
+    if lost and moved.size:
+        detail += f', {lost} of {len(x)} vertices lost'
+    raise ValueError(f'Unstable NeDO result at step {step}, {detail}')
+
+
 def settle_still(x, pinned, body, targets, advance, progress):
     """Stop after three quiet 100 ms intervals, or return the quietest late frame."""
     limit = HZ * 2
+    start = x.copy()
     free = ~pinned
     previous = x.copy()
     quiet = 0
     best = None
     for step in range(1, limit + 1):
         x = advance(x, body, body, targets)
-        if not np.isfinite(x).all() or np.abs(x).max() > 20:
-            raise ValueError(f'Unstable NeDO result at step {step}')
+        check_stable(x, start, step)
         if step % STRIDE:
             continue
         movement = np.linalg.norm(x[free] - previous[free], axis=1)
@@ -319,6 +338,7 @@ def run(data, backend='metal'):
     # Crossfade matching poses so playback wraps with the final solver state.
     overlap = 3
     settle = 60
+    initial = x.copy()
     total = settle + (count + overlap - 1) * STRIDE
     body = bodies[0]
     for step in range(1, total + 1):
@@ -329,8 +349,7 @@ def run(data, backend='metal'):
         pins = targets[a] + t * (targets[b] - targets[a])
         x = advance(x, body, next_body, pins)
         body = next_body
-        if not np.isfinite(x).all() or np.abs(x).max() > 20:
-            raise ValueError(f'Unstable NeDO result at step {step}')
+        check_stable(x, initial, step)
         if step % 15 == 0:
             send(progress=step / total)
         if step >= settle and not rem:

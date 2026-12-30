@@ -1,3 +1,4 @@
+import {headCacheKey} from '../head/cache-key.js'
 import {performanceSettings} from '../head/performance.js'
 import {footMotionInputs} from '../motion/foot-material.js'
 import {attachPack} from '../platform/pack-reader.js'
@@ -8,7 +9,7 @@ import {garmentBackend,garmentDevice,garmentKey,rememberBackend,pulloverOptimize
   rememberOptimizer,solvedOptimizer} from '../clothing/cloth-host.js'
 import {usesPulloverGrid} from '../clothing/definitions.js'
 import {attachCompanionWorker} from '../platform/companion.js'
-import {previewInput,previewOutfit} from '../motion/preview-input.js'
+import {previewInput,wornOutfit,setPreviewTake} from '../motion/preview-input.js'
 import {motionSettings} from '../motion/preview-rest-settings.js'
 import {previewBodyKey,previewHairKey,loadLockClipChannels} from '../motion/preview-store.js'
 import {routines} from '../motion/routines.js'
@@ -23,7 +24,7 @@ function inputs(ctx,template){
   const {s,model}=ctx
   const {look}=s
   const digits=template==='Footsie'?footMotionInputs(s.digits):s.digits
-  const outfit=previewOutfit(s,ctx.clothing.previewSnapshot())
+  const outfit=wornOutfit(ctx)
   const custom=usesPortrait(outfit.items)
   const surface=fitKey(model.restPositions,ctx.runtime.root,{type:custom?'custom':'body'})
   const studio=ctx.stage.figure.studio
@@ -58,7 +59,7 @@ export function previewBake(ctx,swap,failed,live=liveRoutine){
     // Reading the model this way does not refit the live hair or move playback.
     const {model,state}=previewInput(ctx,template,true)
     const {rig}=ctx.stage.figure.studio.locks
-    const input={body:ctx.runtime.root,model,state,template,...previewOutfit(ctx.s,ctx.clothing.previewSnapshot()),
+    const input={body:ctx.runtime.root,model,state,template,...wornOutfit(ctx),
       bodyVersion:clip.bodyVersion,bakeVersion:clip.bakeVersion,
       groom:{settings:ctx.s.look.groom,scale:model.head.scale,lockKey:clip.hairKey,rig}}
     const raw=await previewBodyKey(input,[routines[template],clip.fps,clip.stride,clip.keys])
@@ -70,7 +71,8 @@ export function previewBake(ctx,swap,failed,live=liveRoutine){
     return {...channels,clipName:routines[template].label,fps:clip.fps/clip.stride,loop:true}
   }
   let player,active,faceTimer,liveTemplate,generation=0
-  const identity=()=>JSON.stringify([performanceSettings(ctx.s),ctx.s.attachments.face?.id])
+  const keyForHead=headCacheKey()
+  const identity=()=>keyForHead(performanceSettings(ctx.s),ctx.s.attachments.face?.id)
   function refreshFace(template){
     clearTimeout(faceTimer)
     if(!player||identity()===active.face)return
@@ -119,7 +121,7 @@ export function previewBake(ctx,swap,failed,live=liveRoutine){
     // Keep even a paused or rebuilding player and its future stream layouts
     // on the latest appearance while their physical inputs are unchanged.
     const reuse=!rebuild&&key===current&&matches(activeStats)
-    if(reuse)player.updateOutfit(previewOutfit(ctx.s,ctx.clothing.previewSnapshot()).items)
+    if(reuse)player.updateOutfit(wornOutfit(ctx).items)
     if(!rebuild&&key===pending)return
     // Superseded anatomy edits should not queue full offline bakes.
     detach(template==='Footsie'&&!!pending)
@@ -201,7 +203,7 @@ export function previewBake(ctx,swap,failed,live=liveRoutine){
             if(take){
               input.state.dynamics=settings
               input.state.controls=controls
-              input.take=captureTake(ctx,take.clip,take)
+              setPreviewTake(input,ctx.model,captureTake(ctx,take.clip,take))
             }
             else input.state.sittingBodyOnly=bodyOnly
           }
@@ -246,7 +248,7 @@ export function previewBake(ctx,swap,failed,live=liveRoutine){
               client.postMessage({index,buffer:data.buffer},[data.buffer])
               return
             }
-            const {items}=previewOutfit(ctx.s,ctx.clothing.previewSnapshot())
+            const {items}=wornOutfit(ctx)
             const result=openPreview(ctx.runtime.root,ctx.model,items,client,info,data,ctx.stage.figure.studio?.prepareOrder)
             connection=null
             detach()

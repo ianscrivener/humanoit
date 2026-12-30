@@ -1,6 +1,7 @@
 // Material coordinates are in the neutral body, in metres.
 // The same coordinates cut the fitted shell and locate pressure on animated skin.
 import {clamp,smooth} from '../dynamics/contact.js'
+import {hasWaistTape} from './support.js'
 import {waistHeight} from './pattern-fit.js'
 import {bandStiffness} from './garment-response.js'
 import {contactRegion,templates} from './definitions.js'
@@ -57,6 +58,7 @@ export function garmentContacts(wardrobe,model){
     if(!presses(item))continue
     const region=contactRegion(item),leg=region==='band'
     const waist=region==='belt'||item.type==='skirt'
+    if(!leg&&model&&!hasWaistTape(model))continue
     const {fit,contact}=options(item)
     const {width,bulge,recovery}=contact
     const {height=54,tilt=0}=fit??{}

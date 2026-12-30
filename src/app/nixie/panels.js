@@ -1,5 +1,5 @@
 import {sourceText} from '../i18n/editor-locale.js'
-import {translate} from '../i18n/engine.js'
+import {searchable,translate} from '../i18n/engine.js'
 import {attr,clamp,div,icon,h} from '../ui.js'
 import {pref,setPref} from '../preferences.js'
 
@@ -56,12 +56,12 @@ export function filterFields(ctx,fields,keep){
   const initial=new Map(groups.map(g=>[g,g.open]))
   function filter(){
     ctx.fieldQuery=input.value
-    const query=input.value.trim().toLowerCase()
+    const query=searchable(input.value.trim())
     for(const row of rows){
       const label=row.querySelector('label,.line-label,.metric-name')||row
       const section=row.closest('details')?.querySelector('.section-title,summary')
       const terms=[sourceText(label),section?sourceText(section):'',row.dataset.search||'']
-      row.hidden=!!query&&![...terms,...terms.map(translate)].join(' ').toLowerCase().includes(query)
+      row.hidden=!!query&&!searchable([...terms,...terms.map(translate)].join(' ')).includes(query)
     }
     for(const g of groups){
       const children=rows.filter(row=>g.contains(row))

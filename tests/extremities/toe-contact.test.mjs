@@ -81,6 +81,8 @@ test('plantar load has a stable per-pose pressure map and releases off the floor
   const anchor=[.1,0,.14,-.1,0,.14]
   const data={jointNames,jointBase,jointRotation,anchor,offsets:[0,1,2],weights:[1,1],
     jointIds:['bigtoe_02_l','bigtoe_02_r'].map(id=>jointNames.indexOf(id))}
+  const {soleMap}=await import('../../src/epic/soles.js')
+  data.soles=soleMap(data)
   const deform=createFootRig(data)
   const frame=()=>({positions:anchor.slice(),joints:jointBase.slice(),rotations:jointRotation})
   const a=deform(frame(),{left:{padCompression:100}})

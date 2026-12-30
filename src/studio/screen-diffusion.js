@@ -4,12 +4,20 @@ import {materialSource,materialVariants} from './material-variants.js'
 // Capture just the diffuse contribution of the two body materials. All other
 // geometry still occludes it through the beauty depth buffer. This avoids a
 // second MRT output on every unrelated hair, garment and overlay shader.
-export function diffuseReceivers(){
+export function diffuseReceivers(split=false){
   const layers=new Map()
   const variants=materialVariants(shader=>{
     const at='#include <opaque_fragment>'
     if(!shader.fragmentShader.includes(at))throw Error('Missing studio skin output')
-    shader.fragmentShader=shader.fragmentShader.replace(at,`
+    // Split the local scattering albedo into entry and exit factors. Only
+    // the receiver variant writes an extra attachment. The beauty program
+    // and its sharp reflection lobes are the same on both sides of the test.
+    if(split)shader.fragmentShader='layout(location = 1) out highp vec4 dermisExit;\n'+shader.fragmentShader
+    shader.fragmentShader=shader.fragmentShader.replace(at,split?`
+      vec3 exitPigment=pow(clamp(material.diffuseColor,vec3(.012),vec3(1.)),vec3(.76));
+      dermisExit=vec4(exitPigment,1.);
+      gl_FragColor=vec4(totalDiffuse/exitPigment,skinLight.z>.5?0.:clamp(skinWeight,0.,1.));
+      return;`:`
       gl_FragColor=vec4(totalDiffuse,skinLight.z>.5?0.:clamp(skinWeight,0.,1.));
       return;`)
   })
@@ -19,7 +27,7 @@ export function diffuseReceivers(){
       if(!node.material)return
       const source=node===figure.mesh?figure:node===other?.mesh?other:null
       if(source&&materialSource(node.material)===source.surface.material){
-        variants.bind(node,()=> 'screen-diffuse')
+        variants.bind(node,()=> split?'screen-dermis':'screen-diffuse')
       }else{
         layers.set(node,node.layers.mask)
         node.layers.mask=0
@@ -41,6 +49,8 @@ export function diffuseReceivers(){
 const fragment=`
 varying vec2 st;
 uniform sampler2D source,original,skin,skinDepth,sceneDepth,shallow;
+uniform sampler2D exitLayer;
+uniform bool dermisSplit;
 uniform vec4 projection;
 uniform vec2 axis;
 uniform float radius,amount,pixelSize;
@@ -94,6 +104,13 @@ void main(){
   vec3 nearLight=deep?texture2D(shallow,st).rgb:sum;
   vec3 shift=(nearLight-diffuse)*vec3(.45,.35,.24);
   if(deep)shift+=(sum-diffuse)*vec3(.34,.105,.048);
+  if(dermisSplit){
+    // Resolve at the original surface location. Entry pigment, lighting,
+    // and shadowing travel. Exit pigment never crosses a texel boundary.
+    vec3 pigment=texture2D(exitLayer,st).rgb;
+    diffuse*=pigment;
+    shift*=pigment;
+  }
   // Apply only the diffuse difference. Preserve high-frequency reflections,
   // premultiplied transparency and the independent nail plate highlights.
   vec3 rgb=displaySpace?sRGBTransferEOTF(base).rgb:base.rgb;
@@ -103,14 +120,15 @@ void main(){
 }`
 
 export function screenDiffusion(renderer,target,shader,pass){
-  const receivers=diffuseReceivers()
-  const skin=target(true),horizontal=target(),shallow=target(),combined=target()
+  let receivers=diffuseReceivers(),skin=target(true),split=false
+  const horizontal=target(),shallow=target(),combined=target()
   // Match transparent blending in the ordinary, display-referred viewport.
   const display=new T.WebGLRenderTarget(1,1,{colorSpace:renderer.outputColorSpace,
     depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)})
   display.isXRRenderTarget=true
   const material=shader(fragment,{
     source:null,original:null,skin:null,skinDepth:null,sceneDepth:null,shallow:null,
+    exitLayer:null,dermisSplit:false,
     axis:new T.Vector2(),projection:new T.Vector4(),radius:0,amount:0,pixelSize:0,perspective:true,
     deep:false,finish:false,displaySpace:false
   })
@@ -121,6 +139,15 @@ export function screenDiffusion(renderer,target,shader,pass){
     const scale=Math.min(1,Math.sqrt(4e6/(frame.width*frame.height)))
     const w=Math.ceil(frame.width*scale),h=Math.ceil(frame.height*scale)
     const deep=settings.deepDiffusion===true
+    const next=settings.dermisSplit===true
+    if(split!==next){
+      receivers.dispose()
+      skin.dispose()
+      split=next
+      receivers=diffuseReceivers(split)
+      skin=target(true,split?2:1)
+      if(split&&skin.textures.length!==2)throw Error('Pigment separation requires two receiver targets')
+    }
     skin.setSize(w,h)
     horizontal.setSize(w,h)
     shallow.setSize(deep?w:1,deep?h:1)
@@ -136,6 +163,8 @@ export function screenDiffusion(renderer,target,shader,pass){
     u.pixelSize.value=scale<1?2/(p[5]*h):0
     u.displaySpace.value=frame===display
     u.skin.value=skin.texture
+    u.dermisSplit.value=split
+    u.exitLayer.value=split?skin.textures[1]:null
     u.original.value=frame.texture
     u.skinDepth.value=skin.depthTexture
     u.sceneDepth.value=frame.depthTexture

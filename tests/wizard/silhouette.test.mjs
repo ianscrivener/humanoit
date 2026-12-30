@@ -37,6 +37,26 @@ test('portrait ignores neck and shoulders even on transparent input',()=>{
   assert.deepEqual(silhouetteMarks(a,true),[109/240,25/300,200/300])
 })
 
+test('long hair over the neck ends at the shoulders of a T, while cropped hair is refused',()=>{
+  // A low crown and a high crown place the shoulders on either side of 45%.
+  for(const [crown,shoulder] of [[30,190],[45,160]]){
+    const a=studio(235)
+    a.rect(60,crown,120,shoulder-crown,30)
+    a.rect(0,shoulder,240,55,85)
+    a.rect(50,shoulder+55,140,300-shoulder-55,85)
+    const [center,top,end]=silhouetteMarks(a,true)
+    assert.deepEqual([center,top],[.5,crown/300])
+    assert.ok(end*300<=shoulder&&end*300>=shoulder-15)
+  }
+  const cropped=studio(235)
+  for(let y=30;y<230;y++){
+    const half=Math.min(120,60+Math.floor((y-30)*.5))
+    cropped.rect(120-half,y,2*half,1,30)
+  }
+  cropped.rect(80,230,80,70,150)
+  assert.throws(()=>silhouetteMarks(cropped,true),/side edge/)
+})
+
 test('ambiguous and clipped subjects fail registration',()=>{
   const a=studio(220)
   assert.throws(()=>silhouetteMarks(a,false),/No clear/)

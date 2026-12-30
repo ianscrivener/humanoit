@@ -183,13 +183,20 @@ try{
     console.log('Read legacy file',await loc('.toast').textContent())
   }
   await click('.file-menu')
-  // A new browser session requires explicit human acceptance for exports.
-  // Exercise the cancel path without granting assent in automation.
+  // The short run checks the download or cancels an applicable notice.
+  // It never accepts terms or reimports the file.
   if(process.env.HUMANOIT_WORKSPACE_ONLY==='1'){
+    const notice=loc('dialog.license-dialog[open]')
+    const outcome=Promise.race([page.waitForEvent('download',{timeout:60000}),
+      notice.waitFor({state:'visible',timeout:60000}).then(()=>null)])
     await page.getByRole('menuitem',{name:'Download project'}).click()
-    await loc('dialog.license-dialog').getByRole('button',{name:'Cancel'}).click()
+    const project=await outcome
+    if(project){
+      assert(project.suggestedFilename().endsWith('.humanoit'))
+      await project.delete()
+    }else await notice.getByRole('button',{name:'Cancel'}).click()
     await ready()
-    console.log('Cancelled at terms. Download and re-import were not exercised.')
+    console.log(project?'Project download passed.':'Cancelled at terms.')
   }else{
     const download=page.waitForEvent('download')
     await page.getByRole('menuitem',{name:'Download project'}).click()

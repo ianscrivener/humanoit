@@ -1,3 +1,6 @@
+import {decodeBeardSites} from './beard-sites.js'
+import {decodeLengths} from './strand-lengths.js'
+
 // Small, editable groom fields in follicle space. No pixels, image locations
 // or detector landmarks travel with a preset. Each half stores row-major
 // triples of relative density and confidence-weighted tangent, in percent.
@@ -27,6 +30,16 @@ export function normalizeGroomPhoto(value){
     if(!pair.some(Boolean)||pair.some((v,i)=>!v&&halves[i]!==null))return null
     fields[key]=pair
   }
+  for(const layer of ['beard','mustache']){
+    const key=layer+'Sites',field=value[key]
+    if(field===undefined)continue
+    if(!fields[layer]?.every(Boolean)||!decodeBeardSites(field))return null
+    fields[key]={version:1,data:field.data.slice()}
+    if(layer==='mustache'&&field.centerFill!==undefined){
+      if(!Number.isFinite(field.centerFill)||field.centerFill<0||field.centerFill>100)return null
+      fields[key].centerFill=field.centerFill
+    }
+  }
   // Sparse rows sorted by stable candidate ID. Each is a local density
   // multiplier, weighted direction, contributing view mask and lock ID.
   if(value.locks!==undefined){
@@ -42,6 +55,15 @@ export function normalizeGroomPhoto(value){
         (id<2560)!==(lock<2560)||(id<2560?mask&2:mask&4))return null
       prev=id
       fields.locks.push(row.slice())
+    }
+  }
+  if(value.lengths!==undefined){
+    const cuts=value.lengths
+    if(!cuts||typeof cuts!=='object'||Array.isArray(cuts)||!Object.keys(cuts).length)return null
+    fields.lengths={}
+    for(const [layer,field] of Object.entries(cuts)){
+      if(!(layer==='brow'?fields.locks:fields[layer+'Sites'])||!decodeLengths(layer,field))return null
+      fields.lengths[layer]={version:1,data:field.data.slice()}
     }
   }
   return Object.keys(fields).length?fields:null

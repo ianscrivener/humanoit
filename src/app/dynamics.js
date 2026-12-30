@@ -2,6 +2,7 @@ import {propertyNumber,propertyReadout} from './inspector.js'
 import * as T from 'three'
 import {createDynamics,profile} from '../dynamics/engine.js'
 import {ringSteps} from '../dynamics/pressure.js'
+import {supportStudy} from './support-study.js'
 import {supportDisc} from '../dynamics/support-plane.js'
 import {segments,nearestSegment} from '../dynamics/contact.js'
 import {hasContacts,contactSignature,legacyCuff,prepareContacts} from '../clothing/contact.js'
@@ -11,6 +12,7 @@ import './dynamics.css'
 export const isLab=tab=>tab==='Dynamics'||tab==='Animation'
 export function dynamics(ctx){
   let binding,engine,stage,enabled=true,mode='full',display='skin',last,view,refresh=()=>{}
+  const study=supportStudy(ctx,range,render)
   let pulse=0,anim=0,gesture,interact=true
   let testWeight,weightFrame=0
   const ring={key:'thigh_l',t:.65,width:30,depth:2.5,tilt:0},probe={radius:32,depth:8}
@@ -107,7 +109,7 @@ export function dynamics(ctx){
     if(testWeight!=null)s.weight=testWeight
     // Streamed takes and ordinary bakes both capture these session settings.
     if(fingerRoll)s.fingerRoll=true
-    if(mode==='bones')s.softness=0
+    if(mode==='bones'){s.softness=0;s.calfVolume=false}
     if(mode==='tissue')s.joints=0
     return s
   }
@@ -155,6 +157,7 @@ export function dynamics(ctx){
         ...live,override:null,keys:null,ring:null,probe:null,impulse:null
       },time)
     }
+    if(ctx.tab==='Dynamics'&&ctx.sub==='Load')live.supportAudit=study.inputs()
     live.pressureMap=display==='pressure'
     if(checkpoint!==undefined)engine.restore(checkpoint)
     else if(seek)engine.reset()
@@ -190,6 +193,7 @@ export function dynamics(ctx){
         heat.geometry.setDrawRange(0,n);position.needsUpdate=color.needsUpdate=true
       }
     }
+    study.read(view?.dynamics?.support)
     refresh()
     return view
   }
@@ -228,6 +232,8 @@ export function dynamics(ctx){
       })
       sub.textContent=view?.baked?'Baked surface · live solve bypassed':!d?'Original surface':ctx.sub==='Ring'&&useRing?
         'Peak indentation '+(1000*d.bands.at(-1).peak).toFixed(1)+' mm'+(view.refinement?' · 4× local detail':''):
+        d.probe?.tissue?'Calf model · '+d.probe.tissue.force.toFixed(1)+' N · '+
+          (1000*d.probe.tissue.seated).toFixed(1)+' mm in volume':
         'Sole samples '+d.feet.map(x=>x.contactSamples).join(' / ')+' · Finger contacts '+d.touch.count
     }
     refresh()
@@ -354,7 +360,7 @@ export function dynamics(ctx){
       area.append(h('h3','','Applied load'),...weightControls(),
         param('lateral','Right ← balance → left',-100,100),param('forward','Heel ← lean → toes',-100,100),param('gravity','Gravity'),
         button('Apply impulse',impulse,'Activity','secondary fill'),info('100% is resting load per foot in a balanced stance. The meters show estimated support.'))
-      whole.append(area,section(ctx,'Support plane',supportControls()),section(ctx,'Contact overrides',shot()))
+      whole.append(area,study.panel(),section(ctx,'Support plane',supportControls()),section(ctx,'Contact overrides',shot()))
     }else if(ctx.sub==='Ring'||ctx.sub==='Probe'){
       const band=ctx.sub==='Ring',o=band?ring:probe
       const tool=(label,key,min,max,unit)=>range(label,()=>o[key],x=>{o[key]=x;render()},min,max,band&&key==='depth'?.1:1,unit)
@@ -378,9 +384,11 @@ export function dynamics(ctx){
     }else{
       area.append(h('h3','','Response'),param('softness','Tissue softness'),param('joints','Joint compliance'),param('spread','Toe spread'),
         param('friction','Plant friction',0,100),param('inertia','Inertia'),param('elasticity','Elastic recovery'),param('damping','Damping'),
+        toggle('Active calf volume',!!ctx.s.dynamics?.calfVolume,x=>change('calfVolume',x,'commit')),
         toggle('Finger contact',settings().self,x=>change('self',x,'commit')),
         toggle('Palm on opposite arm',settings().palm,x=>change('palm',x,'commit')),
         toggle('Stocking compression',settings().cuffs,x=>change('cuffs',x,'commit')))
+      if(settings().calfVolume)area.append(info('Set Muscle response above zero in Feet. Activation, inertia and the calf probe share one moving tissue volume.'))
       area.append(toggle('Finger roll · preview and bake',fingerRoll,x=>{fingerRoll=x;render();ctx.panel(true)}))
       if(fingerRoll)area.append(info(settings().self?'Extend contact along the four fingers onto the opposite arm. This preview tool is not saved.':'Enable Finger contact to use finger roll.'))
       whole.append(area,section(ctx,'Regional softness',['feet','legs','torso','arms','hands'].map(k=>param(k,k[0].toUpperCase()+k.slice(1))),true))
@@ -392,6 +400,7 @@ export function dynamics(ctx){
     switchPage()
   }
   function clear(){
+    study.reset()
     placing=false;support=undefined;showSupport=true
     cancelAnimationFrame(weightFrame);weightFrame=0;testWeight=undefined
     cancelAnimationFrame(anim);pulse=0;engine=binding=last=view=null;override=[null,null];keyframes.clear()

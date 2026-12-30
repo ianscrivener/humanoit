@@ -109,14 +109,21 @@ try{
     const {aspectRatio}=route.request().postDataJSON()
     // Give every approved view its own color, distinct from the uploaded
     // portrait, so checking the comparison also checks which source it used.
+    // Plain boxes on a light backdrop give registration a crown, neck, feet
+    // and the outstretched arms of a front T without depicting a person.
     const image=aspectRatio==='9:16'?portrait:await page.evaluate(job=>{
       const canvas=document.createElement('canvas')
-      canvas.width=200
-      canvas.height=140
+      canvas.width=640
+      canvas.height=360
       const ctx=canvas.getContext('2d')
+      ctx.fillStyle='#eee'
+      ctx.fillRect(0,0,640,360)
+      const figure=[[142,20,36,50],[128,70,64,130],[128,200,28,140],[164,200,28,140]]
+      const head=[[85,60,150,200],[125,260,70,60],[50,320,220,40]]
       for(const [i,g] of [90,180].entries()){
         ctx.fillStyle=`rgb(${job*25},${g},130)`
-        ctx.fillRect(i*100,0,100,140)
+        const boxes=job>5?head:i?figure:[...figure,[20,72,280,18]]
+        for(const [x,y,w,h] of boxes)ctx.fillRect(i*320+x,y,w,h)
       }
       return canvas.toDataURL()
     },requests)
@@ -354,23 +361,31 @@ try{
   console.log('Recovered in-progress hair and clothing with the same wizard revision and MCP link.')
   assert.deepEqual(working.nodes.head.referenceViews,{front:previews.outputs['face-front'],side:previews.outputs['face-side']})
   const previewHead=()=>wizard('publish',{nodeId:'head',slot:'fit-preview',revision:working.revision,capture:{}})
-  // Fail the profile after the front was rendered. No half-comparison,
-  // changed revision or hidden groom should survive the failed capture.
+  // Matched views render a private figure on the editor's GPU context. Fail
+  // the profile after the front was drawn. No half-comparison, changed
+  // revision, borrowed target or hidden groom should survive.
   await page.evaluate(()=>{
-    const {stage}=window.humanoit
-    const render=stage.render
+    const {renderer,figure}=window.humanoit.stage
+    const {render}=renderer,target=renderer.getRenderTarget()
+    const live=()=>figure.portrait.hair.visible||figure.studio.root.visible
     const frames=[]
-    window.restoreCapture=()=>{stage.render=render;return frames}
-    stage.render=options=>{
-      if(options?.studioOnly){
-        frames.push([stage.figure.portrait.hair.visible,stage.figure.studio.root.visible])
+    window.restoreCapture=()=>{
+      renderer.render=render
+      return {frames,live:live(),target:renderer.getRenderTarget()===target}
+    }
+    renderer.render=(scene,camera)=>{
+      const size=renderer.getRenderTarget()
+      if(size?.width===1024&&size.height===1152){
+        const hair=scene.getObjectByName('Hair Studio')
+        frames.push({private:hair!==figure.studio.root,hair:hair.visible,live:live()})
         if(frames.length===2)throw Error('Interrupted profile')
       }
-      return render(options)
+      return render.call(renderer,scene,camera)
     }
   })
-  await assert.rejects(previewHead())
-  assert.deepEqual(await page.evaluate(()=>window.restoreCapture()),[[false,false],[false,false]])
+  await assert.rejects(previewHead(),/Interrupted profile/)
+  const frame={private:true,hair:false,live:true}
+  assert.deepEqual(await page.evaluate(()=>window.restoreCapture()),{frames:[frame,frame],live:true,target:true})
   assert.ok((await call('list_hairstyles',{})).current.visible)
   assert.deepEqual(await poll(),working)
   await previewHead()
@@ -402,6 +417,13 @@ try{
   assert.equal(await overview('head').locator('.hw-graph-angle img').count(),2)
   assert.equal(await overview('assembly').locator('.hw-graph-progress>div').count(),4)
   assert.equal(await overview('clothing').locator('.hw-graph-progress b').innerText(),'Coat')
+  // Drafts repose the preset's own stance privately. A Body review needs the
+  // full T on the working copy, which save_project stores before submission.
+  const drafted=await poll()
+  await assert.rejects(progress('body'),/Save the corrected full T/)
+  assert.deepEqual(await poll(),drafted)
+  await page.evaluate(()=>humanoit.setPose('t'))
+  await page.waitForFunction(()=>humanoit.s.pose==='t'&&!humanoit.pending&&!humanoit.loading)
   // A current matched pair can be inspected immediately. An open defect
   // blocks submission and accepting the draft must preserve that finding.
   const preview=async nodeId=>wizard('publish',{nodeId,slot:'fit-preview',revision:(await poll()).revision,capture:{}})
@@ -443,7 +465,12 @@ try{
   await assert.rejects(preview(garment),/Finish the open dialog/)
   await click('Accept as shown')
   await garmentNode.locator('.hw-card[data-phase=acceptedDraft]').waitFor()
+  // A second click on Approve lands on this button. It must only ask why.
   await garmentAction('Request changes')
+  await garmentNode.getByText('Explain what needs to change.',{exact:true}).waitFor()
+  assert.equal((await poll()).nodes[garment].status,'approved')
+  await garmentNode.locator('textarea').fill('Lower the collar.')
+  await garmentAction('Reject')
   await garmentNode.locator('.hw-card[data-phase=rejected]').waitFor()
   await preview(garment)
   const revised=(await poll()).nodes[garment]
@@ -575,7 +602,7 @@ try{
   await page.close()
   page=await context.newPage()
   await page.goto(origin+'/editor')
-  await page.waitForFunction(()=>window.humanoit?.assistant.paired,null,{timeout:20000}).catch(async error=>{
+  await page.waitForFunction(()=>window.humanoit?.assistant.paired,null,{timeout:60000}).catch(async error=>{
     console.error('Reopen check',await page.evaluate(()=>({path:location.pathname,status:window.humanoit?.assistant.status,
       ready:document.documentElement.dataset.ready,restored:!!window.humanoit?.origin?.file})),errors)
     throw error

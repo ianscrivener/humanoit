@@ -150,6 +150,31 @@ test('a projected jewelry mask only shares the minimum texture budget with inact
   shadows.restore()
 })
 
+test('clothing jewelry keeps strand shadows with full skin and makeup when vertex sampler budget is separate',t=>{
+  const {body,surface,renderer,prepare,compile,shadows}=fixture(t)
+  const material=body.material
+  material.defines.JEWELRY_SLOTS=1
+  material.onBeforeCompile=shader=>{shader.fragmentShader='uniform float customBlend;\nuniform bool makeupOn;\n'+shader.fragmentShader}
+  renderer.capabilities.maxTextures=16
+  renderer.capabilities.maxVertexTextures=16
+  let queries=0
+  renderer.getContext=()=>({MAX_COMBINED_TEXTURE_IMAGE_UNITS:0x8b4d,getParameter:()=>{queries++;return 32}})
+  prepare()
+  assert.notEqual(body.material,material)
+  const shader=compile()
+  assert.match(shader.vertexShader,/sampler3D strandDensity/)
+  assert.match(shader.fragmentShader,/uniform bool makeupOn;/)
+  assert.match(shader.fragmentShader,/uniform float customBlend;/)
+  assert.equal(surface.uniforms.customBlend.value,1)
+  assert.equal(surface.uniforms.makeupOn.value,true)
+  shadows.restore()
+  prepare();shadows.restore()
+  assert.equal(queries,1)
+  renderer.capabilities={...renderer.capabilities}
+  prepare();shadows.restore()
+  assert.equal(queries,2)
+})
+
 function center({strandDensity,strandGrid}){
   const {data,width}=strandDensity.value.image
   const {x,w}=strandGrid.value

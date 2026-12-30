@@ -22,6 +22,10 @@ Include the steps, expected result, actual result, browser and operating system.
 - With the development server running, use `node scripts/qa/settings.mjs` to check Settings with mock credentials or `node scripts/qa/cloth-cache.mjs` to exercise Dynamic previews in an isolated Chrome profile.
 - `npm run build` writes to `dist/`. To host the editor with Companion, set `HUMANOIT_EDITOR_ORIGIN` to the exact HTTPS origin, run `npm run build:web` and serve only `output/web/`. See [build and verification](docs/companion.md#build-and-verify) and the [release checklist](docs/packages.md#release-review). [Railway publishing](docs/companion.md#railway-releases) is a separate maintainer task.
 
+## Share a preset or character
+
+You don't need to write code to add hands, feet, lower legs, accessories or a whole character. Export it from the editor as one JSON file and propose it with a pull request. Once merged, it ships with the next release of the editor. See the [community preset guide](community/README.md).
+
 ## Code and assets
 
 By submitting original code or documentation, you agree to license your contribution under the [MIT License](LICENSE). You keep your copyright. Submit only work you have the right to contribute.

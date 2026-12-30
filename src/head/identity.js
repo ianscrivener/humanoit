@@ -1,3 +1,5 @@
+import {fittedHeadScale} from './scale.js'
+import {mirrorVertex} from './symmetry.js'
 import {blendPatch,projectRegions} from '../conform/face-projection.js'
 import {checkFaceSteps} from './operations.js'
 import {Euler,Quaternion,Matrix4} from 'three'
@@ -123,7 +125,7 @@ export function createIdentity(db,listing,finishDonor=shape=>({shape}),storeLids
     }
     function change(vertex,t,weight=1,both=symmetric){
       if(!Number.isInteger(vertex)||vertex<0||vertex>=HEAD)return
-      const pair=db.mirror[vertex]
+      const pair=mirrorVertex(db,vertex)
       function add(i,mirror){
         const delta=targets.get(i)||offset()
         for(let k=0;k<3;k++){
@@ -159,7 +161,7 @@ export function createIdentity(db,listing,finishDonor=shape=>({shape}),storeLids
       const v=byId.get(id)??Number(id)
       if(!Number.isInteger(v)||seen.has(v)||!delta)continue
       change(v,delta)
-      if(symmetric)seen.add(db.mirror[v])
+      if(symmetric)seen.add(mirrorVertex(db,v))
     }
     for(const p of db.patches)closeTransform(p,state[p.index],settings.bounds!==false)
     sculpt(state,markers,targets,settings)
@@ -302,7 +304,7 @@ export function createIdentity(db,listing,finishDonor=shape=>({shape}),storeLids
 export function shapeDelta(db,state,settings){
   const strength=clamp(Number(settings.globalDelta??1),0,2)
   const detailScale=clamp(Number(settings.detailScale??1),0,2)
-  const headScale=clamp(Number(settings.scale??1),.75,1.3)
+  const headScale=fittedHeadScale(settings.scale)
   const direct=db.regions&&(hasRegions(settings)||nativeIdentity(db,settings.preset)?.archive)
   const change=direct?db.regions.geometry(state,detailScale):projectRegions(db,state,detailScale,strength)
   if(direct&&strength!==1)for(let i=0;i<change.length;i++)change[i]*=strength

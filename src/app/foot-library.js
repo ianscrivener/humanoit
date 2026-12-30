@@ -4,12 +4,13 @@ import {loadFootProfile,currentFootProfile,footsieStudy} from './footsie-profile
 import {starter} from '../content/starter.js'
 import {applyFeet,captureFeet,sameFeet} from '../extremities/foot-presets.js'
 import {deleteFeet,listFeet,renameFeet,saveFeet} from '../platform/foot-library.js'
+import {communityFeet} from './community.js'
 import {digitLibrary} from './digit-library.js'
 import {footThumbnail} from './foot-thumbnail.js'
 
 export function footLibrary(ctx){
   const library=digitLibrary(ctx,'foot',{
-    items:starter.feet,current:currentFootProfile,optional:loadFootProfile,capture:captureFeet,same:sameFeet,apply:applyFeet,thumbnail:footThumbnail,
+    items:[...starter.feet,...communityFeet],current:currentFootProfile,optional:loadFootProfile,capture:captureFeet,same:sameFeet,apply:applyFeet,thumbnail:footThumbnail,
     list:listFeet,save:saveFeet,rename:renameFeet,remove:deleteFeet
   })
   const open=()=>ctx.task('Opening Footsie 2…',async()=>{

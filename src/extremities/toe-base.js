@@ -1,4 +1,5 @@
-import {clamp,normals,smooth} from '../math/mesh.js'
+import {digitNormals} from './smoothing.js'
+import {clamp,smooth} from '../math/mesh.js'
 import {footCageMap} from './foot-anatomy-map.js'
 import {residualFrame} from './foot-residual.js'
 
@@ -54,13 +55,11 @@ export function registeredToeBase(data,side,fit){
 
 // Other identities use their native, unposed template. Bind once, before
 // edits, so the field cannot slide across a toe as the controls change.
-const normalCache=new WeakMap()
 function native(data,site){
   const {anchor:p,jointBase:j}=data
   const ankle=site.root,ball=site.bone('ball')
   const {sin,cos,length}=residualFrame(j,ankle,ball)
-  if(!normalCache.has(data))normalCache.set(data,normals(p,data.triangles))
-  const n=normalCache.get(data),records=[],scale=121/(length*.01)
+  const n=digitNormals(data),records=[],scale=121/(length*.01)
   for(const {k,parts} of site.vertices){
     if(p[k+1]>.045||data.nailMask?.[k/3])continue
     const dx=p[k]-j[3*ankle]*.01,dz=p[k+2]-j[3*ankle+2]*.01

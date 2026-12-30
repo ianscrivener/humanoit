@@ -51,7 +51,7 @@ test('an unchanged face-only fit still repaints, and reused model buffers invali
     offsets:[0,1,2,3,4],jointIds:[0,0,0,0],weights:[1,1,1,1]}
   const piece=createTailored(body,true)
   const positions=anchor.slice(),normals=new Float32Array([0,0,1,0,0,1,0,0,1,0,0,1])
-  const frame={positions,normals,values:[0,0,0,0,0,0,0,100],stature:174,facePlayback:true}
+  const frame={positions,normals,tapes:{hips:{cm:100}},stature:174,facePlayback:true}
   const look={top:'#123456'}
   let gap=.01
   const draw=()=>piece.update(frame,look,()=>gap)

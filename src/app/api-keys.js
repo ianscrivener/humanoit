@@ -21,12 +21,12 @@ export async function getIntegrationStatus(){
   return request()
 }
 
-// Each integration owns its masked key and permissions. The two pages share
+// Each integration owns its masked key and permissions. The pages share
 // one lazy status read and one atomic patch to the local account.
 export function integrationPages(changed){
   let loading=false,saved
   const lifetime=new AbortController()
-  function provider(id,title,keyName,options,help,{optional=true}={}){
+  function provider(id,title,keyName,options,help,{optional=true,enabledByDefault=true}={}){
     const input=attr(h('input'),{type:'password',id:'humanoit-'+id,autocomplete:'off',spellcheck:false,maxlength:1024})
     const label=attr(h('label','',keyName+' API key'),{for:input.id})
     const status=span('key-status')
@@ -34,8 +34,9 @@ export function integrationPages(changed){
     const retry=button('Try again',()=>load(true),web?'Link2':'RefreshCw','secondary')
     let remove=false
     const removeButton=button('Remove',()=>{remove=!remove;update();changed()},'','link')
-    const enabled=toggle('Enable '+title,true,()=>{update();changed()},'provider-switch')
+    const enabled=toggle('Enable '+title,enabledByDefault,()=>{update();changed()},'provider-switch')
     const flags=optional?{[id+'Enabled']:enabled.querySelector('input')}:{}
+    const checked=key=>saved[key]??(key===id+'Enabled'?enabledByDefault:true)
     const permissions=options.map(([key,name,description])=>{
       const control=toggle(name,true,changed)
       flags[key]=control.querySelector('input')
@@ -43,7 +44,7 @@ export function integrationPages(changed){
     })
     const content=div('settings-keys',div('provider-state',...(optional?[enabled]:[]),info(help)),
       div('key-field',div('split',label,status),div('split',input,removeButton)),
-      div('provider-permissions',permissions),message,retry)
+      message,retry,div('provider-permissions',permissions))
     input.oninput=()=>{update();changed()}
     function update(){
       const active=!optional||flags[id+'Enabled'].checked
@@ -52,13 +53,15 @@ export function integrationPages(changed){
       removeButton.hidden=!saved?.[id]
       removeButton.textContent=remove?'Undo':'Remove'
       status.textContent=remove?'Remove on save':input.value.trim()?'Update on save':saved?.[id]?'Saved':saved?'Not set':''
-      input.placeholder=saved?.[id]?'Paste to replace':'Paste API key'
+      // While the field is locked, point to the action that unlocks it.
+      input.placeholder=!saved?(retry.hidden?'':retry.lastElementChild.textContent):
+        saved[id]?'Paste to replace':'Paste API key'
     }
     function show(text,canRetry=false){
       message.textContent=text
       retry.hidden=!canRetry
       retry.lastElementChild.textContent=companionEnabled('keys')?'Try again':companionEnabled('connection')?'Load settings':'Connect companion'
-      if(saved)for(const [key,box] of Object.entries(flags))box.checked=saved[key]!==false
+      if(saved)for(const [key,box] of Object.entries(flags))box.checked=checked(key)
       update()
     }
     function patch(){
@@ -66,7 +69,7 @@ export function integrationPages(changed){
       if(!saved)return changes
       if(remove)changes[id]=null
       else if(input.value.trim())changes[id]=input.value.trim()
-      for(const [key,box] of Object.entries(flags))if(box.checked!==(saved[key]!==false))changes[key]=box.checked
+      for(const [key,box] of Object.entries(flags))if(box.checked!==checked(key))changes[key]=box.checked
       return changes
     }
     show('')
@@ -84,7 +87,9 @@ export function integrationPages(changed){
     provider('tripo','Tripo','Tripo',[
       ['tripoSingle','Single-image jobs','Build a 3D hairstyle or New Human scan from one approved image.'],
       ['tripoMulti','Multi-view jobs','Build a 3D hairstyle or New Human scan from several angles.']
-    ],'Turning this off pauses job checks. Jobs already submitted may still finish and incur charges.')
+    ],'Turning this off pauses job checks. Jobs already submitted may still finish and incur charges.'),
+    provider('meshy','Meshy','Meshy',[],
+      'Allow optional paid single-image mesh jobs in Hair Studio. SAFE-Hair remains local and is the default.',{enabledByDefault:false})
   ]
   // Search can select an integration page. Only the connect button may
   // open a pairing dialog, and no request timeout runs during installation.

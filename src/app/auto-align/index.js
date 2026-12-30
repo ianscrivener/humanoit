@@ -158,9 +158,9 @@ async function align(ctx,pairs,face,scope,onOutline,display,{temporaryPhotos,ref
         let fit=await fitBody(ctx,state,views,modes,progress,prepared?.pinnedState)
         if(wizardBody){
           const {pins,keepPose}=bodyInputs(original)
-          if(refitOnCopy||(!pins.length&&!keepPose)){
+          if(refitOnCopy||!keepPose){
             const seed=prepared.pinnedState??state
-            fit=await refineT(ctx,fit,seed,readT(pairs),progress)
+            fit=await refineT(ctx,fit,seed,readT(pairs),progress,refitOnCopy?[]:pins)
             // A contour fit from the original measurements can outperform
             // the released candidate. Preserve those targets and provenance.
             if(prepared.pinnedState&&fit.state.targets===seed.targets)prepared.released=0
@@ -216,6 +216,8 @@ async function align(ctx,pairs,face,scope,onOutline,display,{temporaryPhotos,ref
     const contour=results.find(r=>r.mode==='outline')
     const report=contour?'T fit, weighted gaps in model mm '+['arms','width','profile','legs'].map((label,i)=>
       label+' '+contour.before[i].toFixed(1)+' → '+contour.after[i].toFixed(1)).join(', ')+'. ':''
+    if(contour)feedback=contour.gaps.length?'Largest remaining gaps in the review view (mm, + larger or higher): '+
+      contour.gaps.map(([label,mm])=>label+' '+(mm>0?'+':'')+mm).join(', ')+'.':'Every measured region is within 3 mm.'
     feedback=constraints+' '+report+feedback
   }
   const changed=results.filter(r=>r.changed)

@@ -1,4 +1,5 @@
 import {replacePartOffsets} from '../head/part-offsets.js'
+import {EYE} from '../head/archive.js'
 // A template operation commits exactly once. Read, validate, fit and
 // round-trip each attachment first. A bad part cannot replace an open character.
 import {calculate,faceSettings} from '../app/models.js'
@@ -6,6 +7,7 @@ import {fittedSettings,replaceOptionalParts} from './face-settings.js'
 import {isRigged,lockMessage} from '../rig/schema.js'
 import {digitControls} from '../extremities/index.js'
 import {templatePackage,layout,slots} from './topology.js'
+import {usesCharacterPackage} from '../character/export-source.js'
 import {matchTemplate} from './match.js'
 import {conformFace,bakeFace} from './face.js'
 import {conformBody,bakeBody,rigFromFile} from './body.js'
@@ -20,7 +22,8 @@ export function neutralFrame(ctx){
 }
 export async function templates(ctx){
   const {s,restPositions}=neutralFrame(ctx)
-  return templatePackage(restPositions,ctx.runtime.root.head.neutral(s.head))
+  const body=ctx.runtime.root
+  return templatePackage(restPositions,body.head.neutral(s.head),usesCharacterPackage(body,s,'templates'))
 }
 const bounds=(p,k)=>{
   let lo=Infinity,hi=-Infinity
@@ -38,23 +41,47 @@ export function units(mesh,slot,mode='auto'){
   return [1,.1,100].sort((a,b)=>Math.abs(Math.log(a*span/target))-Math.abs(Math.log(b*span/target)))[0]
 }
 export async function preparePart(b,mesh,slot,options={}){
-  const t=await layout(slot)
+  const t=await layout(slot,mesh.triangles.length/3)
   const factor=units(mesh,slot,options.units)
   const p=factor===1?mesh.positions:mesh.positions.map(x=>x*factor)
-  const matched=matchTemplate({...mesh,positions:p},t,options)
+  const input={...mesh,positions:p}
+  let matched,legacyEye=false
+  try{
+    matched=matchTemplate(input,t,options)
+  }catch(error){
+    const eye=t.proceduralEye&&b.head?.migrateEye
+    if(!t.nativeSurface&&!eye||mesh.triangles.length!==3*t.triangleCount||p.length<3*t.count)throw error
+    const fallbacks=t.nativeSurface
+      ?[{previousFlow:true},{subdivision:true},{legacySurface:true}]:[{legacyEye:true}]
+    for(const revision of fallbacks){
+      const old=await layout(slot,t.triangleCount,revision)
+      if(!old)continue
+      try{matched=matchTemplate(input,old,options);break}catch{ /* try the next verified chart */ }
+    }
+    if(!matched)throw error
+    legacyEye=!!eye
+  }
   const spans=dimensions(matched.positions)
   const body=slot==='body'||slot==='combined'
   if(!spans.every(x=>x>.01&&Number.isFinite(x)))throw Error('This mesh is flat or has no size.')
   if(body&&(spans[1]<30||spans[1]>380))throw Error('Check the OBJ units. The body should be upright along Y.')
   const rig=body&&rigFromFile(b,mesh)
-  return {...matched,mesh,factor,spans,rig:!!rig,count:t.count}
+  let {positions}=matched
+  if(legacyEye)positions=await b.head.migrateEye(slot,positions)
+  if(slot==='teeth'&&t.legacyDental&&b.head?.migrateDental)positions=await b.head.migrateDental(positions,{sculpt:true})
+  return {...matched,positions,mesh,factor,spans,rig:!!rig,count:t.count}
 }
 export async function inferSlot(mesh,name=''){
   const n=mesh.triangles.length/3
+  // Recognize a globe without requesting any of the unrelated body records.
+  const eye=/right|_r\b/i.test(name+' '+mesh.name)?'eyeRight':'eyeLeft'
+  if(n===2*(EYE-2))return eye
   for(const slot of Object.keys(slots)){
     if((await layout(slot)).triangleCount!==n)continue
-    return slot==='eyeLeft'&&/right|_r\b/i.test(name+' '+mesh.name)?'eyeRight':slot
+    return slot==='eyeLeft'?eye:slot
   }
+  // Try the older dental topology only after all current parts, including eyes.
+  if((await layout('teeth',n)).triangleCount===n)return 'teeth'
   throw Error('This mesh has '+n.toLocaleString('en-US')+' triangles. Select a Creator LOD 0 template or download the template set.')
 }
 function applyBodyState(s,source,metadata){
@@ -110,10 +137,10 @@ export async function buildConform(ctx,parts,options={},progress=()=>{}){
     s.head=fidelity?fittedSettings(s.head,head,options.neckInfluence,options.headScale)
       :{...head,expression:s.head.expression,rawExpression:s.head.rawExpression}
     if(base!==fit){
-      const offsets=replacePartOffsets(undefined,base.snapshot,{teeth:fit.snapshot.teeth})
+      const offsets=replacePartOffsets(undefined,base.snapshot,{teeth:fit.snapshot.teeth},!!b.head.migrateDental)
       if(offsets)s.head.partOffsets=offsets
       const checked=b.head.neutral({...s.head,faceFidelity:true})
-      if(!checked.teeth.every((x,i)=>Math.abs(x-fit.snapshot.teeth[i])<.001))throw Error('Could not verify the fitted teeth.')
+      if(!checked.teeth.every((x,i)=>checked.teethMask?.[Math.floor(i/3)]===0||Math.abs(x-fit.snapshot.teeth[i])<.001))throw Error('Could not verify the fitted teeth.')
     }
     s.attachments.face=face.format
       ?await saveAsset(face.bytes,face.name+'.hfit',{format:face.format})

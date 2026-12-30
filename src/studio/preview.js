@@ -1,3 +1,4 @@
+import {bodyFrameScore} from '../character/body-controls.js'
 import {createPortrait} from '../portrait/index.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
@@ -62,7 +63,7 @@ export function preview(host,body) {
   }
   function update(m,fit=false) {
     h=extent(m.positions)[1]
-    portrait.update(m,{mode:'studio',frame:-m.values[28]*.5,hair:'bun',skin:new T.Color('#c98e71'),hairColor:new T.Color('#362420')})
+    portrait.update(m,{mode:'studio',frame:bodyFrameScore(body,m),hair:'bun',skin:new T.Color('#c98e71'),hairColor:new T.Color('#362420')})
     for(let i=0;i<tint.length;i++)tint[i]=suitColors[i]*portrait.tint[i]
     geom.attributes.color.needsUpdate=true
     for(const [name,array] of [['position',m.positions],['normal',m.normals]]){

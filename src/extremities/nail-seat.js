@@ -1,6 +1,7 @@
 import {Vector3} from 'three'
 import {createPatch} from '../dynamics/refine.js'
 import {smooth} from '../math/mesh.js'
+import {createNailMask} from './nails.js'
 import {bedHeight} from './nail-bed.js'
 
 const profiles=new WeakMap()
@@ -122,9 +123,10 @@ function bind(body,source,active){
   const owner=new Uint8Array(start)
   for(let i=0;i<base;i++)owner[i]=joints[body.jointIds[body.offsets[i]]]
   const selected=new Uint8Array(start),tri=body.triangles
+  const mask=body.nailMask??createNailMask(body)
   for(let k=0;k<tri.length;k+=3){
     const a=tri[k],b=tri[k+1],c=tri[k+2]
-    if(!body.nailMask[a]&&!body.nailMask[b]&&!body.nailMask[c])continue
+    if(!mask[a]&&!mask[b]&&!mask[c])continue
     selected[a]=owner[a];selected[b]=owner[b];selected[c]=owner[c]
   }
   if(source)inherit(selected,base,source.parents,base)

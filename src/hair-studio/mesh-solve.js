@@ -2,7 +2,7 @@
 // runs single-threaded inside that worker, without opening another window.
 export async function meshSolve(mesh,params,progress,signal){
   if(signal.aborted)throw Error('Solve cancelled')
-  const worker=new Worker(import.meta.env.BASE_URL+'hair-solver/solver-worker.js?v=2',{type:'module'})
+  const worker=new Worker(import.meta.env.BASE_URL+'hair-solver/solver-worker.js?v=anyhair-1.3.0-77e1a58-h1',{type:'module'})
   let timer,cancel
   try{
     return await new Promise((resolve,reject)=>{

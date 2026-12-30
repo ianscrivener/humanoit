@@ -18,7 +18,11 @@ const confirmResearch=createExportNotice('humanoit.export.safe-hair.v1','Portrai
   <p>Fitted strands can retain source data. Do not redistribute USC-HairSalon data or the reference template.</p>
   <p>By selecting “I agree and download”, I agree to these terms for this and subsequent portrait hair exports in this tab.</p>`)
 
+// Sampled strands keep the portrait terms by default. authorHair marks the
+// cuts it builds from written lock recipes, which use no scanned hair data.
+export const authored='authored'
 export function researchHair(groom,asset,assetId){
+  if(groom?.source===authored)return false
   return groom?.cut==='custom'&&!original.has(assetId)&&!!(groom.strandOnly||asset?.strandOnly||asset?.follicleIds)
 }
 
@@ -27,7 +31,7 @@ export function researchHair(groom,asset,assetId){
 export function exportGroom(look,studio,kind){
   if(kind==='assembly')return look.groom
   if(kind==='glb'||kind==='obj')return studio?.root.visible?look.groom:null
-  if(!['animation','game','voice'].includes(kind))return null
+  if(!['animation','game','vrm','voice'].includes(kind))return null
   const covered=look.clothing!==false&&look.head&&look.head!=='none'
   return look.hair==='studio'&&look.showHair!==false&&!covered?look.groom:null
 }
@@ -42,6 +46,11 @@ function sourceTerms(groom,asset,assetId){
     return {confirm:()=>true,notice:original.get(assetId)+' · Humanoit Content Library\nhttps://humanoit.dev/licenses/index.html#library'}
   if(researchHair(groom,asset,assetId))
     return {confirm:confirmResearch,notice:researchNotice}
+}
+
+export function hairExportConsent(groom,asset,assetId){
+  if(!researchHair(groom,asset,assetId)||preference('hideResearchHair'))return null
+  return confirmResearch
 }
 
 export async function confirmHairExport(groom,asset,assetId){

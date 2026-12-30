@@ -21,6 +21,7 @@ async function setupFixture(t) {
       if (args[2] === 'rev-parse') return readFileSync(join(args[1], 'revision'), 'utf8')
       if (args[2] === 'status') return ''
     }
+    if (args.includes('--require-hashes')) calls.wheels = readFileSync(args.at(-1), 'utf8')
     if (program === 'uv.exe' && args[0] === 'venv') {
       const python = runtime.bakeCommand(null).program
       mkdirSync(dirname(python), {recursive: true})
@@ -41,6 +42,13 @@ test('Windows cloth setup pins both sources and tests the exact companion comman
     assert.match(revision, /^[0-9a-f]{40}$/)
     assert.ok(setup.includes(revision), 'the same upstream revision should be used on macOS and Windows')
   }
+  // Every binary is an official wheel with a pinned hash. Nothing builds from
+  // source, so setup works without Visual Studio.
+  const pins = calls.wheels.trim().split('\n')
+  assert.deepEqual(pins.map(line => line.split('==')[0]), ['nedo-blender-native', 'ziglang'])
+  for (const line of pins) assert.match(line, /^[a-z-]+==[\d.]+ --hash=sha256:[a-f0-9]{64}$/)
+  assert.ok(calls.some(({args}) => args.includes('--require-hashes') && args.includes('--only-binary') && args.includes('--no-deps')))
+  assert.ok(!calls.some(({args}) => args[0] === 'pip' && args.includes(join(root, 'source'))))
   const probes = calls.filter(({args}) => args.includes('--probe'))
   assert.deepEqual(probes, [null, 'auto'].map(backend => {
     const {program, args, options} = runtime.bakeCommand(backend)

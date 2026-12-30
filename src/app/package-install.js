@@ -49,6 +49,7 @@ export async function transferPackage(model,route,signal,report){
     }
   }
   if(!verified||buffer)throw Error('Installation interrupted. Check again to verify the files.')
+  if(!directLibrary&&model.key)addPackageFiles([model.key])
   if(route===libraryRoute){
     addPackageFiles(model.keys)
     window.dispatchEvent(new CustomEvent('humanoit-library-installed',{detail:model.id}))

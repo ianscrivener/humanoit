@@ -43,7 +43,7 @@ export function createReferenceArmPoser(body){
     normal??=new Float32Array(model.positions.length)
     const state={...s,angles:{...s.angles,...override.angles},digits:{...s.digits,...override.digits}}
     // Use the editor's pose settings, grounding and manual root correction.
-    return calculate({evaluate(_,id,options){
+    return calculate({contactBody:body,evaluate(_,id,options){
       const {rest}=model,{digits,amount,ground}=options
       const angles=limbs.angles(digits,options.angles,id,amount)
       const result=pose(rest,id,{...options,angles,previewSkin:model.skin})

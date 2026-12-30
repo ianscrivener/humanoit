@@ -218,9 +218,10 @@ export function cut(b,body,frame,item){
   // The cheekbones set nominal frame size. Follow the nasal bridge and the
   // two ears separately on asymmetric faces, with no baked mesh positions.
   const anchor=v=>new Vector3().fromArray(frame.positions,3*v)
-  const center=anchor(3891).lerp(anchor(820),.5)
-  const mm=anchor(9921).distanceTo(anchor(15919))/133
-  const basis=headFrame(frame.positions)
+  const {left,right,noseBridge}=body.landmarks
+  const center=anchor(left.eyeOuter).lerp(anchor(right.eyeOuter),.5)
+  const mm=anchor(left.cheekbone).distanceTo(anchor(right.cheekbone))/133
+  const basis=headFrame(frame.positions,body.landmarks)
   basis.scale(new Vector3().setScalar(mm/new Vector3().setFromMatrixColumn(basis,0).length()))
   const inv=basis.clone().invert()
   const local=v=>anchor(v).sub(center).applyMatrix4(inv)
@@ -228,12 +229,13 @@ export function cut(b,body,frame,item){
   const size=1+.14*Math.tanh((scale-100)/14)
   const rise=1.52+(height-50)*.16
   // Moving down the bridge carries the eyewire forward with the nose.
-  const depth=local(2935).z+offset+3.07-Math.min(0,rise)*.78
+  const depth=local(noseBridge).z+offset+3.07-Math.min(0,rise)*.78
   const padReach=6.62+offset-4+Math.max(0,rise)*.28
   let mid
   for(const side of [1,-1]){
     // Small differences in the hinge pitch follow the individual ear.
-    const ear=local(side===1?8143:14121),root=local(side===1?22111:19098)
+    const marks=side===1?left:right
+    const ear=local(marks.earTop),root=local(marks.hinge)
     const wingDrop=.31*side+.035*(ear.y-10)
     const onRim=(x,y,z)=>[size*.973*x,rise+size*(y-wingDrop*(x/75)**2),
       depth+size*(.227*y-.00118*x*x)+z]

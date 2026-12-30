@@ -6,7 +6,7 @@ import {dirname,join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {parseArgs} from 'node:util'
 import {readGLB,readOBJ} from '../../src/conform/geometry.js'
-import {anchors,prepare,register,targetSurface,measureSurface,point} from '../../src/precision/solve/surface.js'
+import {anchors,centerSkull,prepare,register,targetSurface,measureSurface,point} from '../../src/precision/solve/surface.js'
 import {readMarks} from '../../src/precision/solve/marks.js'
 import {overview} from '../../src/precision/solve/overview.js'
 import {fitSurface,fitSamples,validationStats} from '../../src/precision/solve/fit.js'
@@ -99,10 +99,11 @@ async function main(){
   const pose=head=>rig.apply({positions},head).positions
   time('baseline')
   const initial=pose(doc.head).slice()
-  const registration=await register(g,initial,marks)
+  let registration=await register(g,initial,marks)
+  if(intensive)registration=centerSkull(g,initial,registration)
   const bvh=targetSurface(g.clone(),registration,intensive||inspect)
   time('registration')
-  const args={data,pose,rig,bvh,head:doc.head}
+  const args={data,pose,rig,bvh,head:doc.head,landmarks:registration.landmarks}
   const edited=values.edited?readFileSync(values.edited):null
   let fit,outputDoc=doc
   if(edited){
@@ -124,7 +125,8 @@ async function main(){
       changes:editedEyes(doc.head,head),stop:'Existing edited face. Slider fit skipped.'}}
     time('edited')
   }else{
-    fit=fitSurface(args)
+    const {vaultSamples}=await import('../../src/precision/solve/head-detail.js')
+    fit=fitSurface({...args,skull:intensive?vaultSamples(data):[]})
     time('sliders')
   }
   let {head}=fit,points,guardMotionReport

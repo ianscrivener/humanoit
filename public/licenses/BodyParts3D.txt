@@ -1,6 +1,7 @@
-# Upper facial bone atlas
+# Upper facial bone and lower leg atlases
 
 **BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International.** [Source archive](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html) · [Database terms](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Humanoit extracts, reorients, welds, simplifies, quantizes and compresses selected surfaces. Retain the attribution, links and change notice when distributing the atlas or adaptations.
 
 The [source publication](https://pmc.ncbi.nlm.nih.gov/articles/PMC2686534/) describes an adult male reference model. It supplies a common frame for the orbital walls, rim, nose, upper jaw and cheekbones. These are atlas estimates for registration. The release does not provide an individual’s skull, facial muscle paths, stiffness, fat thickness, scalp, lower jaw in this subset, or measured motion. Registration can introduce additional error. Do not use this for clinical measurements.
 
+The lower leg subset uses 45 left-side surfaces from the 20130619 release. Humanoit reorients, welds, quantizes and compresses those surfaces. Humanoit Companion can do this on your computer, and Humanoit may host the same processed file. The inspector clips the femur, subdivides long edges, mirrors the source for the opposite side, fits it to the character, seats joint surfaces and animates the result. The fitted geometry, activation signals and contact response are adaptations. The database does not provide a measurement of this character or a recording of its movement.

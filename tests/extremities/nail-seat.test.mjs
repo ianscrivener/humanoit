@@ -4,7 +4,7 @@ import * as T from 'three'
 import {createPatch,reconstruct} from '../../src/dynamics/refine.js'
 import {normals} from '../../src/math/mesh.js'
 import {toes} from '../../src/extremities/controls.js'
-import {beds} from '../../src/extremities/nails.js'
+import {beds,nailBeds} from '../../src/epic/digits.js'
 import {syncToePlates,disposeToePlates} from '../../src/extremities/toe-plates.js'
 import {createToeRefinement} from '../../src/extremities/toe-refinement.js'
 
@@ -28,7 +28,7 @@ function subject(){
       if(i&&j)triangles.push(index-n-1,index-n,index,index-n-1,index,index-1)
     }
   }
-  const body={engine:'epic',jointNames,jointBase,jointRotation,jointIds,offsets,nailMask,
+  const body={nailBeds,engine:'epic',jointNames,jointBase,jointRotation,jointIds,offsets,nailMask,
     triangles:Uint32Array.from(triangles),anchor:Float32Array.from(anchor),
     baseIndex:Uint32Array.from(triangles),indices:Uint32Array.from(triangles,(_,i)=>i)}
   const mesh=new T.Mesh()

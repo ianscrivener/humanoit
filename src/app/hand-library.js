@@ -2,6 +2,7 @@ import {starter} from '../content/starter.js'
 import {crossedHands} from '../content/crossed-hands.js'
 import {applyHands,captureHands,sameHands} from '../extremities/hand-presets.js'
 import {deleteHands,listHands,renameHands,saveHands} from '../platform/hand-library.js'
+import {communityHands} from './community.js'
 import {digitLibrary} from './digit-library.js'
 import {handThumbnail} from './hand-thumbnail.js'
 import {stateFor} from './runtime.js'
@@ -9,7 +10,7 @@ import {button} from './ui.js'
 
 export function handLibrary(ctx){
   const library=digitLibrary(ctx,'hand',{
-    items:starter.hands,capture:captureHands,same:sameHands,apply:applyHands,thumbnail:handThumbnail,
+    items:[...starter.hands,...communityHands],capture:captureHands,same:sameHands,apply:applyHands,thumbnail:handThumbnail,
     list:listHands,save:saveHands,rename:renameHands,remove:deleteHands
   })
   // The web editor holds the character pack in one browser tab. Park the

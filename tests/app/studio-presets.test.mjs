@@ -10,24 +10,40 @@ import {catalog} from '../../src/app/project-catalog.js'
 import {donorsFor} from '../../src/app/studio-presets.js'
 import {labelOf,normalizeProject} from '../../src/app/storage.js'
 
-test('Studio offers Petite and Anime, defaults to Petite, and uses base designs for blending',async()=>{
+test('Studio offers Petite, Anime and Evan, defaults to Petite, and uses base designs for blending',async()=>{
   const cards=await catalog('templates')
-  assert.deepEqual(cards.map(row=>row.name),['Petite','Anime'])
+  assert.deepEqual(cards.map(row=>row.name),['Petite','Anime','Evan'])
+  assert.equal(cards[0].thumb,'./thumbs/bodies/petite.webp')
   assert.equal(cards[1].thumb,'./thumbs/bodies/anime.webp')
   assert.equal(project().name,'Petite 01')
   assert.equal(labelOf('asian'),'Petite')
-  assert.deepEqual(order,['asian','anime'])
+  assert.deepEqual(order,['asian','anime','evan'])
   assert.equal(presets.anime,presets.asian)
   assert.equal(designControls.anime,designControls.asian)
   assert.deepEqual(Object.keys(presets),order)
   assert.deepEqual(Object.keys(designControls),order)
   assert.deepEqual(Object.keys(momentum),[])
   assert.deepEqual(presetsFor('momentum'),[])
-  assert.deepEqual(defaultKeys({blendChoices:()=>donorsFor('epic').map(id=>[id,labelOf(id)])}),['asian'])
+  assert.deepEqual(defaultKeys({blendChoices:()=>donorsFor('epic').map(id=>[id,labelOf(id)])}),['asian','evan'])
   assert.equal(stateFor(undefined,'epic').pose,'asianFitted')
   assert.deepEqual(presetsFor('epic'),order)
   assert.equal(project().preset,'asian')
   assert.equal(project(undefined,'momentum').preset,'neutral')
+})
+
+test('Evan carries editable tape inputs, face proportions and procedural hair without pinned targets',()=>{
+  const state=stateFor('evan','epic')
+  assert.equal(presets.evan[0],181)
+  assert.ok(presets.evan[28]<-1.6)
+  assert.deepEqual(state.targets,{})
+  assert.equal(state.look.groom.cut,'sidePart')
+  assert.equal(state.attachments.groom,undefined)
+  assert.equal(state.head.values.jawWidth,52)
+  state.head.values.jawWidth=14
+  const reopened=normalizeProject(state)
+  assert.equal(reopened.preset,'evan')
+  assert.equal(reopened.head.values.jawWidth,14)
+  assert.equal(stateFor('evan','epic').head.values.jawWidth,52)
 })
 
 test('Petite starts with 0.70 teeth whiteness and preserves saved edits',()=>{

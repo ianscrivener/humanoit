@@ -54,20 +54,83 @@ export function project(stage,studio,w,h){
     v.applyMatrix4(camera.projectionMatrix)
     a[i]=(1+v.x)*w*.5;a[i+1]=(1-v.y)*h*.5
   }
-  return {points:a,perspective:camera.isPerspectiveCamera,depth,fibers,base:studio.base,zones:studio.styled.zones,w,h}
+  const perspective=camera.isPerspectiveCamera
+  return {points:a,perspective,depth,fibers,base:studio.base,zones:studio.styled.zones,w,h,
+    tiles:segmentTiles(a,w,h,perspective)}
+}
+
+export function segmentTiles(p,w,h,perspective,size=32){
+  const cols=Math.max(1,Math.ceil(w/size)),rows=Math.max(1,Math.ceil(h/size)),cells=cols*rows
+  const count=p.length/3,box=new Int32Array(count*4),starts=new Uint32Array(cells+1),always=[]
+  const col=x=>Math.min(cols-1,Math.max(0,Math.floor(x/size))),row=y=>Math.min(rows-1,Math.max(0,Math.floor(y/size)))
+  for(let k=1;k<count;k++){
+    box[4*k]=-1
+    if(!(k%N))continue
+    const i=3*k,ax=p[i-3],ay=p[i-2],bx=p[i],by=p[i+1]
+    if(perspective&&(p[i-1]<=0||p[i+2]<=0))continue
+    if(!(Number.isFinite(ax)&&Number.isFinite(ay)&&Number.isFinite(bx)&&Number.isFinite(by))){always.push(k);continue}
+    const a=col(Math.min(ax,bx)),b=col(Math.max(ax,bx)),c=row(Math.min(ay,by)),d=row(Math.max(ay,by))
+    if((b-a+1)*(d-c+1)>64){always.push(k);continue}
+    box[4*k]=a;box[4*k+1]=b;box[4*k+2]=c;box[4*k+3]=d
+    for(let y=c;y<=d;y++)for(let x=a;x<=b;x++)starts[x+y*cols+1]++
+  }
+  for(let c=0;c<cells;c++)starts[c+1]+=starts[c]
+  const items=new Uint32Array(starts[cells]),fill=starts.slice(0,-1)
+  for(let k=1;k<count;k++){
+    if(box[4*k]<0)continue
+    for(let y=box[4*k+2];y<=box[4*k+3];y++)for(let x=box[4*k];x<=box[4*k+1];x++)items[fill[x+y*cols]++]=k
+  }
+  const mask=new Int32Array((count+31)>>5),found=new Uint32Array(count),fibers=new Uint32Array(Math.ceil(count/N))
+  function segments(left,top,right,bottom){
+    if(!(left<=right&&top<=bottom))return null
+    const a=col(left),b=col(right),c=row(top),d=row(bottom)
+    if(2*(b-a+1)*(d-c+1)>cells)return null
+    let lo=mask.length,hi=-1
+    const mark=k=>{
+      const word=k>>5
+      mask[word]|=1<<(k&31)
+      if(word<lo)lo=word
+      if(word>hi)hi=word
+    }
+    for(let y=c;y<=d;y++)for(let x=a;x<=b;x++)for(let id=starts[x+y*cols],end=starts[x+y*cols+1];id<end;id++)mark(items[id])
+    for(const k of always)mark(k)
+    let size=0
+    for(let word=lo;word<=hi;word++){
+      let bits=mask[word]
+      if(!bits)continue
+      mask[word]=0
+      while(bits){
+        const low=bits&-bits
+        bits^=low
+        found[size++]=(word<<5)|(31-Math.clz32(low))
+      }
+    }
+    return found.subarray(0,size)
+  }
+  return {segments,fibers(left,top,right,bottom){
+    const list=segments(left,top,right,bottom)
+    if(!list)return null
+    let size=0
+    for(const k of list){
+      const fiber=Math.floor(k/N)
+      if(!size||fibers[size-1]!==fiber)fibers[size++]=fiber
+    }
+    return fibers.subarray(0,size)
+  }}
 }
 
 // Intersect the blade with actual fiber segments, including mid-segment
 // hits. Compare depths locally along the line, not across the whole stroke.
-export function crossings({points:p,perspective,depth,fibers,base,zones},start,end,zone=0,reach=.03,guideFilter){
+export function crossings({points:p,perspective,depth,fibers,base,zones,tiles},start,end,zone=0,reach=.03,guideFilter){
   const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy)
   const hits=new Map()
   if(length<3)return hits
   const near=new Float32Array(Math.ceil(length)+1).fill(Infinity),candidates=[]
   const left=Math.min(start.x,end.x),right=Math.max(start.x,end.x)
   const top=Math.min(start.y,end.y),bottom=Math.max(start.y,end.y)
-  for(let i=3;i<p.length;i+=3){
-    const j=i/3%N
+  const list=tiles?.segments(left,top,right,bottom)
+  for(let item=list?0:1,last=list?list.length:p.length/3;item<last;item++){
+    const i=3*(list?list[item]:item),j=i/3%N
     if(!j)continue
     const ax=p[i-3],ay=p[i-2],bx=p[i],by=p[i+1]
     if(ax<left&&bx<left||ax>right&&bx>right||ay<top&&by<top||ay>bottom&&by>bottom)continue

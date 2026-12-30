@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {strFromU8,unzipSync} from 'fflate'
+import {unzipSync} from 'fflate'
 import {authorArchive} from '../../scripts/fit/author-hair.mjs'
 import {authorHair} from '../../src/hair-studio/author.js'
 import {readStyle} from '../../src/hair-studio/bake.js'
@@ -12,10 +12,11 @@ const left={name:'Left',mirror:'Right',points:[[-9,106,21],[-54,114,30],[-95,13,
 const back={name:'Back',points:[[0,71,-75],[0,65,-118],[0,-177,-127]],weight:4}
 const recipe={version:1,name:'Synthetic',color:'#513832',locks:[left,back]}
 
-test('lock recipe is replayable with editable groups, rooted strands, stable ownership and normal terms',()=>{
+test('lock recipe is replayable with editable groups, rooted strands, stable ownership and no research terms',()=>{
   const bytes=authorArchive(recipe),loaded=readStyle(bytes)
   assert.equal(loaded.color,recipe.color)
-  assert.match(strFromU8(unzipSync(bytes)['TERMS.txt']),/research only/)
+  assert.equal(unzipSync(bytes)['TERMS.txt'],undefined)
+  assert.equal(loaded.groom.source,'authored')
   const {data,groom}=authorHair(recipe)
   assert.deepEqual(loaded.groom,groom)
   assert.deepEqual(loaded.asset,new Uint8Array(encodeAsset(data)))

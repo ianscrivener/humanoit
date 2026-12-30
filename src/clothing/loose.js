@@ -1,5 +1,7 @@
+import {armPanel,sleeveJoints} from './pattern-sleeve.js'
 import {clearLap} from './seated-pleats.js'
-import {restFit} from './rest-fit.js'
+import {shoeClearance} from './trousers.js'
+import {restFit,samePose} from './rest-fit.js'
 import {BufferAttribute,BufferGeometry,DynamicDrawUsage,Group,LineBasicMaterial,LineSegments,Mesh,Vector3} from 'three'
 import {displayMesh} from './loose-surface.js'
 import {normals} from '../math/mesh.js'
@@ -16,7 +18,7 @@ import {createGarmentMaterial,updateGarmentMaterial} from './shader.js'
 // Share one snapshot and collider across all garments on the same body.
 const poses=new WeakMap()
 function collisionPose(body,frame){
-  if(body.dynamicPreview)return {colliders:[],version:0}
+  if(body.dynamicPreview)return {version:0}
   const {positions,triangles=body.triangles}=frame.refinement??frame
   let pose=poses.get(body)
   if(!pose||pose.triangles!==triangles||pose.positions.length!==positions.length){
@@ -29,7 +31,6 @@ function collisionPose(body,frame){
     pose.positions.set(positions)
     pose.version++
   }
-  pose.colliders=bodyColliders(body,{refinement:pose})
   return pose
 }
 
@@ -153,7 +154,10 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
   const pins=new Map()
   let pattern,cloth,draw,anchors,rest,cut,physical,pose,version,disposed=false
   let cutId,design,bands,applied,delta,awake=0,held=null,dirty=false,lastLayers=[],overlay='',highlight=null
-  const shapeKey=()=>JSON.stringify([item.pattern,item.regions.whole.fit,layer,!!frame.seated])
+  const posedCut=()=>item.pattern.trousers||item.pattern.panels.some(armPanel)
+  const shapeKey=()=>JSON.stringify([item.pattern,item.regions.whole.fit,layer,!!frame.seated,
+    body.dynamicPreview?null:item.pattern.trousers?Array.from(frame.joints):
+      item.pattern.panels.some(armPanel)?sleeveJoints(body,frame):null])
   function wake(){
     awake=.9
     dirty=true
@@ -204,7 +208,8 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
       if(!dt)wake()
     }
     const settings=body.dynamicPreview?null:drapeKey(cutId,item,design,bands)
-    const record=body.dynamicPreview?null:still.choose(item.drape,settings,frame.rotations,anchors.length,rest)
+    let record=body.dynamicPreview?null:still.choose(item.drape,settings,frame.rotations,anchors.length,rest)
+    if(posedCut()&&record&&(record.key!==settings||!samePose(record.rotations,frame.rotations)))record=null
     if(record!==applied){
       applied=record
       delta=record?readDrape(record):null
@@ -229,7 +234,7 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
         // attachments. Subdivide and shade once, after the NeDO bake.
         draw.mesh.geometry.attributes.position.array.set(cloth.positions)
       }else{
-        const tree=pose.colliders[0]?.tree
+        const tree=bodyColliders(body,{refinement:pose})[0]?.tree
         if(pattern.lap&&tree)clearLap(cloth.positions,tree,cloth.pinned)
         measurePattern(cloth,pattern.lap?.neutral??pattern.positions,tree)
         draw.sync(tree,layers)
@@ -245,11 +250,13 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
     const rotations=frame.rotations.slice(),extra=[...pins.keys()]
     const positions=base.slice()
     for(const [i,target] of pins)positions.set(target,3*i)
+    const shoe=item.pattern.trousers?.shoe
+    const collision=shoe?shoeClearance(body,frame,shoe):frame.positions
     return {key,base,rotations,
       valid:()=>!disposed&&key===drapeKey(cutId,item,design,bands)&&record===item.drape&&!held&&
         extra.length===pins.size&&extra.every(i=>pins.has(i))&&
         rotations.every((v,i)=>Math.abs(v-frame.rotations[i])<1e-5),
-      input:garmentInput(body,[frame.positions],[{pattern,item,poses:[positions],extra}])}
+      input:garmentInput(body,[collision],[{pattern,item,poses:[positions],extra}])}
   }
 
   function pick(hit){

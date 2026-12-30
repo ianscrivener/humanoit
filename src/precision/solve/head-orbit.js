@@ -5,7 +5,7 @@ import {MeshBVH} from 'three-mesh-bvh'
 import {HEAD} from '../../head/archive.js'
 import {point} from './surface.js'
 
-const size=320,mid=(size-1)/2
+const size=320
 const views=Array.from({length:36},(_,i)=>[i*10,0])
 for(const tilt of [40,-40])for(const yaw of [0,120,240])views.push([yaw,tilt])
 const round=n=>Math.round(n*1000)/1000
@@ -45,28 +45,37 @@ function sections({geometry:g}){
   return rows
 }
 
-function camera(yaw,tilt){
+// Orbit reviews use the fixed 1 mm frame below. Close-up checks pass their
+// own size, pixel pitch and centre. ids also records the visible triangle.
+const orbit={size,mm:1,center:[0,-5,-45],floorY,drop:10}
+export function camera(yaw,tilt,options={}){
+  const {size,mm,center:[ox,oy,oz],floorY,drop,ids}={...orbit,...options}
   const a=yaw*Math.PI/180,b=tilt*Math.PI/180
-  const s=Math.sin(a),c=Math.cos(a),u=Math.sin(b),v=Math.cos(b)
+  const s=Math.sin(a),c=Math.cos(a),u=Math.sin(b),v=Math.cos(b),mid=(size-1)/2
   // Looking down projects the nape and the neck cut toward the bottom
   // edge. Leave another 10 mm there, fixed across all compared surfaces.
-  const cy=mid-(tilt>0?10:0)
-  return {s,c,u,v,cy,world(x,y,d){
-    const h=cy-y,r=d*v-h*u
-    return new Vector3((x-mid)*c+r*s,h*v+d*u-5,r*c-(x-mid)*s-45)
+  const cy=mid-(tilt>0?drop:0)/mm
+  return {s,c,u,v,cy,mid,size,mm,ox,oy,oz,floorY,ids,world(x,y,d){
+    const h=(cy-y)*mm,w=(x-mid)*mm,r=d*v-h*u
+    return new Vector3(w*c+r*s+ox,h*v+d*u+oy,r*c-w*s+oz)
+  },project(x,y,z){
+    x-=ox;y-=oy;z-=oz
+    const r=x*s+z*c
+    return [mid+(x*c-z*s)/mm,cy-(y*v-r*u)/mm,r*v+y*u]
   }}
 }
 
 // Double-sided depth raster. Clip the neck in world space even on tilted
 // views, so an oblique cut cannot masquerade as a chin or a shoulder.
-function render({geometry:g},q,{s,c,u,v,cy},budget){
+export function render({geometry:g},q,{s,c,u,v,cy,mid,size,mm,ox,oy,oz,floorY,ids},budget){
   const p=g.attributes.position.array,t=g.index.array
   const depth=new Float32Array(size*size).fill(-Infinity)
+  const faces=ids?new Int32Array(size*size).fill(-1):null
   let clipped=false
   for(let i=0;i<p.length;i+=3){
-    const x=p[i],y=p[i+1]+5,z=p[i+2]+45,r=x*s+z*c
-    q[i]=mid+x*c-z*s
-    q[i+1]=cy-y*v+r*u
+    const x=p[i]-ox,y=p[i+1]-oy,z=p[i+2]-oz,r=x*s+z*c
+    q[i]=mid+(x*c-z*s)/mm
+    q[i+1]=cy-(y*v-r*u)/mm
     q[i+2]=r*v+y*u
   }
   for(let i=0;i<t.length;i+=3){
@@ -81,16 +90,21 @@ function render({geometry:g},q,{s,c,u,v,cy},budget){
     if(l<0||top<0||r>=size||bottom>=size)clipped=true
     const x0=Math.max(0,l),x1=Math.min(size-1,r),y0=Math.max(0,top),y1=Math.min(size-1,bottom)
     if(x0>x1||y0>y1)continue
-    budget.left-=(x1-x0+1)*(y1-y0+1)
-    if(budget.left<0)throw Error('Excessive projection overlap')
+    if(budget){
+      budget.left-=(x1-x0+1)*(y1-y0+1)
+      if(budget.left<0)throw Error('Excessive projection overlap')
+    }
     for(let j=y0;j<=y1;j++)for(let k=x0;k<=x1;k++){
       const f=((k-x)*by-(j-y)*bx)/det,h=((j-y)*ax-(k-x)*ay)/det
       if(f< -1e-7||h< -1e-7||f+h>1.0000001)continue
       const distance=z+f*(q[b+2]-z)+h*(q[d+2]-z),id=j*size+k
-      if(distance>depth[id]&&(cy-j)*v+distance*u-5>=floorY)depth[id]=distance
+      if(distance>depth[id]&&(cy-j)*mm*v+distance*u+oy>=floorY){
+        depth[id]=distance
+        if(faces)faces[id]=i/3
+      }
     }
   }
-  return {depth,clipped}
+  return {depth,clipped,...(faces&&{faces})}
 }
 
 function zone({x,y,z}){

@@ -44,52 +44,58 @@ function bounded(value,min,max,unit,limit){
 }
 
 export function bodyControls(ctx,state,model,views){
-  const epic=state.engine==='epic'
   const marks=new Set(views.flatMap(v=>v.marks.map(m=>m.key)))
   const regions=views.flatMap(v=>v.spans.map(s=>s.region))
-  const ids=new Set()
-  const add=(key,id)=>ids.add(epic?key:id)
+  const measures=new Set()
   const has=k=>marks.has(k)||marks.has(k+1)
-  if(marks.has(11)&&marks.has(12))add(21,'shoulders')
-  if(has(13)&&has(11))add(15,'armLength')
-  if(has(15)&&has(13))add(16,'armLength')
-  if(has(23)&&has(27))add(6,'legLength')
-  if(has(11)&&has(23))add(20,'torsoLength')
-  if(has(25)&&has(23)&&!epic)ids.add('thighLength')
+  if(marks.has(11)&&marks.has(12))measures.add('shoulders')
+  if(has(13)&&has(11))measures.add('upperArmLength').add('armLength')
+  if(has(15)&&has(13))measures.add('lowerArmLength').add('armLength')
+  if(has(23)&&has(27))measures.add('legLength')
+  if(has(11)&&has(23))measures.add('torsoLength')
+  if(has(25)&&has(23))measures.add('thighLength')
   for(const region of regions){
     if(region.startsWith('torso')){
       const t=Number(region.slice(5))
-      if(t<.36)add(1,'chest')
-      else if(t<.5)add(3,'depth')
-      else if(t<.71)add(4,'waist')
-      else if(t<.9)add(8,'seat')
-      else add(7,'hips')
-    }else if(region.startsWith('arm'))add(17,'upperArms')
-    else if(region.startsWith('forearm'))add(25,'forearms')
-    else if(region.startsWith('thigh'))add(11,'thighs')
-    else if(region.startsWith('calf'))add(13,'calves')
+      if(t<.36)measures.add('chest')
+      else if(t<.5)measures.add('depth')
+      else if(t<.71)measures.add('waist')
+      else if(t<.9)measures.add('seat')
+      else measures.add('hips')
+    }else if(region.startsWith('arm'))measures.add('upperArms')
+    else if(region.startsWith('forearm'))measures.add('forearms')
+    else if(region.startsWith('thigh'))measures.add('thighs')
+    else if(region.startsWith('calf'))measures.add('calves')
   }
-  const params=[]
+  const params=[],ranges=ctx.bounds??{}
+  let quantum=1
   for(const c of ctx.body.controls){
-    const id=c.id
-    if(!ids.has(id)||epic&&pinned(state,id))continue
-    const initial=state.targets[id]??(model.creatorValues??model.values)[id]
+    const {id,metric,pinnable}=c
+    if(!measures.has(c.measure)||c.diagnostic)continue
+    const target=Object.hasOwn(state.targets,id)?state.targets[id]:null
+    if(pinnable&&target!=null&&pinned(state,id))continue
+    const initial=target??(model.creatorValues??model.values)[id]
     if(!Number.isFinite(initial))continue
-    const {min,max}=epic?fitBounds(initial,ctx.bounds[id]):c
-    const unit=epic?Math.min(.35,(max-min)/90):2
-    if(unit>0)params.push({id,...bounded(initial,min,max,unit,epic?25:30)})
+    const bounds=Object.hasOwn(ranges,id)?ranges[id]:null
+    const {min,max}=bounds?fitBounds(initial,bounds):c
+    const unit=metric?Math.min(.35,(max-min)/90):2
+    if(metric)quantum=.5
+    if(unit>0)params.push({id,pinnable,...bounded(initial,min,max,unit,metric?25:30)})
   }
-  return {params,probe:6,penalty:.004,iterations:4,quantum:epic?.5:1,
+  return {params,probe:6,penalty:.004,iterations:4,quantum,
     change(x){
       const targets={...state.targets}
-      const estimates={...state.fitTargets}
+      let estimates
       x.forEach((d,i)=>{
         if(!d)return
         const p=params[i]
         targets[p.id]=p.value(d)
-        if(epic)estimates[p.id]=targets[p.id]
+        if(p.pinnable){
+          estimates??={...state.fitTargets}
+          estimates[p.id]=targets[p.id]
+        }
       })
-      return {...state,targets,...(epic&&x.some(Boolean)?{fitTargets:estimates}:{}),solved:x.some(Boolean)?null:state.solved}
+      return {...state,targets,...(estimates?{fitTargets:estimates}:{}),solved:x.some(Boolean)?null:state.solved}
     }}
 }
 

@@ -90,13 +90,37 @@ export function tErrors(ref,mesh){
   return out
 }
 
+// Signed gaps in the review frame, largest first. Landmark residuals use an
+// estimated photo camera and can disagree with the sheet the artist sees.
+const regions=[['chest',.26,.33],['waist',.34,.42],['hips',.43,.5],['thigh',.54,.69],['calf',.7,.85]]
+export function tGaps(ref,mesh){
+  const mm=mesh.h*1000,gaps=[]
+  const add=(label,values)=>{if(values.length)gaps.push([label,Math.round(mean(values)*mm)])}
+  // Below the hips a front cut spans both legs, including the gap between.
+  for(const [label,lo,hi] of regions)for(const view of ['Front','Side'])
+    add(label+(view==='Side'?' depth':lo>.5?' span across both legs':' width'),ref[view].cuts.flatMap((v,i)=>v&&rows[i]>=lo&&rows[i]<=hi?[width(mesh[view].cuts[i])-width(v)]:[]))
+  for(const [s,arm] of ref.Front.arms.entries())
+    add((s?'right':'left')+' of image arm height',arm.flatMap((v,k)=>v?[v[0]-mesh.Front.arms[s][k][0]]:[]))
+  return gaps.filter(([,v])=>Math.abs(v)>=3).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,5)
+}
+
+// Limits per pass. Repeated passes start from the last accepted body, so
+// a large difference still has to improve the outline at every step.
+const passes=3
 const limits={shoulderY:40,arm:12,upper:9,lower:9,chest:10,waist:9,hip:8,
   ribDepth:14,waistDepth:12,seatDepth:10,ribZ:32,waistZ:25,seatZ:22,
   kneeZ:16,ankleZ:16,thigh:8,calf:7,legDepth:9,shinDepth:8}
-function controls(state){
+// Proportions apply after the Creator measurements. A pinned measurement
+// keeps its number while they move the visible contour, so hold those too.
+const holds={chest:['chest','ribDepth'],depth:['chest','ribDepth'],frontInterscye:['chest'],
+  waist:['waist','waistDepth'],hips:['hip','seatDepth'],seat:['hip','seatDepth'],
+  torsoLength:['shoulderY'],neckLength:['shoulderY'],upperArmLength:['arm'],lowerArmLength:['arm'],armLength:['arm'],
+  upperArms:['upper'],elbows:['upper','lower'],wrists:['lower'],forearms:['lower'],
+  thighs:['thigh','legDepth'],knees:['thigh','calf','legDepth','shinDepth'],calves:['calf','shinDepth']}
+function controls(state,held){
   const params=[]
   for(const {id,unit,min,max} of primaryProportions){
-    if(!limits[id])continue
+    if(!limits[id]||held.has(id))continue
     const start=state.detail.proportions?.[id]??0,scale=unit==='mm'?2:1
     params.push({id,lo:Math.max(-limits[id],min-start)/scale,hi:Math.min(limits[id],max-start)/scale,
       apply:(values,angles,d)=>{values[id]=+(start+d*scale).toFixed(2)}})
@@ -120,20 +144,19 @@ function controls(state){
 
 const metrics=errors=>Object.values(errors).map(row=>mean(row.map(Math.abs)))
 const useful=view=>view.span>.65&&view.span<1.45&&view.arms.every(arm=>arm.filter(Boolean).length>=6)
-async function fitT(ctx,state,ref,progress){
+async function fitT(ctx,state,ref,progress,held,rest){
   const {body}=ctx,model=s=>ctx.fitIdentity(false,s),base=model(state)
   const support=supportFeet(body,base,[{angle:'Side'},{angle:'Front',marks:[]}])
-  const rest=base.restPositions.slice()
   const errors=m=>tErrors(ref,meshT(body,m))
   const before=metrics(errors(base))
   if(!before.every(Number.isFinite))return
-  const config=controls(state)
+  const config=controls(state,held)
   let best
   config.valid=(_,m)=>support.valid(m)&&!folded(body.triangles,rest,m.restPositions,body.vertexCount)
   config.observe=(candidate,m,x,end)=>{
     const after=metrics(errors(m))
     if(!after.every((v,i)=>v<=before[i]+1.5)||mean(after)>=mean(before)-.35||best&&mean(after)>=mean(best.info.after))return
-    best={state:candidate,info:{mode:'outline',before,after,changed:x.filter(Boolean).length,end}}
+    best={state:candidate,info:{mode:'outline',before,after,ids:config.params.filter((_,i)=>x[i]).map(p=>p.id),end}}
   }
   await solve(config,s=>{
     const m=model(s)
@@ -145,7 +168,7 @@ async function fitT(ctx,state,ref,progress){
 
 // The photo objective may prefer a camera adjustment that the fixed review
 // camera cannot reproduce. Keep the saved identity as an alternate seed.
-export async function refineT(ctx,fit,seed,ref,progress){
+export async function refineT(ctx,fit,seed,ref,progress,pins=[]){
   if(!ref||seed.pose!=='t'||!seed.detail||!useful(ref.Front)||ref.Side.cuts.slice(0,16).filter(Boolean).length<12)return fit
   if(ref.Back&&(!useful(ref.Back)||Math.abs(ref.Front.span-ref.Back.span)>.06))ref={...ref,Back:null}
   const rates=s=>metrics(tErrors(ref,meshT(ctx.body,ctx.fitIdentity(false,s))))
@@ -153,7 +176,18 @@ export async function refineT(ctx,fit,seed,ref,progress){
   if(!initial.every(Number.isFinite))return fit
   const improves=after=>after.every((v,i)=>v<=initial[i]+1.5)&&mean(after)<mean(initial)-.35
   const start=fit.state!==seed&&improves(rates(fit.state))?fit:{state:seed,results:[]}
-  const better=await fitT(ctx,start.state,ref,progress)
-  if(!better||!improves(better.info.after))return start
-  return {state:better.state,results:[...start.results,{...better.info,before:initial}]}
+  const pinned=ctx.body.controls.filter(c=>pins.includes('body.'+c.id))
+  const held=new Set(pinned.flatMap(c=>holds[c.measure]??[])),ids=new Set()
+  const rest=ctx.fitIdentity(false,start.state).restPositions.slice()
+  let best
+  for(let pass=0;pass<passes;pass++){
+    const better=await fitT(ctx,best?.state??start.state,ref,progress,held,rest)
+    if(!better||!improves(better.info.after))break
+    best=better
+    for(const id of better.info.ids)ids.add(id)
+  }
+  if(!best)return start
+  const {after,end}=best.info
+  const gaps=tGaps(ref,meshT(ctx.body,ctx.fitIdentity(false,best.state)))
+  return {state:best.state,results:[...start.results,{mode:'outline',before:initial,after,changed:ids.size,end,gaps}]}
 }

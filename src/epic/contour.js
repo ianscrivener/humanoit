@@ -1,6 +1,7 @@
 import {backSurface,backControls} from './back-surface.js'
 import {fairTorso} from '../survey/fair.js'
 import {clamp,normals,smooth} from '../math/mesh.js'
+import {sharedControl,splitArms} from './arm-controls.js'
 import {readMeasures} from './tapes.js'
 
 // Offsets are in millimetres on the bind mesh. Profiles follow anatomical
@@ -47,7 +48,7 @@ const byId=new Map(contourControls.map(c=>[c.id,c]))
 export function checkContour(values){
   if(!values||typeof values!=='object'||Array.isArray(values))throw Error('Invalid contour')
   for(const [id,n] of Object.entries(values)){
-    const c=byId.get(id)
+    const c=byId.get(sharedControl(id))
     if(!c||!Number.isFinite(n)||n<c.min||n>c.max)throw Error('Invalid contour control '+id)
   }
 }
@@ -80,7 +81,16 @@ const direction=(a,b)=>{
 }
 
 export function contourField(data,rest,settings){
+  const pair=splitArms(settings)
+  const left=profileField(data,rest,pair?.left??settings)
+  if(!pair&&!rest.rightArmFrame)return left
+  const right=profileField(data,rest,pair?.right??settings,rest.rightArmFrame)
+  return (p,i,anchor)=>(p[i]<0?right:left)(p,i,anchor)
+}
+
+function profileField(data,rest,settings,frame){
   const pt=name=>{
+    if(frame?.[name])return frame[name]
     const i=3*data.jointNames.indexOf(name)
     return Array.from(rest.joints.subarray(i,i+3))
   }

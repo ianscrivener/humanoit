@@ -337,3 +337,15 @@ test('diameter edits control contact pigment on exposed and shaved follicles',()
     assert.ok(thick>fine*4,layer+' '+(shaved?'shaved':'exposed')+' '+fine+' → '+thick)
   }
 })
+
+test('solid and omitted game brows skip skin projection without changing baked beards',()=>{
+  const s=stage()
+  for(const layer of ['lashes','brows','beard'])s.add(layer)
+  s.look.fiberOutput='bake'
+  for(const gameCards of ['solid','omit']){
+    s.look.gameCards=gameCards
+    const groom=bakeFaceGroom(s,geometry(),64,true)
+    assert.deepEqual(Object.keys(groom.descriptor.layers),['beard'])
+    assert.equal(groom.hairs.length,1)
+  }
+})

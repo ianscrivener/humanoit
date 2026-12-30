@@ -146,15 +146,22 @@ function pair(cages){
 }
 
 function transfer(c,p,delta,q,bind){
-  const d=vec(),v=vec(),local=vec()
+  const d=vec(),local=vec()
+  let corrected=0
   for(const pt of c.bindings){
-    d.setScalar(0)
-    for(let j=0;j<pt.weights.length;j++){
-      const i=L+j
-      v.copy(delta[i])
-      if(!bind)v.sub(local.copy(c.upright[i]).applyQuaternion(q))
-      d.addScaledVector(v,pt.weights[j])
+    const {weights}=pt
+    // Playback gets fresh solver scratch. Subtract each rotated upright
+    // offset once, as bindings reach it. Binding itself needs raw offsets.
+    while(!bind&&corrected<weights.length){
+      const i=L+corrected++
+      delta[i].sub(local.copy(c.upright[i]).applyQuaternion(q))
     }
+    let x=0,y=0,z=0
+    for(let j=0;j<weights.length;j++){
+      const v=delta[L+j],w=weights[j]
+      x+=v.x*w;y+=v.y*w;z+=v.z*w
+    }
+    d.set(x,y,z)
     // The cage already lowers the surface. A second shear proportional
     // to vertical travel creates a pointed ledge at the attached border.
     if(bind){

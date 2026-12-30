@@ -74,3 +74,22 @@ test('an original rig keeps its signature and mapping until explicit conversion'
   editable.proportionVersion=2
   assert.equal(x(editable),rest.positions[index])
 })
+
+test('right-only reach moves low fingertips with their bind joints and participates in rig signatures',async()=>{
+  const state=project('neutral')
+  state.rig={version:1,mode:'joints'}
+  const initial=await rigSignature(state)
+  const values=editProportions(state.detail)
+  values['right.arm']=12
+  assert.deepEqual(read(values,'index_03_r'),read({arm:12},'index_03_r'))
+  assert.deepEqual(read(values,'index_03_l'),read({},'index_03_l'))
+  assert.deepEqual(read(values,'thigh_out_l'),read({},'thigh_out_l'))
+  const longer=await rigSignature(state)
+  assert.notEqual(initial,longer)
+  values['right.arm']=10
+  assert.notEqual(await rigSignature(state),longer)
+  state.detail.localContours={'left.forearmLength':8}
+  const contour=await rigSignature(state)
+  state.detail.localContours={'right.forearmLength':8}
+  assert.notEqual(await rigSignature(state),contour)
+})

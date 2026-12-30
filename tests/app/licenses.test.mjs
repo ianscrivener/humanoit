@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {notices,sameNotice} from '../../scripts/licenses.mjs'
 
 const read=file=>readFileSync(new URL('../../'+file,import.meta.url),'utf8')
@@ -16,6 +17,21 @@ test('generated notices match installed runtime packages and scoped license',()=
   const deps=read('public/licenses/Dependencies.txt')
   for(const pkg of Object.keys(JSON.parse(read('package.json')).dependencies)){
     assert.ok(deps.includes('\n'+pkg+' '),pkg)
+  }
+})
+
+test('AnyHair notices identify the actual shipped loaders, worker and WASM builds',()=>{
+  const notice=read('public/licenses/Native-Web.txt')
+  const solver=read('public/hair-solver/NOTICE.txt')
+  const revision=solver.match(/any-hair\/tree\/([0-9a-f]{40})\/web\/public\/wasm/)[1]
+  assert.ok(notice.includes('any-hair/tree/'+revision))
+  const paths=read('services/web-assets.txt').split(/\r?\n/).filter(p=>p.startsWith('hair-solver/')&&/\.(js|wasm)$/.test(p))
+  assert.equal(paths.length,5)
+  for(const path of paths){
+    const url=new URL('../../public/'+path,import.meta.url)
+    const bytes=path.endsWith('.js')?readFileSync(url,'utf8').replaceAll('\r\n','\n'):readFileSync(url)
+    const digest=createHash('sha256').update(bytes).digest('hex')
+    assert.ok(notice.includes(digest+'  '+path),path+' differs from Native-Web.txt')
   }
 })
 
@@ -94,7 +110,7 @@ test('covered downloads require agreement, reuse it for one revision and fail cl
   assert.deepEqual(await Promise.all([first,second]),[false,false])
   assert.deepEqual(downloads,['view.png','my-preset.json'])
   assert.equal(store.size,1)
-  const retry=download('fixture','a.obj')
+  const retry=download('fixture','a.vrm')
   dialogs[1].finish('cancel')
   assert.equal(await retry,false)
   const simulated=download('fixture','a.obj')
@@ -117,9 +133,24 @@ test('export disclosures describe the selected format and never interpolate proj
   }})
   t.after(()=>{if(old)Object.defineProperty(globalThis,'document',old);else delete globalThis.document})
   const ask=createExportConsent()
-  for(const [key,expected] of [['obj',/OBJ.*topology/],['game',/reduced skeleton/],['maps',/textures/],['<img src=x>',/Character exports/]]){
+  for(const [key,expected] of [
+    ['obj',/OBJ.*fitted shape.*topology/],['glb',/GLB.*fitted shape.*topology.*rig data/],
+    ['animation',/animation GLB.*fitted character.*topology/],['bodyState',/your shape settings.*skeleton/],
+    ['game',/reduced skeleton/],['vrm',/VRM avatar.*reduced skeleton/],['maps',/textures/],['<img src=x>',/Character exports/]
+  ]){
     assert.equal(await ask(key),false)
     assert.match(prompts.at(-1),expected)
     assert.doesNotMatch(prompts.at(-1),/<img/)
+  }
+  const fitted=createExportConsent(true)
+  for(const kind of ['obj','templates','animation','glb','game','vrm','bodyState','faceState','assembly','faceCurves','maps']){
+    assert.equal(await fitted(kind),false)
+    assert.match(prompts.at(-1),/Unreal-Engine.txt/)
+    assert.doesNotMatch(prompts.at(-1),/contain Epic geometry and UVs|rig data from that template/)
+    if(kind==='templates')assert.match(prompts.at(-1),/fitted mesh and UVs/)
+    if(['obj','templates','animation','glb','assembly'].includes(kind)){
+      assert.match(prompts.at(-1),/Most mesh connections.*Epic’s character template/)
+      assert.doesNotMatch(prompts.at(-1),/topology matches|connections match/)
+    }
   }
 })

@@ -37,8 +37,26 @@ function patches(rows,guards,budget,radius){
   return selected
 }
 
+// Cover the skull evenly with wide, overlapping kernels instead of chasing
+// the largest errors. Sparse or uneven handles leave ridges between them.
+// Shrink each kernel toward the protected neck and ears so the correction
+// tapers out instead of ending in a step.
+function vaultPatches(rows,guards,budget,radius){
+  const reach=rows.map(row=>Math.min(radius,...guards.map(q=>row.center.distanceTo(q))))
+  const selected=[],gap=rows.map((_,i)=>reach[i]<24?-1:Infinity)
+  while(selected.length<budget){
+    let best=-1
+    for(let i=0;i<rows.length;i++)if(gap[i]>(best<0?.45:gap[best]))best=i
+    if(best<0)break
+    selected.push({...rows[best],radius:reach[best]})
+    for(let i=0;i<rows.length;i++)
+      gap[i]=Math.min(gap[i],rows[i].center.distanceTo(rows[best].center)/Math.min(reach[i],reach[best]))
+  }
+  return selected
+}
+
 export function refinePoints({data,pose,head,sampleHead=head,bvh,rig,mode='broad',vault}){
-  const radius=vault?38:mode==='fine'?12:20
+  const radius=vault?64:mode==='fine'?12:20
   const travel=vault?8:1.2
   const nearest=measureSurface(bvh)
   const initial=pose(sampleHead).slice(),start=pose(head).slice()
@@ -65,10 +83,10 @@ export function refinePoints({data,pose,head,sampleHead=head,bvh,rig,mode='broad
   // Anchor labels are fixed independently of the registration or residual.
   for(const {i,name} of candidates)if(vault||!regions.has(name))locked.add(i)
   const guards=Array.from(locked,i=>point(data.anchor,i))
-  const train=rows.filter(s=>!s.hold&&(vault?['Crown','Back'].includes(s.name):regions.has(s.name))&&s.distance<(vault?16:4)&&
+  const train=rows.filter(s=>!s.hold&&(vault?['Crown','Back','Sides'].includes(s.name):regions.has(s.name))&&s.distance<(vault?16:4)&&
     s.normal.dot(s.axis)>.65&&rig.canDetail(s.i)&&!locked.has(s.i))
   for(const s of train)s.center=point(data.anchor,s.i)
-  const handles=patches(train,guards,budget,radius)
+  const handles=vault?vaultPatches(train,guards,budget,radius):patches(train,guards,budget,radius)
   if(!handles.length)return skip('No coherent accessible residual patches')
 
   // Add only new handles. Inherit any existing field at their centers
@@ -76,9 +94,9 @@ export function refinePoints({data,pose,head,sampleHead=head,bvh,rig,mode='broad
   const origins=handles.map(({i})=>rig.precisionOffset(layer,i))
   function candidate(x,scale=1){
     const points={...layer.points}
-    handles.forEach(({i,normal},j)=>{
+    handles.forEach(({i,normal,radius:size=radius},j)=>{
       const v=origins[j].map((a,k)=>a+normal.getComponent(k)*x[j]*scale)
-      points[i]=[...v,radius]
+      points[i]=[...v,size]
     })
     return {...head,precision:{...layer,points}}
   }
@@ -86,6 +104,9 @@ export function refinePoints({data,pose,head,sampleHead=head,bvh,rig,mode='broad
   const base=pose(candidate(x)).slice()
   if(!base.every((v,i)=>Math.abs(v-start[i])<.00001))return skip('Adding handles changed the baseline')
   const penalty=[]
+  // Keep neighbouring skull handles close to each other however many skin
+  // samples there are. Otherwise the data term outweighs smoothness.
+  const tie=vault?Math.max(.5,.6*Math.sqrt(train.length/handles.length)):.5
   handles.forEach(({center},j)=>{
     for(let k=0;k<j;k++)if(center.distanceToSquared(handles[k].center)<radius**2)
       penalty.push([j,k])
@@ -99,7 +120,7 @@ export function refinePoints({data,pose,head,sampleHead=head,bvh,rig,mode='broad
     x[j]=0
     const col=new Float64Array(rhs.length)
     train.forEach(({i,axis},k)=>{col[k]=point(p,i).sub(point(base,i)).dot(axis)})
-    penalty.forEach(([a,b],k)=>{col[train.length+k]=j===a?.5:j===b?-.5:0})
+    penalty.forEach(([a,b],k)=>{col[train.length+k]=j===a?tie:j===b?-tie:0})
     return col
   })
   const dx=step(cols,rhs,x,handles.map(()=>({lo:-travel,hi:travel})),.45)

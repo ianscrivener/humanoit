@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {fittedOutfit} from '../../src/hair-studio/outfit.js'
 
-const frame=()=>({rest:{},rotations:new Float32Array([0,1])})
+const frame=()=>({rest:{},tapes:{waist:{cm:70,samples:[[0,0,0,1,0,0]]}},rotations:new Float32Array([0,1])})
 const item=(id,visible=true)=>({id,type:id,visible,regions:{whole:{fit:{size:1},physical:{gravity:.9}}}})
 function instance(tag){
   const geometry={attributes:{position:{array:tag}},index:{array:tag+'.indices'}}
@@ -103,7 +103,9 @@ test('translating the root with unchanged rotations moves the hidden outfit',()=
 test('a hidden project keeps unmounted auto-fits on save and rechecks them against the active pose',()=>{
   const t=fixture(),f=frame()
   t.ctx.s.look={clothing:false}
+  t.items.push(item('beanie'))
   const first=t.snapshots(f).find(r=>r.id==='skirt')
+  assert.ok(!t.events.includes('beanie'))
   assert.equal(first.preview,'archive')
   assert.equal(first.key,'fitted-skirt')
   assert.equal(t.snapshots(f).find(r=>r.id==='skirt'),first)

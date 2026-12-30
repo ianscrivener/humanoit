@@ -19,6 +19,7 @@ export function absoluteRoot(value,platform=process.platform){
 export function humanoitPaths({env=process.env,home=homedir(),platform=process.platform,arch=process.arch,exists=existsSync}={}){
   const path=platform==='win32'?win32:posix
   if(env.HUMANOIT_HOME&&!absoluteRoot(env.HUMANOIT_HOME,platform))throw Error('HUMANOIT_HOME requires an absolute path.')
+  if(env.HUMANOIT_PROJECTS&&!absoluteRoot(env.HUMANOIT_PROJECTS,platform))throw Error('HUMANOIT_PROJECTS requires an absolute path.')
   const root=path.resolve(env.HUMANOIT_HOME||path.join(home,'Humanoit'))
   const at=(...parts)=>path.join(root,...parts)
   // Earlier versions kept some state in per-platform folders. Keep using an
@@ -37,7 +38,7 @@ export function humanoitPaths({env=process.env,home=homedir(),platform=process.p
     releases:at('Companion'),
     tools:at('Tools'),
     // The user's own files. Independent of HUMANOIT_HOME.
-    projects:path.join(home,'Humanoit','Projects'),
+    projects:env.HUMANOIT_PROJECTS?path.resolve(env.HUMANOIT_PROJECTS):path.join(home,'Humanoit','Projects'),
     settings:appData||path.join(env.XDG_CONFIG_HOME||path.join(home,'.config'),'humanoit'),
     privateAssets,
     epic:env.HUMANOIT_EPIC_ROOT||path.join(privateAssets,'Epic'),

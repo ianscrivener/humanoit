@@ -3,7 +3,9 @@
 import {controls,allPresets} from '../../head/catalog.js'
 import {folded} from './step.js'
 import {anatomy} from '../../head/anatomy.js'
-export function sliders(h,split=false,includeGroom=false){
+// Facial samples cannot see the rear skull. Offer its depth only when the
+// caller has a scan that covers it.
+export function sliders(h,split=false,includeGroom=false,cranium=false){
   const out=[]
   function add(key,label,region,initial,side,shape){
     const lo=Math.max(...initial.map(v=>-100-v)),hi=Math.min(...initial.map(v=>100-v))
@@ -20,7 +22,7 @@ export function sliders(h,split=false,includeGroom=false){
     }})
   }
   for(const {id,label,group} of controls){
-    if(group==='Ears'||id==='skullDepth')continue
+    if(group==='Ears'||(id==='skullDepth'&&!cranium))continue
     add(id,label,group,[h.values?.[id]??allPresets[h.preset]?.values?.[id]??0],null,true)
   }
   for(const [region,items] of Object.entries(anatomy)){

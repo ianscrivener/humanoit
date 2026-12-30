@@ -207,5 +207,9 @@ export async function withBakedHair(ctx,fn){
   const mesh=await fittedCards(studio,ctx.s.look)
   studio.root.parent.add(mesh)
   studio.root.visible=false
-  try{return await fn()}finally{mesh.removeFromParent();mesh.dispose();studio.root.visible=true}
+  try{return await fn()}finally{
+    mesh.removeFromParent();mesh.dispose();studio.root.visible=true
+    // A still viewport can retain the temporary cards after the export.
+    ctx.stage.render()
+  }
 }

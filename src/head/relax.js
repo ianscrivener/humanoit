@@ -1,3 +1,4 @@
+import {mirroredDab} from './symmetry.js'
 import {Vector3} from 'three'
 import {smooth,topology} from '../math/mesh.js'
 import {HEAD} from './archive.js'
@@ -61,13 +62,14 @@ export function relaxStroke({positions,anchor,triangles,head,projection,pins,ini
   function footprint(center){
     if(center===lastCenter)return lastRows
     const rows=[],samples=new Map()
-    function visit(seed){
+    function visit(seed,point){
       if(!canDab(seed))return
       const seen=new Uint8Array(n),queue=[seed],j=3*seed
+      const [x,y,z]=point??[positions[j],positions[j+1],positions[j+2]]
       seen[seed]=1
       for(let q=0;q<queue.length;q++){
         const id=queue[q],i=3*id
-        const d=Math.hypot(positions[j]-positions[i],positions[j+1]-positions[i+1],positions[j+2]-positions[i+2])
+        const d=Math.hypot(x-positions[i],y-positions[i+1],z-positions[i+2])
         if(d>=radius)continue
         const mask=smooth(radius,.17*radius,d)
         samples.set(id,Math.max(samples.get(id)??0,mask))
@@ -78,7 +80,7 @@ export function relaxStroke({positions,anchor,triangles,head,projection,pins,ini
       }
     }
     visit(center)
-    if(mirror&&head.mirrorVertex(center)!==center)visit(head.mirrorVertex(center))
+    if(mirror)mirroredDab(head,center,positions,visit)
     // A hold converges on one fixed surface. A move takes a fresh sample
     // at the new location, including the work already done by this stroke.
     for(const [id,gain] of samples)rows.push({id,mask:restore?gain:gain*weights[id]})

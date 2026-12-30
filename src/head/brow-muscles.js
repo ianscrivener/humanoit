@@ -1,3 +1,4 @@
+import {mirrorVertex} from './symmetry.js'
 import {folded} from '../precision/solve/step.js'
 import {HEAD} from './archive.js'
 
@@ -41,7 +42,7 @@ export function browMechanics(db,pose,toAnchor,data){
   function calibrate(neutral,delta){
     const base=toAnchor(neutral)
     const result=['L','R'].map(side=>{
-      const ids=marks.map(i=>side==='L'?i:db.mirror[i])
+      const ids=marks.map(i=>side==='L'?i:mirrorVertex(db,i))
       const points=a=>ids.map(i=>[0,1,2].map(k=>1000*a[i*3+k]))
       const p=points(base)
       const indices=actions.map(id=>db.raw.indexOf(id+side))

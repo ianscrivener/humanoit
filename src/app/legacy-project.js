@@ -1,3 +1,4 @@
+import {savedEngine} from './studio-presets.js'
 import {identityKey,rigSignature,validateRig} from '../rig/schema.js'
 import {referenceSlots} from './reference-data.js'
 
@@ -18,6 +19,8 @@ async function verifiedRig(doc){
 // A fitted rig is a snapshot of the user's actual character. Preserve its
 // sources after unlocking the rig. Never guess an identity from the label.
 export async function recoverSources(project,donor){
+  savedEngine(project)
+  savedEngine(donor)
   if(project.version!==3||project.engine!=='epic'||!retired(project.preset)||
     donor.version!==3||donor.engine!==project.engine||donor.rig?.version!==1||
     project.attachments.body||project.attachments.face||

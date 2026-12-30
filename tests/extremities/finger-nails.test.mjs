@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {beds} from '../../src/extremities/nails.js'
+import {beds,nailBeds} from '../../src/epic/digits.js'
 import {digitControls,fingers,controlsFor} from '../../src/extremities/controls.js'
 import {fingerBeds} from '../../src/extremities/finger-nail-fit.js'
 import {fingerPlate} from '../../src/extremities/finger-nail-plate.js'
@@ -37,7 +37,7 @@ function fixture(ids=fingers){
   anchor.push(.11,.01,.02)
   nailMask.push(.6)
   const rest=Float32Array.from(anchor)
-  const body={engine:'epic',jointNames,jointBase,jointRotation,offsets,jointIds,anchor:rest,nailMask,triangles}
+  const body={nailBeds,engine:'epic',jointNames,jointBase,jointRotation,offsets,jointIds,anchor:rest,nailMask,triangles}
   const mesh=new T.Mesh()
   const features=new T.Float32BufferAttribute(new Float32Array(4*nailMask.length),4)
   nailMask.forEach((v,i)=>features.setW(i,v))
@@ -53,6 +53,26 @@ const enabled={fingerPlates:100,fingerPlateEdge:5,fingerPlateTaper:40}
 const color=p=>p.geometry.attributes.color.array
 const xyz=p=>p.geometry.attributes.position.array
 const differs=(a,b)=>a.some((x,i)=>x!==b[i])
+
+test('painted bed registration only moves the plate while contour fitting is on',t=>{
+  const {body,mesh,sync}=fixture(['index'])
+  t.after(()=>disposeFingerNails(mesh))
+  // Offset the painted edge on both sides while keeping the fitted pad fixed.
+  for(let i=0;i<body.nailMask.length-1;i++){
+    const x=i%13,y=Math.floor(i/13)%13
+    body.nailMask[i]=x>=4&&x<=11&&y>=2&&y<=11?.75:0
+  }
+  const maps=fingerBeds(body),before=sync(enabled).map(p=>xyz(p).slice())
+  const masks=maps.map(m=>m.maskValues)
+  for(const map of maps)map.maskValues=undefined
+  disposeFingerNails(mesh)
+  const legacy=sync(enabled)
+  legacy.forEach((p,i)=>assert.deepEqual(xyz(p),before[i]))
+  maps.forEach((m,i)=>m.maskValues=masks[i])
+  const fitted=sync({...enabled,fingerPlateContourFit:100})
+  fitted.forEach((p,i)=>assert.ok(differs(xyz(p),before[i])))
+  sync({...enabled,fingerPlateContourFit:0}).forEach((p,i)=>assert.deepEqual(xyz(p),before[i]))
+})
 
 test('the overlap check skips the supporting finger but detects other digits and the palm',t=>{
   const {mesh,sync}=fixture(['index'])
@@ -119,7 +139,7 @@ test('fingernails stay opt-in, respect an explicit zero and restore only their o
   assert.equal(features.array.at(-1),before.at(-1))
   assert.equal(sync(enabled,{shade:'wire'}),undefined)
   assert.deepEqual(features.array,before)
-  body.engine='other'
+  delete body.nailBeds
   assert.equal(sync(enabled),undefined)
   assert.equal(mesh.children.length,0)
 })
@@ -182,6 +202,76 @@ test('a rounded tip, narrow extension and cuticle form one closed shell across c
   for(const opt of [{},...['min','max'].map(k=>Object.fromEntries(limits.map(c=>[c.id,c[k]])))]){
     const plates=sync({...enabled,...opt})
     for(const p of plates)checkShell(p.geometry)
+  }
+  disposeFingerNails(mesh)
+})
+
+const reachOf=p=>Math.max(...Array.from({length:p.geometry.attributes.position.count},
+  (_,i)=>1000*p.geometry.attributes.position.getY(i)))
+
+test('a negative shared length trims every nail short of the fingertip',()=>{
+  const {sync,mesh}=fixture()
+  const whole=sync({...enabled,fingerPlateEdge:0}).map(reachOf)
+  const trimmed=sync({...enabled,fingerPlateEdge:-3})
+  assert.equal(trimmed.length,10)
+  for(const [i,p] of trimmed.entries()){
+    checkShell(p.geometry)
+    assert.ok(Math.abs(whole[i]-reachOf(p)-3)<.05,`${p.name} ends ${whole[i]-reachOf(p)} mm short`)
+  }
+  disposeFingerNails(mesh)
+})
+
+test('a trimmed edge lies close over the pad with its own pale margin',()=>{
+  const pads=[
+    [14,4,(x,y)=>y>14||Math.abs(x)>6?-Infinity:-1.5*(x/4)**2-.75*(y/14-.4)**2],
+    [17,5,(x,y)=>y>17.3-.12*x*x?-Infinity:-.058*x*x-.012*(y-8.5)**2]
+  ]
+  for(const [tip,radius,surface] of pads)for(const id of fingers)for(const side of ['left','right']){
+    const c=controlsFor({...enabled,fingerPlateEdge:-3},side,'fingerPlates')
+    const bed={surface,local:(x,y)=>[x,y],tip,radius}
+    const {geo,channels,thick}=fingerPlate({id,sign:side==='left'?1:-1},bed,c)
+    const {position:p,normal}=geo.attributes
+    let end=-Infinity,samples=0,pale=0
+    for(let i=0;i<p.count;i++)end=Math.max(end,1000*p.getY(i))
+    for(let i=0;i<p.count;i++){
+      const x=1000*p.getX(i),y=1000*p.getY(i)
+      if(y<end-1.5||normal.getZ(i)<.7||!Number.isFinite(surface(x,y)))continue
+      const above=1000*p.getZ(i)-surface(x,y)
+      assert.ok(above>.2&&above<thick+.5,`${side} ${id} stands ${above} mm above the pad`)
+      pale=Math.max(pale,channels[4*i])
+      samples++
+    }
+    assert.ok(samples>20)
+    assert.ok(pale>.2)
+    geo.dispose()
+  }
+})
+
+test('saved projects without a shared trim ignore a negative finger adjustment',()=>{
+  const {sync,mesh}=fixture()
+  const adjust=Object.fromEntries(fingers.map(id=>[id+'NailEdge',-4]))
+  const plain=sync({...enabled,fingerPlateEdge:0}).map(p=>xyz(p).slice())
+  for(const [i,p] of sync({...enabled,fingerPlateEdge:0,...adjust}).entries())
+    assert.ok(!differs(xyz(p),plain[i]),p.name)
+  disposeFingerNails(mesh)
+})
+
+test('a negative adjustment cannot snap a nail shorter when the shared edge crosses zero',()=>{
+  const {sync,mesh}=fixture(['thumb'])
+  const reach=edge=>reachOf(sync({...enabled,fingerPlateEdge:edge,thumbNailEdge:-4})[0])
+  const flush=reach(0),start=reach(-.1)
+  assert.ok(flush>start&&flush-start<.31,`first step trimmed ${flush-start} mm`)
+  assert.ok(reach(-2)<start)
+  disposeFingerNails(mesh)
+})
+
+test('trimming starts gradually below a flush edge',()=>{
+  const {sync,mesh}=fixture()
+  const flush=sync({...enabled,fingerPlateEdge:0}).map(p=>xyz(p).slice())
+  for(const [i,p] of sync({...enabled,fingerPlateEdge:-.1}).entries()){
+    const a=xyz(p)
+    assert.ok(differs(a,flush[i]),p.name)
+    assert.ok(a.every((v,j)=>Math.abs(v-flush[i][j])<.0002),p.name)
   }
   disposeFingerNails(mesh)
 })

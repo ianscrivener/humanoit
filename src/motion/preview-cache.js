@@ -61,7 +61,7 @@ function subdivisions({fps,hairKey,seated,streamed}){
 export function previewIndex(info,time){
   const n=subdivisions(info)
   const index=(Math.round(time*info.fps*n)%(info.count*n))/n
-  return n>1&&index<0?index+info.count:index
+  return index<0?index+info.count:index
 }
 
 // The renderer owns stable geometry. A single decoded sample can wait
@@ -138,6 +138,7 @@ export function openPreview(body,model,items,client,info,first,prepareOrder){
     frame.joints.set(sample.joints)
     frame.rotations.set(sample.rotations)
     frame.dynamics.loads=loads
+    frame.calfMotion=sample.calfMotion
     if(sample.feet){
       const {contact,digits}=sample.feet
       footPressure??=new Float32Array(body.anchor.length/3)
@@ -217,6 +218,7 @@ export function openPreview(body,model,items,client,info,first,prepareOrder){
   function stream(target,force,direction){
     const exact=force||!direction
     if(!exact)target%=period
+    if(target<0)target+=exact?info.count:period
     const request=(index,buffer)=>{
       requested=index;sent=performance.now()
       send(index,buffer,direction)
@@ -244,7 +246,8 @@ export function openPreview(body,model,items,client,info,first,prepareOrder){
     return frame
   }
   let presented=-1,catchingUp=false
-  function locks(target,force,direction){
+  // Local previews recycle one decoded buffer, whether they sample whole or half frames.
+  function localPose(target,force,direction){
     const exact=force||!direction
     if(target===shown){buffering=false;return force?frame:null}
     if(!queued||(!exact&&target===presented)){buffering=exact;return null}
@@ -252,11 +255,11 @@ export function openPreview(body,model,items,client,info,first,prepareOrder){
     const decoded=index*n,dir=direction<0?-1:1
     const lag=((target-decoded)*dir+count)%count
     const advance=((decoded-shown)*dir+count)%count
-    // The first sample is needed immediately for swapping models. Later,
+    // Playback needs the first sample immediately for swapping models. Later,
     // discard wrong-way prefetches and jump to a seek instead of showing a
     // stale pose. A slow but advancing decoder must still get to paint.
     const stale=!catchingUp&&(advance>count/2||lag>3)
-    const skip=shown!==-1&&lag!==0&&(exact||lag>count/2||stale)
+    const skip=lag!==0&&(exact||shown!==-1&&(lag>count/2||stale))
     let spare=buffer
     if(!skip){
       spare=apply(queued)
@@ -274,15 +277,7 @@ export function openPreview(body,model,items,client,info,first,prepareOrder){
     if(error)throw error
     const target=Math.round(time*fps)%count
     if(streamed||seated)return stream(target,force,direction)
-    if(n>1)return locks(target<0?target+count:target,force,direction)
-    if(!queued||target===shown)return force?frame:null
-    const buffer=apply(queued)
-    // Start preparing the next sample while the UI draws this one. If the
-    // tab stalls, skip directly ahead rather than queuing overdue draws.
-    queued=null
-    shown=target
-    send((target+1)%count,buffer)
-    return frame
+    return localPose(target<0?target+count:target,force,direction)
   }
   // Review starts paused at zero and requests exact source frames.
   // Use the seek path so even a late prefetched sample cannot stand in

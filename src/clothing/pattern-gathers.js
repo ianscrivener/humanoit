@@ -32,9 +32,32 @@ function profile(width,cut,pleat){
   }
 }
 
-function nearest(p,draft,chain,reach){
-  let best=reach*reach,index=-1,t=0
+function segments(draft,chain,reach){
+  const pad=reach*(1+1e-9)+1e-9
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity
+  for(const k of chain){
+    const q=draft[k]
+    x0=Math.min(x0,q.x);y0=Math.min(y0,q.y);x1=Math.max(x1,q.x);y1=Math.max(y1,q.y)
+  }
+  x0-=pad;y0-=pad;x1+=pad;y1+=pad
+  const size=Math.max(pad,1e-6)
+  const nx=Math.max(1,Math.min(256,Math.ceil((x1-x0)/size))),ny=Math.max(1,Math.min(256,Math.ceil((y1-y0)/size)))
+  const sx=nx/(x1-x0),sy=ny/(y1-y0)
+  const cells=Array.from({length:nx*ny},()=>[])
+  const column=x=>clamp(Math.floor((x-x0)*sx),0,nx-1),row=y=>clamp(Math.floor((y-y0)*sy),0,ny-1)
   for(let i=0;i<chain.length-1;i++){
+    const a=draft[chain[i]],b=draft[chain[i+1]]
+    const i0=column(Math.min(a.x,b.x)-pad),i1=column(Math.max(a.x,b.x)+pad)
+    const j0=row(Math.min(a.y,b.y)-pad),j1=row(Math.max(a.y,b.y)+pad)
+    for(let j=j0;j<=j1;j++)for(let k=i0;k<=i1;k++)cells[j*nx+k].push(i)
+  }
+  const none=[]
+  return p=>p.x<x0||p.x>x1||p.y<y0||p.y>y1?none:cells[row(p.y)*nx+column(p.x)]
+}
+
+function nearest(p,draft,chain,reach,candidates){
+  let best=reach*reach,index=-1,t=0
+  for(const i of candidates(p)){
     const a=draft[chain[i]],b=draft[chain[i+1]]
     const u=b.x-a.x,v=b.y-a.y,x=p.x-a.x,y=p.y-a.y
     const f=clamp((x*u+y*v)/(u*u+v*v||1),0,1)
@@ -67,10 +90,10 @@ export function gatherSeams(mesh,draft,pairs,gathers){
     const a=chain(ease.side==='a'?0:1),b=chain(ease.side==='a'?1:0)
     const panel=panelIds[a[0]],width=length(b)/ease.count,cut=length(a)/ease.count
     const shape=profile(width,Math.max(width,cut),ease.profile==='pleat')
-    const rise=Math.min(ease.reach*.35,cut*350)
+    const rise=Math.min(ease.reach*.35,cut*350),candidates=segments(draft,a,ease.reach)
     for(let i=0;i<draft.length;i++){
       if(panelIds[i]!==panel)continue
-      const hit=nearest(draft[i],draft,a,ease.reach)
+      const hit=nearest(draft[i],draft,a,ease.reach,candidates)
       if(!hit)continue
       const {index:k,t,mm}=hit,weight=1-smooth(0,ease.reach,mm)
       // Nearby gathers can meet at a corner. Never add their displacements

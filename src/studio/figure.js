@@ -1,3 +1,4 @@
+import {bodyFrameScore} from '../character/body-controls.js'
 import {updateAnimeUniforms} from './anime-lighting.js'
 import {updateSkinHighlights} from '../skin/material.js'
 import {resolvePipeline} from './preview-pipelines.js'
@@ -8,10 +9,12 @@ import {garmentMeshes} from './garment-meshes.js'
 import {neckSurface} from '../portrait/anime-neck.js'
 import {createToeRefinement} from '../extremities/toe-refinement.js'
 import {createFootDetail,coveredFootDetail} from '../extremities/foot-detail.js'
+import {updateCalfRelief} from '../extremities/calf-relief.js'
 import {createHandDetail,raisedFingernails} from '../extremities/hand-detail.js'
 import {syncToePlates,disposeToePlates,recolorToePlates} from '../extremities/toe-plates.js'
 import {syncFingerNails,disposeFingerNails,recolorFingerNails} from '../extremities/finger-nails.js'
 import {expand,normals} from '../math/mesh.js'
+import {flowShading} from '../character/surface-flow.js'
 import {contactSurface} from './contact-surface.js'
 import {knitNormals} from './base-layer.js'
 import {eyePreview} from '../portrait/eye-preview.js'
@@ -21,6 +24,7 @@ import * as T from 'three'
 import {fiberShadows} from '../portrait/fiber-shadow.js'
 import {createPortrait} from '../portrait/index.js'
 import {createWardrobe} from '../wardrobe/index.js'
+import {garmentSupport} from '../clothing/support.js'
 import {createSkirt} from '../skirt/index.js'
 import {createSurface,studioLook} from './fabric.js'
 import {inheritSource} from './material-slots.js'
@@ -45,14 +49,15 @@ export function isDynamicFrame(frame){
 
 export function updateBodyBounds(geometry,frame,editing=false){
   geometry.computeBoundingBox()
+  const position=geometry.attributes.position
   if(editing||frame.preview||frame.blendPreview){
     geometry.boundingBox.getBoundingSphere(geometry.boundingSphere??=new T.Sphere())
-  }else if((frame.routinePreview||frame.facePlayback)&&!geometry.morphAttributes.position){
+  }else if(!geometry.morphAttributes.position&&position?.isBufferAttribute&&position.itemSize===3&&position.array instanceof Float32Array){
     // Keep the same tight picking sphere as computeBoundingSphere without
     // its second bounding-box scan. Body positions are packed XYZ triples.
     const sphere=geometry.boundingSphere??=new T.Sphere()
     const {x,y,z}=geometry.boundingBox.getCenter(sphere.center)
-    const p=geometry.attributes.position.array
+    const p=position.array
     let radius2=0
     for(let i=0;i<p.length;i+=3){
       const dx=x-p[i],dy=y-p[i+1],dz=z-p[i+2]
@@ -63,10 +68,10 @@ export function updateBodyBounds(geometry,frame,editing=false){
 }
 
 export async function createFigure(body) {
-  let seatNormals
+  let smoothKnit,seatNormals
   const geometry=new T.BufferGeometry()
   geometry.setIndex(new T.BufferAttribute(body.triangles||body.indices,1))
-  const surface=await createSurface(body,{studio:true}),smoothKnit=knitNormals(body)
+  const surface=await createSurface(body,{studio:true})
   // The UV baker compiles fabricGLSL separately and retains the export layer.
   surface.material.defines.STUDIO_PREVIEW=1
   // A viewport-only sculpt material. The fitted material stays ready for UV baking.
@@ -142,6 +147,7 @@ export async function createFigure(body) {
     return true
   }
   function fittedNormals(source,tailored){
+    smoothKnit??=knitNormals(body)
     const normals=smoothKnit(source)
     if(!tailored||body.engine!=='epic')return normals
     seatNormals??=knitNormals(body,true)
@@ -169,9 +175,11 @@ export async function createFigure(body) {
       illustratedHair.present(true)
     }
   }
+  const shadeFlow=flowShading(body)
   function setSurface(m){
     if(anime?.group.visible)anime.surface(m)
-    for(const [key,src] of [['position',m.positions],['normal',m.normals]]){
+    const shading=shadeFlow?shadeFlow(m.positions,m.normals):m.normals
+    for(const [key,src] of [['position',m.positions],['normal',shading]]){
       if(!geometry.attributes[key])geometry.setAttribute(key,new T.BufferAttribute(src,3).setUsage(T.DynamicDrawUsage))
       else {geometry.attributes[key].array=src;geometry.attributes[key].needsUpdate=true}
     }
@@ -194,6 +202,7 @@ export async function createFigure(body) {
   let hands,handKey,handRest
   function update(m,look=studioLook,contactOnly=false){
     surface.uniforms.shinDefinition.value=m.shinDefinition??0
+    updateCalfRelief(surface.uniforms,m)
     const settings=body.engine==='epic'&&coveredFootDetail(look.footDetail,m.digits)
     if(settings&&settings!==look.footDetail)look={...look,footDetail:settings}
     const key=settings&&Object.keys(settings).length?JSON.stringify(settings):''
@@ -222,14 +231,18 @@ export async function createFigure(body) {
       detailPositions??=new Float32Array(m.positions.length)
       detailNormals??=new Float32Array(m.normals.length)
       detailPositions.set(m.positions)
-      detail?.update({positions:detailPositions,digits:m.digits,time:performance.now()*.001,pressure:m.footPressure??m.dynamics?.pressure,covered:look.fittedStockings||look.closedFootwear})
+      detail?.update({positions:detailPositions,digits:m.digits,time:performance.now()*.001,
+        seatMask:m.seatMask,pressure:m.footPressure??m.dynamics?.pressure,covered:look.fittedStockings||look.closedFootwear})
       if(hands?.displaced)hands.update({positions:detailPositions,normal:m.normals})
+      // Face playback already computed exact welded normals. Contact
+      // and simulation can replace them while retaining the face flag.
+      const faceOnly=m.facePlayback&&!m.garmentPressure&&!m.dynamics&&!m.refinement
       if(hands?.displaced){
         // The hand and foot patches are disjoint. Keep authored normals
         // on the rest of the body, including simulated contact surfaces.
         detail?.shade(detailPositions,m.normals,detailNormals)
         hands.shade(detailPositions,detail?detailNormals:m.normals,detailNormals)
-      }else if(look.bodyEditing||isDynamicFrame(m))detail.shade(detailPositions,m.normals,detailNormals)
+      }else if(look.bodyEditing||isDynamicFrame(m)||faceOnly)detail.shade(detailPositions,m.normals,detailNormals)
       else normals(detailPositions,body.triangles,detailNormals)
       m={...m,positions:detailPositions,normals:detailNormals}
     }
@@ -262,7 +275,7 @@ export async function createFigure(body) {
     mesh.material=sculpt?clay:surface.material
     if(sculpt)plainClay(look)
     const mode=look.shade==='rig'?'clay':look.shade
-    const frame=body.engine==='epic'?-m.values[28]*.5:m.values.frame*.01
+    const frame=bodyFrameScore(body,m)
     const covered=look.showHair===false||dressed&&look.head&&look.head!=='none'
     const options=portrait&&{...look,mode,frame,hair:covered?'none':look.hair,skin:new T.Color(look.skin),hairColor:new T.Color(look.hairColor)}
     const dirty=portrait?.update(m,options)
@@ -274,7 +287,8 @@ export async function createFigure(body) {
     surface.update(look,dirty||first?portrait?.tint:null,!!custom,m.head??m.rest?.head??null)
     syncDigits(m,look)
     if(skirt){
-      skirt.group.visible=dressed&&!!look.skirt&&(!look.bottom||look.bottom==='none')
+      skirt.group.visible=dressed&&!!look.skirt&&(!look.bottom||look.bottom==='none')&&
+        garmentSupport(body,m,{type:'skirt'}).status==='available'
       if(skirt.group.visible)skirt.update(m,{mode,color:new T.Color(look.shorts),trim:new T.Color(look.trim),length:look.skirtLength*.01})
     }
     wardrobe?.update(m,look)

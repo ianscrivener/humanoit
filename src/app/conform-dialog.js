@@ -1,6 +1,7 @@
 import {isRigged,lockMessage} from '../rig/schema.js'
 import {writeCharacterFile} from '../epic/package-writer.js'
 import {confirmExport} from './download.js'
+import {characterNotice} from '../character/export-source.js'
 import './conform.css'
 import {slots} from '../conform/topology.js'
 import {readGeometry} from '../conform/geometry.js'
@@ -21,9 +22,10 @@ export async function conformDialog(ctx,modal,first){
   const run=button('Conform',apply,'Check','primary')
   const cancel=button('Cancel',close,'','secondary')
   const save=button('Template meshes',()=>guard(async()=>{
-    if(!await confirmExport())return message('Download cancelled.')
+    const notice=characterNotice(ctx.runtime.root,ctx.s,'templates')
+    if(notice&&!await confirmExport(notice))return message('Download cancelled.')
     const {bytes,suffix,type}=await writeCharacterFile(ctx,'templates')
-    if(!await download(bytes,slug(ctx.s.name)+suffix,type))return message('Download cancelled.')
+    if(!await download(bytes,slug(ctx.s.name)+suffix,type,{covered:!!notice,kind:notice}))return message('Download cancelled.')
     message('Six neutral OBJ meshes saved in centimetres.')
   },'Preparing neutral templates…'),'Download','secondary')
   const subtitle=info('Edit a neutral template in your 3D tool, then open the matching OBJ or GLB here. Keep its polygon layout.')

@@ -48,6 +48,7 @@ export const fidelityControls=[
   ...localCut,
   range('Beard','beardStubbleShade','Five o’clock shadow',45),
   color('Mustache','mustacheColor','Mustache color','#392322'),
+  range('Mustache','mustacheCenterFill','Center fill',0),
   flag('Mustache','mustacheLinked','Use beard color and finish',true),
   color('Peach fuzz','fuzzColor','Fuzz color','#d7b79c'),
   range('Peach fuzz','fuzzDensity','Density',25),
@@ -101,7 +102,7 @@ export function validateFidelity(look){
 // artist brushwork, upper face and fuzz.
 const trim={...Object.fromEntries(localCut.map(c=>[c.id,c.default])),
   beardCheeks:80,beardChin:100,beardSoulPatchDensity:-1,beardMustache:85,
-  beardMustacheDensity:-1,mustacheLengthMm:-1,beardTaper:0,mustacheTaper:0}
+  beardMustacheDensity:-1,mustacheCenterFill:0,mustacheLengthMm:-1,beardTaper:0,mustacheTaper:0}
 export const beardPresets={
   Bare:{...trim,beardDensity:0,beardLengthMm:0},
   Shaved:{...trim,beardDensity:85,beardLengthMm:0},

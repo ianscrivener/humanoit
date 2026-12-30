@@ -47,8 +47,14 @@ export function hostedDownload(env,manifest){
   }
   const objects=hostedObjects(config,item.file)
   if(env.HUMANOIT_CHARACTER_MANIFEST){
-    objects.character=characterHost(JSON.parse(env.HUMANOIT_CHARACTER_MANIFEST),
-      (key,method)=>bucketObject(config,key).request(method))
+    // Pre-upgrade tabs can start new workers long after loading the old
+    // mesh. Keep their named pose inputs and digest URLs together.
+    const original=JSON.parse(env.HUMANOIT_CHARACTER_MANIFEST)
+    const current=env.HUMANOIT_FITTED_CHARACTER_MANIFEST?JSON.parse(env.HUMANOIT_FITTED_CHARACTER_MANIFEST):original
+    const read=(key,method)=>bucketObject(config,key).request(method)
+    const legacy=characterHost(original,read)
+    const fitted=characterHost(current,read,'/character/fitted/')
+    objects.character=(req,res,next)=>req.url.startsWith('/character/fitted/')?fitted(req,res,next):legacy(req,res,next)
   }
   return objects
 }

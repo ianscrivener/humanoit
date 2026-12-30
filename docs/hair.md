@@ -2,6 +2,12 @@
 
 Open **Hair → Hairstyle → Library** and choose a style. **Edit hairstyle** opens the strand controls. If the hair covers the screen while you work, hold <kbd>Alt</kbd> and drag to orbit.
 
+The built-in **Short side part**, **Crew cut**, **Buzz cut** and **Slicked back** work on any starter without extra packages. These are procedural designs with no research-only hair dependency. With MCP, call `humanoit_list_hairstyles` and pass the current revision as `expected` to `humanoit_apply_hairstyle`. The four IDs are `preset:sidePart`, `preset:crew`, `preset:buzz` and `preset:slickBack`.
+
+## Convert a wig mesh into strands
+
+Hair Studio runs the [AnyHair v1.3.0 solver](../public/hair-solver/NOTICE.txt) in the browser for mesh conversions. The solver works locally without a Companion installation. Existing solved hairstyles keep their stored curves and lock IDs. To compare a fresh solve, work on a copy. Solving again replaces the guides and their edits.
+
 ## Reconstruct guide curves from reference views
 
 The [reference guide workflow](../skills/humanoit-hair/references/photo.md#reconstruct-a-reference-hairstyle) uses the source checkout and a separately built local GroomLab core. It produces an editable .hair file. Import it under **Hair → Hairstyle → Library**. The browser and Companion can use the resulting design without the native solver.

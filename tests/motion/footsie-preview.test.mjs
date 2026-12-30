@@ -52,6 +52,23 @@ for(const length of [5,17])test(length+' s standing capture preserves its 24 Hz 
   assert.deepEqual(sample(0).feet,sample(length).feet)
 })
 
+test('the live body and motion worker key only the nail beds used by the foot solver',async t=>{
+  globalThis.document={baseURI:'http://localhost/'}
+  t.after(()=>{delete globalThis.document})
+  const ctx=actor(),body=ctx.runtime.root
+  const toes=[{side:'left',id:'bigtoe',jointName:'tip',bed:[9,25,0,7,4,4]}]
+  body.nailBeds={toes,fingers:[]}
+  for(const template of ['standard','Sitting','Footsie']){
+    const input=structuredClone(previewInput(ctx,template))
+    const key=await previewBodyKey(input)
+    assert.equal(await previewBodyKey({...input,body}),key,template)
+    if(template==='standard')continue
+    assert.deepEqual(input.body.nailBeds,{toes})
+    input.body.nailBeds.toes[0].bed[1]++
+    assert.notEqual(await previewBodyKey(input),key)
+  }
+})
+
 test('fitted Footsie worker receives DNA axes, explicit zero locks and dynamics without keying on skin colour',async t=>{
   globalThis.document={baseURI:'http://localhost/'}
   t.after(()=>{delete globalThis.document})
@@ -70,6 +87,15 @@ test('fitted Footsie worker receives DNA axes, explicit zero locks and dynamics 
   assert.equal(standard.state.digits.left.heelSoftness,86)
   assert.equal(standard.state.digits.right.toeGather,undefined)
   assert.equal(standard.body.weights,undefined)
+  Object.assign(ctx.model.rest,{calfOffsets:[{medial:-.04,lateral:0,soleus:.02},null],
+    calfPadding:[.3,0],calfCore:Float32Array.of(.1,.2,.3)})
+  Object.assign(ctx.s.digits.left,{calfResponse:80,calfStiffness:70})
+  const baked=structuredClone(previewInput(ctx,'standard'))
+  for(const field of ['calfOffsets','calfPadding','calfCore'])
+    assert.deepEqual(baked.model.rest[field],ctx.model.rest[field])
+  assert.equal(baked.state.digits.left.calfStiffness,70)
+  ctx.s.digits.left.calfStiffness=-45
+  assert.notEqual(await previewBodyKey(baked),await previewBodyKey(previewInput(ctx,'standard')))
 })
 
 test('decoded pressure, pose and load follow the contact patch through reverse seeks without retaining a previous footprint',t=>{

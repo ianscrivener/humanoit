@@ -36,7 +36,9 @@ export function addNailControls({shape,hands,fingers,feet,toes,labels,digitContr
   const first=digitControls.length
   const nail=(id,label,min,max,unit,step)=>shape(hands,'Nails',id,label,min,max,unit,step)
   nail('fingerPlates','Raised fingernails',0,100,'%',100)
-  nail('fingerPlateEdge','Free edge',0,15,'mm',.1)
+  nail('fingerPlateContourFit','Fit actual nail-bed outline',0,100,'%',100)
+  // Below zero the plate ends short of the fingertip.
+  nail('fingerPlateEdge','Free edge',-5,15,'mm',.1)
   nail('fingerPlateTaper','Tip taper',0,100)
   nail('fingerPlateArch','Transverse arch',-60,80)
   nail('fingerPlateCurve','Lengthwise curve',-70,80)

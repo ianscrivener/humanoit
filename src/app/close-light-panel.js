@@ -97,6 +97,12 @@ export function closeLightPanel(ctx){
       else delete s.look.backdrop
     },'commit',{panel:true})),
     look.backdrop&&nixiePicker(ctx,'Backdrop color',()=>ctx.s.look.backdrop,
-      (value,phase)=>ctx.edit(s=>s.look.backdrop=value,phase))
+      (value,phase)=>{
+        const live=phase==='drag'&&!ctx.motion.active
+        ctx.edit(s=>{
+          s.look.backdrop=value
+          if(live)ctx.stage.previewBackdrop(value)
+        },phase,{scene:!live})
+      })
   ],!!look.backdrop))
 }

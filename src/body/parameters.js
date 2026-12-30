@@ -54,6 +54,9 @@ export const controls = Object.freeze(
     list.map(([id, label]) =>
       Object.freeze({
         id,
+        measure: id,
+        metric: id === 'height',
+        ...(id === 'frame' ? { frameScale: 0.01 } : {}),
         label,
         group,
         min: id === 'height' ? 145 : -100,

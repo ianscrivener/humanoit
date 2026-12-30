@@ -1,4 +1,5 @@
 import {predict} from '../character/student.js'
+import {balanceSkinRow} from '../character/skin-balance.js'
 import {direct,readComponent} from '../character/direct.js'
 import {readRuntime} from '../epic/package-reader.js'
 // Shape-dependent skinning weights for the full 54,412-vertex body. Load the
@@ -78,6 +79,7 @@ export function skinForShape(data){
       let sum=0
       for(let k=first;k<end;k++)sum+=weights[k]
       for(let k=first;k<end;k++)weights[k]/=sum
+      if(data.skinBalance)balanceSkinRow(data.originMesh,data.originJoints,i,ids,weights,first,end)
       offsets[i+1]=end
     }
     result={offsets,jointIds:ids.subarray(0,end),weights:weights.subarray(0,end)}

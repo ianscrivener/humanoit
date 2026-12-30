@@ -353,23 +353,24 @@ export function exportGroomAlembic(groom: GroomBuffers, guidesOnly = false): Blo
 
 // Static facial curves are already in the character GLB coordinate system.
 // Keep the authored IDs, widths and groups instead of creating scalp guides.
-export function exportFaceAlembic(data: StrandPayload): Blob {
+export function exportFaceAlembic(data: StrandPayload, scale = 1): Blob {
   const w = new OgawaWriter();
   return finishGroom(w, [writeCurveObject(w, 'FaceFibers', data)],
-    '_ai_Application=Humanoit;_ai_Description=Static facial curves (m Y up)');
+    '_ai_Application=Humanoit;_ai_Description=Static facial curves (m Y up)', scale);
 }
 
-function finishGroom(w: OgawaWriter, children: ReturnType<typeof writeCurveObject>[], archiveInfo?: string): Blob {
+function finishGroom(w: OgawaWriter, children: ReturnType<typeof writeCurveObject>[], archiveInfo?: string, scale = 1): Blob {
   const version = w.compound('.userProperties', [
     w.leaf('groom_version_major', POD_INT16, 1, i16LE(1)),
     w.leaf('groom_version_minor', POD_INT16, 1, i16LE(5)),
   ]);
-  const ident = new Float64Array(16);
-  ident[0] = ident[5] = ident[10] = ident[15] = 1.0;
+  const matrix = new Float64Array(16);
+  matrix[0] = matrix[5] = matrix[10] = scale;
+  matrix[15] = 1.0;
   const xform = w.compound('.xform', [
     w.leaf('.inherits', POD_BOOL, 1, new Uint8Array([1])),
     w.leaf('.ops', POD_UINT8, 1, new Uint8Array([0x30])),
-    w.leaf('.vals', POD_F64, 16, asBytes(ident)),
+    w.leaf('.vals', POD_F64, 16, asBytes(matrix)),
     version,
   ], XFORM_SCHEMA);
 

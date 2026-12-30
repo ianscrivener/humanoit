@@ -7,7 +7,7 @@ const required=[...aliases,'body.student','face.student','skinning.student','det
 
 // Only a release manifest supplied by the operator can enable this endpoint.
 // No client input is used as an object key.
-export function characterHost(manifest,fetchObject){
+export function characterHost(manifest,fetchObject,prefix='/character/'){
   const {version,revision,files}=manifest
   if(version!==1||!files||revision!==hash(JSON.stringify(files))||required.some(k=>!Object.hasOwn(files,k)))
     throw Error('Incomplete character release.')
@@ -17,12 +17,12 @@ export function characterHost(manifest,fetchObject){
        !Number.isSafeInteger(pin?.bytes)||pin.bytes<1||pin.bytes>64000000||
        typeof pin.sha256!=='string'||!/^[a-f0-9]{64}$/.test(pin.sha256)||
        Object.keys(pin).length!==2)throw Error('Invalid character release file.')
-    routes.set('/character/'+pin.sha256,pin)
-    if(aliases.has(name))routes.set('/character/'+name,pin)
+    routes.set(prefix+pin.sha256,pin)
+    if(aliases.has(name))routes.set(prefix+name,pin)
   }
   const index=Buffer.from(JSON.stringify({version,revision,files}))
   return async function serve(req,res,next){
-    const path=req.url.split('?')[0],json=path==='/character/manifest.json'
+    const path=req.url.split('?')[0],json=path===prefix+'manifest.json'
     const pin=routes.get(path)
     if(!json&&!pin)return next()
     res.setHeader('Cache-Control','no-store')

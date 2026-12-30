@@ -1,3 +1,4 @@
+import {fittedHeadScale} from './scale.js'
 // Absolute offsets from the fitted identity in the welded template frame (mm).
 // The kernels have finite support. Solve all handles together so overlaps
 // honour both edited targets and zero-displacement pins in the final mesh.
@@ -144,7 +145,7 @@ export function storeLidTravel(db,anchor,close,patches,target,receiver){
 }
 
 export function bindLidTravel(db,eyes,state,settings){
-  const strength=clamp(settings.globalDelta??1,0,2)*clamp(settings.detailScale??1,0,2)*clamp(settings.scale??1,.75,1.3)
+  const strength=clamp(settings.globalDelta??1,0,2)*clamp(settings.detailScale??1,0,2)*fittedHeadScale(settings.scale)
   if(!strength)return
   for(const eye of ['eye_L','eye_R']){
     const index=db.byName[eye]?.index

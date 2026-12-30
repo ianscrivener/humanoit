@@ -1,26 +1,20 @@
 import {launcher,saveAs,unsavedChanges} from './nixie/project-dialogs.js'
 import {bundle,readProject,needsPrivateCopy,listProjects,rememberSavedProject,normalizeProject,saveOutfit,forkProjectHistory} from './storage.js'
+import {savedEngine} from './studio-presets.js'
 import {engineFor,openPreset} from './runtime.js'
 import {resetPoint} from './reset.js'
 import {thumbnail} from './photo.js'
 import {projectStore,recordVisit} from './project-catalog.js'
 import {projectAutosave} from './project-autosave.js'
 import {assistantRecovery} from './assistant-recovery.js'
-const selection='humanoit.workspace'
+import {freeze,sameValue} from './snapshots.js'
+import {readTabWorkspace,rememberTabWorkspace} from './workspace-identity.js'
 
 export function previousWorkspace(){
-  // Each tab should reopen its own file if another tab selects a different one.
-  try{
-    const value=history.state?.workspace??JSON.parse(localStorage.getItem(selection))
-    if(value?.file&&value.folderId!==projectStore.id)return null
-    return value
-  }catch{return null}
+  return readTabWorkspace(history.state)
 }
 function select(value,recoveryKey){
-  try{
-    if(value)localStorage.setItem(selection,JSON.stringify(value))
-    else localStorage.removeItem(selection)
-  }catch{}
+  rememberTabWorkspace(value)
   const entry=value?{workspace:value}:null
   if(entry&&!value.closed&&history.state?.wizardOpen)entry.wizardOpen=true
   if(entry&&recoveryKey)entry.assistantRecovery=recoveryKey
@@ -40,19 +34,18 @@ export async function readWorkspaceProject(file,library,folderId=projectStore.id
 
 // Compare at project transitions and committed assistant edits. Solver output
 // is derived when targets are pinned. Camera navigation is not a character edit.
-function fingerprint(state){
-  const {solved,...doc}=state
-  if(!Object.keys(state.targets).length)doc.solved=solved
-  return JSON.stringify(doc)
-}
+const solvedOf=state=>Object.keys(state.targets).length?undefined:state.solved
+const sameDocument=(a,b)=>sameValue(a,b,'solved')&&sameValue(solvedOf(a),solvedOf(b))
 export function projectWorkspace(ctx){
   const clean=new WeakMap()
-  const dirty=signature=>!!ctx.origin?.migration||clean.has(ctx.origin)&&(signature??fingerprint(ctx.s))!==clean.get(ctx.origin)
-  const recovery=assistantRecovery(ctx,workspace,dirty,fingerprint)
-  const autosave=projectAutosave(ctx,()=>projectStore,recovery,fingerprint,bundle,commitAuto)
+  let lastDocument
+  const documentSnapshot=state=>(lastDocument=freeze(state,lastDocument))
+  const dirty=signature=>!!ctx.origin?.migration||clean.has(ctx.origin)&&!sameDocument(signature??ctx.s,clean.get(ctx.origin))
+  const recovery=assistantRecovery(ctx,workspace,dirty,documentSnapshot,sameDocument)
+  const autosave=projectAutosave(ctx,()=>projectStore,recovery,documentSnapshot,bundle,commitAuto,sameDocument)
   function mark(base=ctx.s){
     autosave.cancel()
-    clean.set(ctx.origin,fingerprint(base))
+    clean.set(ctx.origin,documentSnapshot(base))
     recovery.discard(ctx.origin)
   }
   function workspace(){
@@ -79,14 +72,14 @@ export function projectWorkspace(ctx){
     Object.assign(origin,{state:snapshot,id:saved.id,updated:saved.updated,file:saved.file,
       version:saved.version,folder,folderId})
     delete origin.migration
-    clean.set(origin,fingerprint(snapshot))
+    clean.set(origin,documentSnapshot(snapshot))
     const newer=dirty()
     if(newer)recovery.changed(true)
     else recovery.discard(origin)
     await remember()
     if(newer||dirty()){
       if(background){
-        await recovery.ensure(fingerprint(ctx.s))
+        await recovery.ensure(documentSnapshot(ctx.s))
         return
       }
       await recovery.flush()
@@ -254,6 +247,7 @@ export function projectWorkspace(ctx){
     assistantSignal?.throwIfAborted()
     if(session===active)return true
     const next=session.parked
+    savedEngine(next.state)
     if(!closing&&ctx.hairPreview)throw Error('Apply or leave the hairstyle preview before switching projects.')
     if(!closing&&!ctx.clothing.confirmReplace())return false
     autosave.cancel()
@@ -286,10 +280,10 @@ export function projectWorkspace(ctx){
   function switchTo(session,assistantSignal){
     if(session===active)return true
     if(!sessions.includes(session))return false
-    return ctx.task('Switching project…',()=>switchSession(session,false,assistantSignal))
+    return ctx.task('Switching project…',()=>switchSession(session,false,assistantSignal),assistantSignal)
   }
   function open(row,assistantSignal){
-    const {fresh,file,id,preset,external,folderId=projectStore.id}=row
+    const {fresh,file,id,preset,external,community,folderId=projectStore.id}=row
     const match=projects().find(p=>file&&p.file===file&&p.folderId===folderId||id&&p.id===id)
     if(match)return switchTo(match.session,assistantSignal)
     if(external)return ctx.importAny(external)
@@ -302,10 +296,16 @@ export function projectWorkspace(ctx){
         ctx.saved=await listProjects()
         const item=ctx.saved.find(saved=>saved.id===id)
         if(!item)throw Error('Browser save unavailable. Refresh the project list.')
-        const state=normalizeProject(item.state,(await engineFor(item.state.engine)).library)
+        const state=normalizeProject(item.state,(await engineFor(savedEngine(item.state))).library)
         return activate({state,id})
       }
-      const engine=row.engine||ctx.s.engine
+      if(community){
+        const {communityCharacter}=await import('./community.js')
+        const item=await communityCharacter(community)
+        const state=normalizeProject(item.state,(await engineFor('epic')).library)
+        return activate({state,tab:'Body',sub:'Params'})
+      }
+      const engine=Object.hasOwn(row,'engine')?savedEngine(row):ctx.s.engine
       const state=await openPreset(preset,engine,(await engineFor(engine)).library,{onWarning:message=>ctx.notify(message,true)})
       if(fresh){
         const used=new Set(projects().map(p=>p.name))
@@ -313,7 +313,7 @@ export function projectWorkspace(ctx){
         for(let i=2;used.has(state.name);i++)state.name='Untitled '+i
       }
       return activate({state,fresh,tab:'Body',sub:'Params'})
-    })
+    },assistantSignal)
   }
   const fresh=()=>open({fresh:true})
   function show(closed=false){
@@ -357,5 +357,9 @@ export function projectWorkspace(ctx){
     const renaming=input?.matches('.project-name')&&input.value.trim()&&input.value.trim()!==ctx.s.name
     if(dirty()||renaming||ctx.hairPreview||ctx.clothing.hasDraft()||sessions.some(s=>s.parked?.modified)){e.preventDefault();e.returnValue=true}
   })
-  return {finishMigration,get folderId(){return projectStore.id},show,close,save,saveProject,checkpoint,queueSave:autosave.queueSave,cancelAutosave:autosave.cancel,guard,fresh,mark,remember,dirty,recovery,projects,switchTo,open,activate,forget}
+  return {finishMigration,get folderId(){return projectStore.id},get projectsAccess(){
+    if(!projectStore)return null
+    const {connected,source=connected===undefined?'local':null}=projectStore
+    return {source,writable:connected!==false}
+  },show,close,save,saveProject,checkpoint,queueSave:autosave.queueSave,cancelAutosave:autosave.cancel,guard,fresh,mark,remember,dirty,recovery,projects,switchTo,open,activate,forget}
 }

@@ -1,3 +1,4 @@
+import {bodyControl} from '../character/body-controls.js'
 import {gluteControls,gluteSettings} from '../epic/glutes.js'
 import {breastControls,breastSettings,physicsControls,physicsSettings} from '../epic/breasts.js'
 import {button,choose,div,fmt,slider,span,toggle} from './ui.js'
@@ -29,9 +30,15 @@ export function torsoPanel(ctx,measurements,pin,factor,lower){
     }
   }),'RotateCcw','link','Reset '+label.toLowerCase()+' shape for the selected side')
   const readings=span('breast-readings')
+  const measures=lower?[['hips','Hips'],['waist','Waist']]:[['chest','Chest'],['bustSpan','Bust span']]
   function updateReadings(){
-    const value=i=>fmt((ctx.stage.model?.values??ctx.model.values)[i]*factor[ctx.units],2)+' '+ctx.units
-    readings.textContent=lower?'Hips '+value(7)+'  ·  Waist '+value(4):'Chest '+value(1)+'  ·  Bust span '+value(2)
+    const values=ctx.stage.model?.values??ctx.model.values
+    readings.textContent=measures.flatMap(([measure,label])=>{
+      const control=bodyControl(ctx.body,measure,{metric:true})
+      if(!control||!Number.isFinite(values[control.id]))return []
+      return label+' '+fmt(values[control.id]*factor[ctx.units],2)+' '+ctx.units
+    }).join('  ·  ')
+    readings.hidden=!readings.textContent
   }
   ctx.watch(()=>{
     const scope=shape=>side==='both'?shape:shape?.[side]
@@ -50,11 +57,12 @@ export function torsoPanel(ctx,measurements,pin,factor,lower){
       if(result)s.detail[key]=result
       else delete s.detail[key]
     },phase,{torso:key,updateReadings})
-    const tape=lower?(c.id==='high'?8:7):c.id==='spacing'?2:c.id==='lift'?23:1
+    const measure=lower?(c.id==='high'?'seat':'hips'):c.id==='spacing'?'bustSpan':c.id==='lift'?'shoulderToApex':'chest'
+    const tape=bodyControl(ctx.body,measure,{metric:true})
     const row=slider(ctx,c,read,set,{
       inspect:{side},aria:label+' '+c.label.toLowerCase(),tip:c.tip,ends:ctx.showEnds,
       actual:()=>side==='both'&&get('left',c.id)!==get('right',c.id)?'Mixed':'',
-      hover:on=>ctx.hoverTape(on?tape:null),saved:s=>sides.map(k=>s.detail[key]?.[k]?.[c.id]??0),
+      hover:tape?on=>ctx.hoverTape(on?tape.id:null):null,saved:s=>sides.map(k=>s.detail[key]?.[k]?.[c.id]??0),
       restore:base=>ctx.edit(s=>{
         const shape=s.detail[key]??={}
         for(const k of sides)(shape[k]??={})[c.id]=base.detail[key]?.[k]?.[c.id]??0

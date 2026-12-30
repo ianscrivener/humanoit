@@ -30,7 +30,7 @@ export async function bake({body,model,state,items,template,fit,cuff,db,start,en
   for(let i=first;i<end;i++){
     const t=i/fps
     const tools={...prepareContacts({items},layerFor,model),cuff,contactTime:(i-first)*1000/fps}
-    const frame=sim.step(actor.pose(i<0?length+t:t),state.dynamics,tools,t)
+    const frame=sim.step(actor.forDynamics(i<0?length+t:t),state.dynamics,tools,t)
     const layers=[],meshes=[]
     for(const item of garments){
       let g=instances.get(item.id)

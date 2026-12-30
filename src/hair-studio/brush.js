@@ -26,7 +26,7 @@ function entry(x,y,dx,dy,r,length){
 }
 
 export function cutSweep(projection,start,radius,zone=0,reach=.03,guideFilter){
-  const {points:p,perspective,depth,fibers,base,zones,w,h}=projection
+  const {points:p,perspective,depth,fibers,base,zones,w,h,tiles}=projection
   const {times,ids}=fibers,front=hairLayer(projection),hits=new Map()
   let last
   return end=>{
@@ -37,7 +37,9 @@ export function cutSweep(projection,start,radius,zone=0,reach=.03,guideFilter){
     const cos=length?dx/length:1,sin=length?dy/length:0
     const left=Math.min(from.x,end.x)-radius,right=Math.max(from.x,end.x)+radius
     const top=Math.min(from.y,end.y)-radius,bottom=Math.max(from.y,end.y)+radius
-    for(let id=0;id<ids.length;id++){
+    const list=tiles?.fibers(left,top,right,bottom)
+    for(let item=0,last=list?list.length:ids.length;item<last;item++){
+      const id=list?list[item]:item
       if((zone&&zones[ids[id]]!==zone)||(guideFilter&&!guideFilter.has(ids[id])))continue
       const key=fiberKey(base,ids.length,id),offset=id*N
       const limit=hits.get(key)?.t??times?.[offset+N-1]??N-1

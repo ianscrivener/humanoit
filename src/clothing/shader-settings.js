@@ -101,7 +101,7 @@ function sections(id){
     tex('baseWrinkleMap','Rest wrinkle normal'),tex('wrinkleMap','Fold normal'))
   const maps=group('Texture maps',num('mapScale','Repeats per meter',4,80,.1,.1),
     tex('colorMap','Base color'),tex('normalMap','Surface normal'),
-    tex('roughnessMap','Roughness'),tex('opacityMap','Opacity'),tex('occlusionMap','Ambient occlusion'))
+    tex('roughnessMap','Roughness'),tex('opacityMap','Opacity'),bool('opacityCutout','Opaque cutout mask',false),tex('occlusionMap','Ambient occlusion'))
   const result=[body,weave,strain]
   if(textile)result.splice(2,0,group('Textile finish',
     num('dyeVariation',id==='washedTwill'?'Wash variation':'Dye variation',textile.variation),

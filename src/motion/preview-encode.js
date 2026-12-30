@@ -68,7 +68,10 @@ export function encodePreview(){
         for(const id of waleIndices)knit[offset++]=a.waleStrain.array[id]
       }
     }
-    return {layout,...(frame.footsie?{feet:captureFeet(frame)}:{}),positions:positions.map(a=>a.slice()),strain,knit,motion,pupil:frame.pupil,
+    // Skin positions are baked. Only keep the matching inspector values,
+    // never the live integrator or a dependency on playback order.
+    const calfMotion=frame.calfMotion?.map(({drive,fullness,glide})=>({drive,fullness,glide}))
+    return {layout,...(frame.footsie?{feet:captureFeet(frame)}:{}),positions:positions.map(a=>a.slice()),strain,knit,motion,pupil:frame.pupil,calfMotion,
       joints:frame.joints.slice(),rotations:frame.rotations.slice(),raw:head.raw.slice(),loads:frame.dynamics.loads.slice()}
   }
 }

@@ -5,8 +5,9 @@ import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {readProfileFiles} from '../profile.mjs'
 import {readArray,decodeComponent} from '../../../src/character/arrays.js'
-import {exportSurface} from '../../../src/character/export-surface.js'
-import {auditMesh} from '../validator.mjs'
+import {petiteSurface} from '../../../src/character/petite-surface.js'
+import {petiteBlocks} from '../petite-surface.mjs'
+import {rebaseFace} from '../petite-face.mjs'
 import {compactMotion} from './motion.mjs'
 
 process.umask(0o077)
@@ -45,26 +46,24 @@ function component(id){
 }
 const body=component('body'),face=component('face')
 const exportInfo=JSON.parse(await readFile(join(petite,'manifest.json')))
-const geometry={}
-for(const [name,Type] of [['triangles',Uint32Array],['bind',Float32Array],['bindJoints',Float32Array],['identity',Float32Array]]){
+const geometry={blocks:petiteBlocks}
+const headCount=exportInfo.files['head-anchor'].count/3
+petiteSurface(body.model,petiteBlocks,headCount)
+for(const [name,key] of [['bind','originMesh'],['bindJoints','originJoints'],['identity','originRaw']]){
   const bytes=await readFile(join(petite,name+'.bin'))
-  const a=new Type(bytes.buffer,bytes.byteOffset,bytes.length/Type.BYTES_PER_ELEMENT)
-  if(name==='triangles'){
-    const n=body.model.vertexCount
-    const surface=exportSurface(a,n,exportInfo.files['head-anchor'].count/3)
-    auditMesh(n,surface.quads)
-  }else assert.deepEqual(a,body.model[{bind:'originMesh',bindJoints:'originJoints',identity:'originRaw'}[name]])
+  const a=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4)
+  assert.deepEqual(a,body.model[key])
   geometry[name]=append(a)
 }
 const contours=JSON.parse(await readFile(measurements,'utf8'))
 assert.equal(contours.length,30)
-const spec={geometry,body:{contours,headCount:exportInfo.files['head-anchor'].count/3},face:{}}
+const spec={geometry,body:{contours,headCount},face:{}}
 for(const [id,item] of [['body',body],['face',face]]){
   const {info,weights}=item
   const {layerBytes,parameters,student}=info
   const target=spec[id]
   Object.assign(target,{layerBytes,parameters,student})
-  await save(id+'.student',weights)
+  if(id==='body')await save('body.student',weights)
 }
 async function observed(name){return JSON.parse(await readFile(join(study,name+'.json')))}
 spec.portrait=await observed('portrait')
@@ -82,6 +81,9 @@ Object.assign(spec.body,{jointNames:exportInfo.jointNames,vertexCount:b.vertexCo
 spec.face.jointNames=face.model.jointNames
 spec.face.patches=face.model.patches.map(({id,modes})=>({id,modes,
   points:append(face.calibrated(id+'Ids')),gain:append(face.calibrated(id+'Weights'))}))
+const rebased=rebaseFace(spec.face,face.weights,b.originMesh,spec.body.headCount,spec.portrait.fit.gains)
+spec.face=rebased.face
+await save('face.student',rebased.bytes)
 for(const id of ['pose','skinning']){
   const item=component(id)
   const {offsets,input}=compactMotion(id,item,b.jointNames.length,b.vertexCount)

@@ -17,7 +17,7 @@ const port=process.argv[2]||server.address().port
 const origin='http://127.0.0.1:'+port
 assert.match(String(port),/^\d{1,5}$/)
 async function verifyInventory(){
-  const index=await fetch(origin+'/character/manifest.json',{redirect:'error'})
+  const index=await fetch(origin+'/character/fitted/manifest.json',{redirect:'error'})
   assert.equal(index.status,200)
   const manifest=await index.json()
   // Run the release server's validation locally with no storage credentials.
@@ -30,7 +30,7 @@ async function verifyInventory(){
     assert.equal(createHash('sha256').update(data).digest('hex'),pin.sha256,path)
   }
   const entries=Object.values(manifest.files)
-  for(const pin of entries)await check('character/'+pin.sha256,pin)
+  for(const pin of entries)await check('character/fitted/'+pin.sha256,pin)
   for(const [path,pin] of webObjects)await check(path,pin)
   console.log('Verified',entries.length,'character objects and',webObjects.size,'library objects')
 }
@@ -51,7 +51,7 @@ try{
       return route.abort()
     }
     if(lookup.has(path))features.push(lookup.get(path))
-    if(/^\/character\/[0-9a-f]{64}$/.test(path))objects.push(path)
+    if(/^\/character\/fitted\/[0-9a-f]{64}$/.test(path))objects.push(path)
     if(warm&&(path.startsWith('/library/')||objects.includes(path)))return route.abort()
     return route.continue()
   })
@@ -170,4 +170,16 @@ try{
     assert.deepEqual(errors,[])
     await page.close()
   }
+  // A quarantined chunk fails both preload and dynamic import. The user
+  // must be able to retry after the missing file has been restored.
+  const missing=await browser.newPage({serviceWorkers:'block'})
+  const stage='**/assets/stage-*.js'
+  await missing.route(stage,route=>route.fulfill({status:404,body:'Missing'}))
+  await missing.goto(origin+'/editor?preset=asian&motion=off',{waitUntil:'domcontentloaded'})
+  await missing.locator('#loading [role=status]').filter({hasText:'The editor could not start'}).waitFor()
+  await missing.unroute(stage)
+  await missing.getByRole('button',{name:'Try again'}).click()
+  await missing.waitForFunction(()=>document.documentElement.dataset.ready==='true')
+  await missing.close()
+  console.log('Missing stage module and recovery passed')
 }finally{await browser.close();server?.close()}

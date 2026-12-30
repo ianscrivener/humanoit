@@ -22,7 +22,7 @@ export function bindControl(ctx,row,c,read,write,extra){
       const label=inspect.measured?'Target':'Value'
       const panel=div('pad stack',info([tab,sub,c.group,inspect.side].filter(Boolean).join(' · ')))
       if(!readonly){
-        panel.append(propertyNumber(watch,label,()=>read()*scale(),v=>write(v/scale(),'commit'),bounds,extra.places??2))
+        panel.append(propertyNumber(watch,label,()=>read()*scale(),v=>write(v/scale(),'commit'),bounds,extra.places??2,extra.mixed))
         if(inspect.pin){
           const pin=toggle('Pinned',extra.pinned(),inspect.pin)
           watch(()=>pin.querySelector('input').checked=extra.pinned())

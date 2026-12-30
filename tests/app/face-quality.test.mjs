@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {BufferGeometry,BufferAttribute,DirectionalLight,Group,Mesh,PerspectiveCamera,Vector3} from 'three'
 import {qualitySet,verifiedQuality} from '../../src/studio/quality.js'
 import {faceGeometry,boundSkinMaps,applyFaceTier,faceTier,faceTiers} from '../../src/studio/face-quality.js'
+import {precisionNear} from '../../src/studio/optics.js'
 import {faceSnapshot} from '../../src/app/face-comparison.js'
 import {validateFidelity} from '../../src/portrait/fidelity-settings.js'
 import {lightFibers,fiberState} from '../../src/portrait/fiber-light.js'
@@ -135,4 +136,17 @@ test('snapshots never blend pending texture data or moving eyes with another fra
   ctx.stage.figure.surface.material.userData.skinLibraryStatus='Loading skin…'
   assert.throws(()=>faceSnapshot(ctx,null,assert.fail),/Loading skin/)
   assert.equal(ctx.stage.redrawn,undefined)
+})
+
+test('a dolly can change depth precision without invalidating the comparison lens',()=>{
+  const ctx=session(),{stage}=ctx
+  stage.lensNear=stage.camera.near
+  stage.camera.position.z=5
+  stage.camera.near=precisionNear(stage.lensNear,80,4)
+  const baseline=faceSnapshot(ctx,null,observe)
+  stage.camera.position.z=6
+  stage.camera.near=precisionNear(stage.lensNear,80,5)
+  assert.deepEqual(faceSnapshot(ctx,baseline,observe).images,baseline.images)
+  stage.lensNear=.02
+  assert.throws(()=>faceSnapshot(ctx,baseline,assert.fail),/lens/)
 })

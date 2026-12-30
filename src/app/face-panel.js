@@ -1,3 +1,5 @@
+import {headScaleRange} from '../head/scale.js'
+import {preference,setPref} from './preferences.js'
 import {directLibrary} from '../platform/library-cache.js'
 import {prepareAtlas} from '../head/tissue/atlas/index.js'
 import {neckFitControls} from '../survey/neck.js'
@@ -29,8 +31,7 @@ import {bodyPreset} from './studio-presets.js'
 import {activePipeline} from '../studio/preview-pipelines.js'
 const dimensions=['Horizontal','Vertical','Depth']
 const axes=['Pitch','Yaw','Roll']
-// Older studio documents can still contain values outside the UI.
-const scaleControl={id:'scale',label:'Head scale',min:.8,max:1.3,step:.01,default:1,unit:'×'}
+const scaleControl={id:'scale',label:'Head scale',step:.01,default:1,unit:'×'}
 const faceDelta={id:'detailScale',label:'Global delta',min:0,max:1,step:.01,default:1}
 const labelFor=v=>v.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/_/g,' ')
 const shape=s=>s.head
@@ -40,10 +41,18 @@ export function headPanel(ctx){
   const fidelity=ctx.s.look.faceFidelity===true
   if(!head)return info('Load a Creator body to use the face tools.')
   const set=(key,value,refresh=true)=>ctx.edit(s=>s.head[key]=value,'commit',{panel:refresh})
+  ctx.limitHeadScale??=preference('limitHeadScale')
+  const scaleBounds=()=>headScaleRange(ctx.limitHeadScale)
   const creatorHead=(open=false)=>section(ctx,'Head parameters',[
     component(ctx,fidelity?{...faceDelta,label:'Fit correction'}:faceDelta,shape,{ends:true}),
     fidelity&&info('Reduce retained surface offsets to reveal the editable shape. This only affects faces with a fit correction.'),
-    component(ctx,scaleControl,shape,{ends:true,inspect:true}),
+    toggle('Limit head scale',ctx.limitHeadScale,limited=>{
+      ctx.limitHeadScale=limited
+      setPref('limitHeadScale',limited)
+      ctx.panel(true)
+    }),
+    component(ctx,scaleControl,shape,{ends:true,inspect:true,bounds:scaleBounds}),
+    !ctx.limitHeadScale&&info('Extreme scales can distort the neck and clothing fit.'),
     button('Reset head parameters',()=>ctx.edit(s=>{
       // Reset replaces the identity and clears from-body residuals.
       // The evaluator, landmark layout and current expression stay in place.

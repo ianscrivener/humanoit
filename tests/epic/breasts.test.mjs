@@ -46,7 +46,8 @@ test('Independent shape controls, asymmetric edits, pose changes and project rel
           changed++
         }
       }
-      assert.ok(changed>50,id)
+      if(x===0)assert.equal(changed,0,id)
+      else assert.ok(changed>50,id)
     }
   }
   s.detail.breasts=both({spacing:-10,lift:6,projection:8,size:15,roundness:55,upper:20})
@@ -90,15 +91,40 @@ test('Combined range endpoints preserve triangle orientation around the chest',(
   }
   for(const key of ['asian','neutral']){
     const s=project(key),base=calculate(b,s).restPositions
-    for(const limit of ['min','max']){
-      s.detail.breasts=both(Object.fromEntries(breastControls.map(c=>[c.id,c[limit]])))
+    for(const limit of ['min','max'])for(const flatten of [0,50,100]){
+      s.detail.breasts=both({...Object.fromEntries(breastControls.map(c=>[c.id,c[limit]])),flatten})
       const p=calculate(b,s).restPositions
       for(let t=0;t<b.triangles.length;t+=3){
         const i=b.triangles[t]*3,j=b.triangles[t+1]*3,k=b.triangles[t+2]*3
         if(Math.abs(b.anchor[i+1]-1.25)>.16||Math.abs(b.anchor[i])>.21||b.anchor[i+2]<0)continue
         const [x,y,z]=face(base,i,j,k),[u,v,w]=face(p,i,j,k)
-        if(x*x+y*y+z*z>1e-20)assert.ok(x*u+y*v+z*w>0,key+' '+limit+' triangle '+t/3)
+        if(x*x+y*y+z*z>1e-20)assert.ok(x*u+y*v+z*w>0,key+' '+limit+' '+flatten+' triangle '+t/3)
       }
     }
   }
+})
+
+test('Flat chest can be reset, saved independently and does not raise an already flat body',()=>{
+  const s=project('asian')
+  s.detail.breasts=both({size:22,projection:8})
+  const previous=calculate(b,s).restPositions
+  s.detail.breasts.left.flatten=120
+  s.detail.breasts.right.flatten=-8
+  const saved=normalizeProject(JSON.parse(JSON.stringify(s)))
+  assert.equal(saved.detail.breasts.left.flatten,100)
+  assert.equal(saved.detail.breasts.right.flatten,0)
+  const flat=calculate(b,saved)
+  assert.notDeepEqual(flat.restPositions,previous)
+  for(let i=0;i<b.anchor.length;i+=3)if(b.anchor[i]<=0)
+    for(let k=i;k<i+3;k++)assert.equal(flat.restPositions[k],previous[k])
+  saved.detail.breasts.left.flatten=0
+  assert.deepEqual(calculate(b,saved).restPositions,previous)
+  const evan=project('evan'),before=calculate(b,evan).restPositions
+  evan.detail.breasts=both({flatten:100})
+  assert.deepEqual(calculate(b,evan).restPositions,before)
+  const reduced={size:-30,projection:-12}
+  evan.detail.breasts={...both(reduced),physics:{}}
+  const small=calculate(b,evan)
+  evan.detail.breasts={...both({...reduced,flatten:100}),physics:{}}
+  assert.deepEqual(calculate(b,evan).restPositions,small.restPositions)
 })

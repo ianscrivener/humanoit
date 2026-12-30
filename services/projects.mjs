@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {constants} from 'node:fs'
 import {link,lstat,mkdir,open,readdir,rename,unlink,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
+import {setTimeout as wait} from 'node:timers/promises'
 import {humanoitPaths} from './humanoit-home.mjs'
 import {unzipSync} from 'fflate'
 
@@ -11,7 +12,8 @@ import {hairstylesFolder,validHairstyle,hairstylePreview,hairstyleRows,hairstyle
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 // On Windows a path stat can report device 0 where the same open file
 // reports its volume serial. A trip to the shelf must not age the book.
-const version=s=>digest([process.platform==='win32'?0:s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':'))
+const stamp=s=>[process.platform==='win32'?0:s.dev,s.ino,s.size,s.mtimeNs].join(':')
+const version=s=>digest(stamp(s)+':'+s.ctimeNs)
 const metadata=(file,s,hasThumbnail)=>({
   file,name:file.replace(extensions,''),updated:Number(s.mtimeMs),size:Number(s.size),version:version(s),hasThumbnail
 })
@@ -27,7 +29,7 @@ async function inspect(dir,file,read=false){
     const bytes=read?await handle.readFile():Buffer.alloc(Math.min(size,65536))
     if(!read)await handle.read(bytes,0,bytes.length,size-bytes.length)
     if(read&&version(s)!==version(await handle.stat({bigint:true})))throw conflict()
-    return {row:metadata(file,s,bytes.includes('thumbnail.jpg')),bytes}
+    return {row:metadata(file,s,bytes.includes('thumbnail.jpg')),bytes,stat:s}
   }finally{await handle.close()}
 }
 
@@ -36,7 +38,8 @@ async function list(dir){
   for(const entry of await readdir(dir,{withFileTypes:true})){
     if(!entry.isFile()||!valid(entry.name))continue
     try{projects.push((await inspect(dir,entry.name)).row)}
-    catch(e){if(!['ENOENT','ELOOP'].includes(e.code))throw e}
+    // One file that is gone, locked or not readable must not hide the rest.
+    catch(e){if(!['ENOENT','ELOOP','EACCES','EPERM','EBUSY'].includes(e.code))throw e}
   }
   return projects.sort((a,b)=>b.updated-a.updated||a.file.localeCompare(b.file))
 }
@@ -86,7 +89,30 @@ async function hairstyles(root,file,preview,expected){
   }finally{await handle.close()}
 }
 
-async function save(dir,file,expected,bytes){
+// A Finder tag or another metadata update can change ctime just after
+// Save. Keep only bounded proofs of files actually opened or written.
+// Never accept another inode, a different mtime, or different bytes.
+function projectRevisions(dir){
+  const known=new Map()
+  function remember(file,stat,bytes){
+    const key=version(stat)
+    known.delete(key)
+    known.set(key,{file,stamp:stamp(stat),hash:digest(bytes)})
+    if(known.size>256)known.delete(known.keys().next().value)
+  }
+  async function check(file,stat,expected){
+    if(!stat.isFile())throw conflict()
+    if(version(stat)===expected)return
+    const prior=known.get(expected)
+    if(prior?.file!==file||prior.stamp!==stamp(stat))throw conflict()
+    const current=await inspect(dir,file,true)
+    if(current.row.version!==version(stat)||digest(current.bytes)!==prior.hash)throw conflict()
+    if(version(await lstat(join(dir,file),{bigint:true}))!==current.row.version)throw conflict()
+  }
+  return {remember,check}
+}
+
+async function save(dir,file,expected,bytes,revisions){
   const exporting=file.endsWith('.glb')
   if(exporting){
     if(expected)throw problem(409,'GLB exports require a new filename.')
@@ -99,22 +125,38 @@ async function save(dir,file,expected,bytes){
     throw e
   })
   try{
+    const result=async()=>{
+      const stat=await lstat(dest,{bigint:true})
+      if(!exporting)revisions.remember(file,stat,bytes)
+      return metadata(file,stat,hasThumbnail)
+    }
     if(expected){
       // Dev and preview can be running together. Serialize the version
-      // check and replacement across processes using an exclusive link.
+      // check and replacement across processes. A separate lock keeps
+      // its cleanup from changing the saved file’s ctime after result().
       const lock=join(dir,'.'+digest(file.normalize().toLowerCase())+'.lock')
-      await link(tmp,lock)
+      const lease=await open(lock,'wx',0o600)
       try{
-        const s=await lstat(dest,{bigint:true}).catch(e=>{if(e.code==='ENOENT')throw conflict();throw e})
-        if(!s.isFile()||version(s)!==expected)throw conflict()
-        await rename(tmp,dest)
-      }finally{await unlink(lock)}
+        for(let tries=0;;tries++){
+          const s=await lstat(dest,{bigint:true}).catch(e=>{if(e.code==='ENOENT')throw conflict();throw e})
+          await revisions.check(file,s,expected)
+          try{await rename(tmp,dest);break}
+          catch(e){
+            // Windows cannot replace a file while a virus scanner, a backup
+            // or the project list has it open. Wait up to a second, and
+            // check the version again before each try.
+            if(process.platform!=='win32'||tries===20||!['EPERM','EACCES','EBUSY'].includes(e.code))throw e
+            await wait(50)
+          }
+        }
+        return await result()
+      }finally{await lease.close();await unlink(lock)}
     }else{
       // Publish the complete file only if the name is still free.
       await link(tmp,dest)
       await unlink(tmp)
     }
-    return metadata(file,await lstat(dest,{bigint:true}),hasThumbnail)
+    return await result()
   }catch(e){
     if(e.code==='EEXIST')throw problem(409,'That project name is already in use. Choose a different name.')
     throw e
@@ -122,6 +164,7 @@ async function save(dir,file,expected,bytes){
 }
 
 export function projectMiddleware(dir=humanoitPaths().projects){
+  const revisions=projectRevisions(dir)
   return async(req,res)=>{
     res.setHeader('Cache-Control','no-store')
     res.setHeader('X-Content-Type-Options','nosniff')
@@ -158,7 +201,8 @@ export function projectMiddleware(dir=humanoitPaths().projects){
       if(!(await lstat(dir)).isDirectory())throw problem(403,'Use a local Projects directory.')
       if(listing)return json({projects:await list(dir)})
       if(req.method==='GET'){
-        const {row,bytes}=await inspect(dir,file,true)
+        const {row,bytes,stat}=await inspect(dir,file,true)
+        if(!preview&&!mesh)revisions.remember(file,stat,bytes)
         res.setHeader('X-Project-Version',row.version)
         res.setHeader('X-Project-Updated',String(row.updated))
         if(preview){
@@ -179,7 +223,7 @@ export function projectMiddleware(dir=humanoitPaths().projects){
         if(size>limit)throw problem(413,'Project exceeds the 256 MB limit.')
         chunks.push(chunk)
       }
-      json(await save(dir,file,req.headers['x-project-version'],Buffer.concat(chunks)))
+      json(await save(dir,file,req.headers['x-project-version'],Buffer.concat(chunks),revisions))
     }catch(e){
       if(res.destroyed)return
       if(e.status)return json({error:e.message},e.status)

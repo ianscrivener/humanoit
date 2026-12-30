@@ -131,6 +131,23 @@ test('artist pins and custom stance survive by default, opt-in refit keeps portr
   assert.equal(ctx.writes.length,2)
 })
 
+test('an untouched starting stance moves to T with height and sex still pinned',async t=>{
+  for(const pose of ['asianFitted','asianReference','relaxed']){
+    const options=fixture(t),{ctx}=options
+    Object.assign(ctx.s,{targets:{0:183,28:-1.4},pose,angles:{}})
+    const summary=await fitPhotos(options)
+    assert.match(summary,/Kept 2 artist pins\./)
+    assert.doesNotMatch(summary,/custom stance/)
+    assert.equal(ctx.s.pose,'t')
+    assert.equal(ctx.s.targets[0],183)
+    assert.equal(ctx.s.targets[28],-1.4)
+  }
+  const options=fixture(t),{ctx}=options
+  Object.assign(ctx.s,{pose:'asianFitted',angles:{upperarm_l:[0,4,0]}})
+  assert.match(await fitPhotos(options),/custom stance/)
+  assert.equal(ctx.s.pose,'asianFitted')
+})
+
 test('rejected or cancelled copy refits leave original constraints untouched',async t=>{
   const options={...fixture(t),refitOnCopy:true,checkCopy(){}},{ctx}=options
   Object.assign(ctx.s,{targets:{1:80},pose:'stride',angles:{hand_r:[0,1,2]}})

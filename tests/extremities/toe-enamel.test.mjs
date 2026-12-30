@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Color,Mesh} from 'three'
 import {toes} from '../../src/extremities/controls.js'
-import {beds} from '../../src/extremities/nails.js'
+import {beds,nailBeds} from '../../src/epic/digits.js'
 import {bedResponse,enamelMaps} from '../../src/extremities/toe-enamel.js'
 import {syncToePlates,disposeToePlates} from '../../src/extremities/toe-plates.js'
 
@@ -37,7 +37,7 @@ test('plate finish is portable, filtered and oriented along the growth axis',()=
 
 // Synthetic flat beds with one pressure sample per distal pad.
 function fixture(){
-  const body={engine:'epic',anchor:[],jointNames:[],jointBase:[],jointRotation:[],offsets:[],jointIds:[],nailMask:[]}
+  const body={nailBeds,engine:'epic',anchor:[],jointNames:[],jointBase:[],jointRotation:[],offsets:[],jointIds:[],nailMask:[]}
   const pads=[]
   for(const sign of [1,-1])for(const toe of toes){
     const id=body.jointNames.length

@@ -1,6 +1,5 @@
-import {execFile} from 'node:child_process'
-import {promisify} from 'node:util'
 import {providerConfig} from './api-keys.mjs'
+import {gcloudToken} from './gcloud.mjs'
 
 // Hair Studio's concept service caches paid designs and adds wig instructions.
 // This endpoint deliberately keeps no image or job files.
@@ -42,8 +41,7 @@ export function createLipService(env,fetcher=fetch){
     if(typeof requestId!=='string'||!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId))throw Error('Invalid operation ID.')
     const signal=AbortSignal.any([AbortSignal.timeout(150000),...(disconnect?[disconnect]:[])])
     signal.throwIfAborted()
-    const token=key?null:env.FORMA_GOOGLE_TOKEN||(await promisify(execFile)('gcloud',['auth','print-access-token'],{signal})
-      .catch(()=>{throw Error('Sign in to gcloud for the selected Gemini project.')})).stdout.trim()
+    const token=key?null:env.FORMA_GOOGLE_TOKEN||await gcloudToken({signal})
     const url=key?'https://generativelanguage.googleapis.com/v1beta/models/':
       'https://aiplatform.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/locations/global/publishers/google/models/'
     const headers=key?{'x-goog-api-key':key}:{Authorization:'Bearer '+token}

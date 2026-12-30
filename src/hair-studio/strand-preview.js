@@ -29,7 +29,7 @@ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
 export function strandPreview(fibers,guideSamples,u,subdivisions,styled,scalp,contact,viewport){
   const order=previewOrder(fibers,guideSamples)
   const {transition}=order,views=[],latest=[0,0,1]
-  let worker,orbit=initialSpans(fibers),job,busy=false,failed=false,frame=0,timer,refresh,signature,settings
+  let worker,thread,generation=0,orbit=initialSpans(fibers),job,busy=false,failed=false,frame=0,timer,refresh,signature,settings
   // Have the camera-independent turn ready before a close orbit starts.
   // The worker finishes the still view first.
   const turnBudget=158000
@@ -41,16 +41,21 @@ export function strandPreview(fibers,guideSamples,u,subdivisions,styled,scalp,co
   function stop(){
     clearTimeout(timer)
     clearTimeout(refresh)
-    if(worker){
-      worker.onmessage=worker.onerror=worker.onmessageerror=null
-      worker.terminate()
-    }
+    generation++
     quick=null;requested=false
     worker=job=null
     busy=false
   }
-  function fail(e){
+  function release(){
     stop()
+    if(thread){
+      thread.onmessage=thread.onerror=thread.onmessageerror=null
+      thread.terminate()
+    }
+    thread=null
+  }
+  function fail(e){
+    release()
     e.preventDefault?.()
     failed=true
     console.warn('Using full hair detail.',e.message)
@@ -58,14 +63,22 @@ export function strandPreview(fibers,guideSamples,u,subdivisions,styled,scalp,co
   }
   function post(data){
     busy=true
-    try{worker.postMessage(data)}catch(e){fail(e)}
+    try{worker.postMessage({...data,generation})}catch(e){fail(e)}
   }
   function start(){
     try{
       // Structured clone only. Neither the live guide solver nor any
       // texture currently bound for drawing may lose ownership of a buffer.
-      worker=new Worker(new URL('./strand-preview-worker.js',import.meta.url),{type:'module',name:'Strand preview'})
+      const input=source(u,subdivisions,styled,scalp,contact,viewport.body(),settings)
+      if(thread){
+        worker=thread
+        const {path,info,shape,choices,spans,grid,...update}=input
+        post({scale,update})
+        return
+      }
+      worker=thread=new Worker(new URL('./strand-preview-worker.js',import.meta.url),{type:'module',name:'Strand preview'})
       worker.onmessage=({data})=>{
+        if(data.generation!==generation||!worker)return
         busy=false
         const {kind,plan}=data
         if(kind==='turn'){
@@ -90,7 +103,7 @@ export function strandPreview(fibers,guideSamples,u,subdivisions,styled,scalp,co
         schedule()
       }
       worker.onerror=worker.onmessageerror=fail
-      post({scale,source:source(u,subdivisions,styled,scalp,contact,viewport.body(),settings)})
+      post({scale,source:input})
     }catch(e){fail(e)}
   }
   function prepareTurn(){
@@ -176,7 +189,7 @@ export function strandPreview(fibers,guideSamples,u,subdivisions,styled,scalp,co
     get orbiting(){return transition.target===orbit||transition.target===quick},
     get failed(){return failed},
     dispose(){
-      stop()
+      release()
       if(frame)cancelAnimationFrame(frame)
       order.dispose()
     }}

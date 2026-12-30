@@ -215,3 +215,92 @@ test('a different seed invalidates prior reads and a different mesh protects sav
   assert.equal(history.length,1)
   assert.deepEqual(await call(list),saved)
 })
+
+test('beard fit requires project access, a matching sculpt and a fresh preview before one undoable edit',async t=>{
+  const {ctx,call,history}=editor(t)
+  const {importBeard}=await import('../../src/automation/import-beard.js')
+  const name='humanoit_import_beard_fit',schema=commands[name].inputSchema
+  const {revision:expected}=await call(list)
+  const args={source:'Fit.humanoit',expected}
+  assert.equal(permission(name),'files')
+  assert.throws(()=>call(name,args),/project files/)
+  assert.throws(()=>runEditorCommand(ctx,'inspect',name,args,{files:true}),/Inspect only/)
+  for(const source of ['../face.humanoit','foo.png','/private.humanoit','a\\b.humanoit'])
+    assert.ok(!schema.safeParse({...args,source}).success)
+  assert.ok(schema.safeParse(args).success)
+  const stroke=region=>({region,tool:'length',value:1,radius:3,strength:1,points:[[0,1.54,.13]]})
+  const pair=n=>[Array(n*3).fill(0),Array(n*3).fill(0)]
+  ctx.body.triangles=[0,1,2]
+  ctx.s.attachments={}
+  ctx.s.look={faceFidelity:true,beardColor:'#123456',fiberSeed:99,fuzzDensity:13,
+    beardDensity:0,beardChin:25,beardCheeks:3,beardMustacheDensity:0,beardSoulPatchDensity:0,
+    faceGroom:[stroke('brows'),stroke('beard')],faceGroomPhoto:{brow:pair(75)}}
+  const fit=structuredClone(ctx.s)
+  fit.attachments.mapFaceOcclusion={id:'a'.repeat(64)}
+  fit.look={faceFidelity:true,beardColor:'#000000',mustacheCenterFill:91,
+    beardDensity:83,beardChin:73,beardCheeks:68,beardMustacheDensity:98,beardSoulPatchDensity:-1,
+    faceGroom:[stroke('mustache'),stroke('fuzz')],faceGroomPhoto:{beard:pair(169),mustache:pair(55)}}
+  bindGroom(fit.look,ctx.body)
+  let current=expected,version=1
+  const run=(extra={},read=async()=>({fit,version}))=>importBeard(ctx,{...args,...extra},()=>{},()=>current,read)
+  const {confirm}=await run()
+  assert.equal(history.length,0)
+  version++
+  await assert.rejects(run({confirm}),/Preview again/)
+  current=crypto.randomUUID()
+  await assert.rejects(run(),/Groom changed/)
+  current=expected
+  fit.head.shape=3
+  await assert.rejects(run(),/same character/)
+  delete fit.head.shape
+  fit.look.fiberRecipe.version=100
+  await assert.rejects(run(),/recipe/)
+  bindGroom(fit.look,ctx.body)
+  fit.look.beardCheeks=101
+  await assert.rejects(run(),/Invalid beard coverage/)
+  fit.look.beardCheeks=68
+  assert.equal((await run()).perRootDensity,false)
+  const sites={version:1,data:[Buffer.from([0,0,0,0,255,255,0]).toString('base64')]}
+  Object.assign(fit.look.faceGroomPhoto,{beardSites:sites,mustacheSites:sites})
+  const preview=await run()
+  assert.equal(preview.perRootDensity,true)
+  assert.equal(preview.sourceHasFaceOcclusion,true)
+  assert.equal(preview.targetHasFaceOcclusion,false)
+  assert.ok(commands[name].outputSchema.safeParse(preview).success)
+  assert.equal(history.length,0)
+  const result=await run({confirm:preview.confirm})
+  assert.equal(result.applied,true)
+  assert.equal(history.length,1)
+  const {look}=ctx.s
+  assert.deepEqual(look.faceGroomPhoto.beardSites,sites)
+  assert.deepEqual(look.faceGroomPhoto.mustacheSites,{...sites,centerFill:91})
+  assert.equal(look.mustacheCenterFill,91)
+  for(const key of ['beardDensity','beardChin','beardCheeks','beardMustacheDensity','beardSoulPatchDensity'])
+    assert.equal(look[key],fit.look[key])
+  assert.deepEqual(ctx.s.attachments,{})
+  assert.equal(look.fiberSeed,99)
+  assert.equal(look.beardColor,'#123456')
+  assert.equal(look.fuzzDensity,13)
+  assert.deepEqual(look.faceGroomPhoto.brow,pair(75))
+  assert.deepEqual(look.faceGroom.map(x=>x.region),['brows','mustache'])
+  await assert.rejects(run({confirm:preview.confirm}),/Preview again/)
+})
+
+test('offline MCP exposes the local beard guide, prompt and guarded import',async t=>{
+  const {Client}=await import('@modelcontextprotocol/sdk/client/index.js')
+  const {StdioClientTransport}=await import('@modelcontextprotocol/sdk/client/stdio.js')
+  const client=new Client({name:'beard-test',version:'1'})
+  t.after(()=>client.close())
+  await client.connect(new StdioClientTransport({command:process.execPath,args:['mcp/server.mjs','http://127.0.0.1:5984']}))
+  const {tools}=await client.listTools()
+  assert.ok(tools.some(t=>t.name==='humanoit_import_beard_fit'))
+  const {contents}=await client.readResource({uri:'humanoit://beard'})
+  const {messages}=await client.getPrompt({name:'beard'})
+  for(const text of [contents[0].text,messages[0].content.text]){
+    assert.match(text,/scripts\/fit\/beard\/run.mjs/)
+    assert.match(text,/root-review[.]png/)
+    assert.match(text,/humanoit_import_beard_fit/)
+    assert.match(text,/--shadow/)
+    assert.match(text,/humanoit_open_project/)
+  }
+})

@@ -1,6 +1,7 @@
 import React from 'react'
 import {ChevronRight} from 'lucide-react'
 import {apparelNextStep,canAcceptDraft,draftExceptions,openDefects} from './apparel.js'
+import {canAcceptHead,headExceptions} from './head.js'
 
 const captions={light:'Material light test','motion-front':'Motion · Front','motion-left':'Motion · Left'}
 const decisions={draft:'Accepted as shown',approved:'Approved',rejected:'Requested changes'}
@@ -11,24 +12,26 @@ function Issues({items}){
   </ul>:null
 }
 
-export function DraftExceptions({apparel}){
+export function DraftExceptions({exceptions,title='clothing'}){
   return <details className="hw-assets hw-apparel-exceptions">
-    <summary><ChevronRight size={14}/><strong>Includes a clothing draft accepted as shown</strong></summary>
-    <Issues items={apparel.exceptions}/>
+    <summary><ChevronRight size={14}/><strong>Includes a {title} draft accepted as shown</strong></summary>
+    <Issues items={exceptions}/>
   </details>
 }
 
 export function DraftDecision({state,node,busy,decide}){
   if(state.paused||node.status==='paused')return null
-  if(!canAcceptDraft(state.nodes,node))return <p className="hw-draft-footer">
+  const head=node.id==='head'
+  if(head&&!canAcceptHead(node))return <p className="hw-draft-footer">Wait for an independent critique of this comparison.</p>
+  if(!head&&!canAcceptDraft(state.nodes,node))return <p className="hw-draft-footer">
     {node.apparel?.verdict==='PASS'?'Visual review complete. Wait for the submitted comparison to approve this fit.':
       apparelNextStep(state.nodes,node)?.action||'Review the latest comparison before continuing.'}
   </p>
   return <div className="hw-draft-footer">
     <div>
-      <strong>Draft · Visual review {node.apparel?.verdict||'UNVERIFIED'}</strong>
+      <strong>Draft · Visual review {(head?node.headReviews.at(-1).verdict:node.apparel?.verdict)||'UNVERIFIED'}</strong>
       <p>Continue with this version and keep the following exceptions on record.</p>
-      <Issues items={draftExceptions(state.nodes,node)}/>
+      <Issues items={head?headExceptions(node):draftExceptions(state.nodes,node)}/>
     </div>
     <button className="hw-card-btn" type="button" disabled={busy} onClick={()=>decide('acceptDraft')}>
       Accept as shown

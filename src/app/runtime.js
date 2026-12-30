@@ -1,3 +1,4 @@
+import {bodyControl} from '../character/body-controls.js'
 import {setFaceIdentity} from './face-recipe.js'
 import {settings as groomSettings} from '../hair-studio/curves.js'
 import {bodyPreset,donorsFor} from './studio-presets.js'
@@ -14,7 +15,7 @@ import {hasRegions} from '../head/regions.js'
 import {calculate,getEngine,project,presetsFor,faceSettings} from './models.js'
 import {loadEpicPresets} from '../presets/epic.js'
 import {athleticKey,loadAthleticBody} from '../epic/definition.js'
-import {textureSlots} from '../studio/overrides.js'
+import {paintSlots} from '../studio/overrides.js'
 import {normalizeProject,getAsset,saveAsset,labelOf,nativeProject} from './storage.js'
 import {comparisonLook,keepFrame} from '../studio/stage.js'
 
@@ -57,6 +58,7 @@ export function stateFor(id,engine,library,prev){
   if(prev?.look)copyPreviewStyle(state.look,prev.look)
   if(body?.face)setFaceIdentity(state,body.face,body.recommendedFill)
   else applyRecommendedFill(state.look,body?.recommendedFill)
+  if(body?.faceValues)Object.assign(state.head.values,body.faceValues)
   return state
 }
 
@@ -218,7 +220,7 @@ export function bindRuntime(ctx){
     // Check saved dependencies before replacing the active project or its blend plan.
     if(s.engine==='epic'&&!engine.athletic&&((s.detail?.muscleDefinition&&!engine.root.definitionField)||
       s.layers?.some(layer=>layer.sources?.some(row=>row.key===athleticKey))))throw Error(missingAthletic)
-    if(engine.root.nativeOnly&&textureSlots.some(k=>s.attachments?.[k]&&!s.attachments[k].chart)){
+    if(engine.root.nativeOnly&&paintSlots.some(k=>s.attachments?.[k]&&!s.attachments[k].chart)){
       const {migrateTextureMaps}=await import('../character/migrate-paint.js')
       await migrateTextureMaps(engine.root,s,getAsset,saveAsset)
     }
@@ -249,7 +251,7 @@ export function bindRuntime(ctx){
       }
     }
     if(live&&blendPreview.plan===ctx.layers){
-      return calculate({evaluate:(_,id,opts)=>blendPreview.render(last.sources,id,opts)},s)
+      return calculate({contactBody:ctx.runtime.root,evaluate:(_,id,opts)=>blendPreview.render(last.sources,id,opts)},s)
     }
     const result=blended()
     ctx.activeFile=result
@@ -264,9 +266,12 @@ export function bindRuntime(ctx){
     return frame
   }
   ctx.rangeTable=()=>{
-    if(ctx.s.engine!=='epic')return []
-    if(!ctx.activeFile)return ctx.body.native.ranges(ctx.s.ranges)
-    return ctx.body.native.ranges({...ctx.s.ranges,scale:ctx.activeFile.scale||1,height:(ctx.model.creatorValues||ctx.model.values)[0],target:ctx.s.targets[0]})
+    const {native}=ctx.body
+    if(!native?.ranges)return []
+    const height=bodyControl(ctx.body,'height',{metric:true})
+    if(!ctx.activeFile||!height)return native.ranges(ctx.s.ranges)
+    return native.ranges({...ctx.s.ranges,scale:ctx.activeFile.scale||1,
+      height:(ctx.model.creatorValues||ctx.model.values)[height.id],target:ctx.s.targets[height.id]})
   }
   ctx.restoreAssets=async()=>{
     await ctx.stage.figure.surface.overrides.restore(ctx.s.attachments,getAsset,ctx.stage.renderer.capabilities.maxTextureSize)

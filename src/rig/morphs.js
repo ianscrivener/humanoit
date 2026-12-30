@@ -1,17 +1,17 @@
 import {poseRaw} from './pose-review.js'
+import {requiresRefit} from './schema.js'
 import {performanceSettings} from '../head/performance.js'
 import {expressionNames} from '../character/expressions.js'
 import epicTables from '../epic/tables.js'
 const profileOnly=import.meta.env?.HUMANOIT_PROFILE_ONLY
 const poses=profileOnly?expressionNames.map(name=>({name})):epicTables['rig/mapping.json']
 export function mappedPoses(head){
-  if(!profileOnly)return poses
   if(!head?.mappedExpressions)throw Error('Missing expression calibration. Update the browser character files.')
   return head.mappedExpressions
 }
 import {gzipSync,gunzipSync} from 'fflate'
 import {LIDS,LASH} from '../head/archive.js'
-export {poses,poseRaw}
+export {poses,poseRaw,requiresRefit}
 export const shapeVersion=1,shapeStride=(LIDS+LASH)*3
 const header=16,bytes=header+4*shapeStride*poses.length
 const tag=0x41524b31
@@ -62,13 +62,6 @@ export function decodeShapes(data){
   return arr
 }
 
-// The neutral signature and the 51-shape file format predate this option.
-// Old attachments are legacy fits. Changing the look never rewrites them.
-export function requiresRefit(s){
-  const source=s.attachments.rigShapes
-  if(!source)return false
-  return (source.faceFidelity===true)!==(s.look?.faceFidelity===true)
-}
 export async function loadRigShapes(head,s,read,progress){
   const source=s.attachments.rigShapes
   if(!source)return null

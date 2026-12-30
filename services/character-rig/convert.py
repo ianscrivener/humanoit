@@ -67,6 +67,24 @@ class Cursor:
         require(self.offset == len(self.data))
 
 
+def pair_keys(first, second):
+    return (np.asarray(first, np.uint64) << np.uint64(32)) | np.asarray(second, np.uint64)
+
+
+def member_lists(lists):
+    sizes = np.fromiter((len(entry) for entry in lists), np.int64, len(lists))
+    flat = np.concatenate(lists) if lists else np.zeros(0, np.uint32)
+    starts = np.cumsum(sizes) - sizes
+
+    def expand(groups):
+        groups = np.asarray(groups, np.int64)
+        counts = sizes[groups]
+        within = np.arange(int(counts.sum())) - np.repeat(np.cumsum(counts) - counts, counts)
+        return np.repeat(groups, counts), flat[np.repeat(starts[groups], counts) + within]
+
+    return expand
+
+
 def skin_map(data):
     src = Cursor(data, ">")
     require(src.text() == "0.0.2")
@@ -89,13 +107,19 @@ def skin_map(data):
 
     # Project one region at a time into the global controls. The source stores
     # per-region links in a different order to the sparse skin weights.
-    lookup = {(int(v), int(j)): i for i, (v, j) in enumerate(zip(vertices, joints))}
-    require(len(lookup) == len(rest))
+    keys = pair_keys(vertices, joints)
+    order = np.argsort(keys, kind="stable")
+    ordered = keys[order]
+    require(not np.any(ordered[1:] == ordered[:-1]))
+    expand = member_lists(links)
     coefficients = np.zeros((len(rest), 16), dtype="<f4")
     coefficients[:, 0] = rest
     bases = np.split(projection, np.cumsum([m.shape[1] for m in transforms])[:-1])
     for region, local, basis in zip(regions, transforms, bases, strict=True):
-        targets = [lookup[int(v), int(j)] for v in region for j in links[v]]
+        query = pair_keys(*expand(region))
+        found = np.searchsorted(ordered, query)
+        require(np.all(found < len(ordered)) and np.array_equal(ordered[np.minimum(found, len(ordered) - 1)], query))
+        targets = order[found]
         coefficients[targets, 1:] += projection_product(local, basis)
     require(np.isfinite(coefficients).all())
     start = np.zeros(vertex_count + 1, dtype="<u4")

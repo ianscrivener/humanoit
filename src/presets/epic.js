@@ -1,3 +1,4 @@
+import {surfaceCoordinate} from '../epic/bind.js'
 import {characterRegions} from '../character/regions.js'
 import {readRuntime} from '../epic/package-reader.js'
 import {readIdentity} from '../epic/identity-files.js'
@@ -7,7 +8,7 @@ import { gunzipSync } from 'fflate'
 import { createIdentity } from '../dna/identity.js'
 import { blendFields } from '../epic/regions.js'
 import { deform } from '../epic/shape.js'
-import { tapeSamples, readMeasures } from '../epic/tapes.js'
+import { tapeSamples, readMeasures, namedTapes } from '../epic/tapes.js'
 import { normals, extent } from '../math/mesh.js'
 import { createPoser } from '../posing/index.js'
 import { stanceSolver } from '../epic/stance.js'
@@ -260,7 +261,7 @@ function residuals(body, file) {
   for (let i = 0; i < j.length; i++) j[i] = file.restJoints[i] * cm + (i % 3 === 1 ? lift : 0) - j[i]
   for (const [v, idx] of body.surface) {
     for (let k = 0; k < 3; k++)
-      j[3 * idx + k] = cm * (file.restJoints[3 * idx + k] - file.restPositions[3 * v + k])
+      j[3 * idx + k] = cm * (file.restJoints[3 * idx + k] - surfaceCoordinate(file.restPositions,v,k))
   }
   state = { v: p, j, seam: new Float32Array(), scale, floor }
   blendStates.set(file, state)
@@ -284,7 +285,7 @@ function reconstruct(body, raw, offset, positions = deform(body, raw), strength 
     }
   }
   for (const [v, j] of body.surface)
-    for (let k = 0; k < 3; k++) joints[3 * j + k] = positions[3 * v + k] + strength * offset.j[3 * j + k]
+    for (let k = 0; k < 3; k++) joints[3 * j + k] = surfaceCoordinate(positions,v,k) + strength * offset.j[3 * j + k]
   const { scale } = offset
   const y = offset.floor ? Math.fround(positions[body.contours[0].vertex[0] * 3 + 1] * scale) : 0
   for (let i = 0; i < positions.length; i++)
@@ -406,7 +407,7 @@ function isBaseHead(head, source) {
     'expression',
     'rawExpression',
     'teeth',
-    'precision',
+    'precision','wrap',
     'smoothing','localSmoothing',
     'neckFit',
     'anatomy',
@@ -555,6 +556,7 @@ function blendFile(body, desc, data, composition) {
       head,
       values,
       samples,
+      tapes: namedTapes(rest),
       stature,
       raw,
       globals,

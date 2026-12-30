@@ -126,16 +126,25 @@ test('compact study follows both feet exactly without carrying the source mesh o
   for(const side of ['left','right'])fit[side].joints=[0,0,0,0,0,0,0,0,.11]
   const compact=JSON.parse(JSON.stringify(footBinding(body,fit,atlas,links)))
   assert.deepEqual(Object.keys(compact),['topology','left','right'])
+  // The fitted surface regroups the triangles. The binding's corner
+  // numbers must still select the same material witnesses on both feet.
+  const indices=body.indices.slice(12).concat(body.indices.slice(0,12))
+  const fitted={...body,surfaceFlow:2,indices,triangles:indices.map(i=>body.baseIndex[i]),
+    chartSource:{indices:body.indices,triangles:body.triangles}}
   for(const side of ['left','right']){
     assert.deepEqual(Object.keys(compact[side]),['map','cover','toeBase','arm'])
     assert.ok(compact[side].cover[0].length>0)
     const a=bind(side),b=bindFootAnatomy(body,side,compact,atlas,links)
+    const c=bindFootAnatomy(fitted,side,compact,atlas,links)
     for(const offset of [0,.03]){
       const positions=body.anchor.map((x,i)=>i%3===1?x+offset:x)
-      for(const model of [a,b])model.update({positions})
+      for(const model of [a,b,c])model.update({positions})
       assert.deepEqual(b.parts,a.parts)
+      assert.deepEqual(c.parts,a.parts)
     }
   }
+  const stale={...fitted,triangles:fitted.triangles.slice().reverse()}
+  assert.throws(()=>bindFootAnatomy(stale,'left',compact,atlas,links),/topology/)
   compact.topology++
   assert.throws(()=>bindFootAnatomy(body,'left',compact,atlas,links),/topology/)
 })

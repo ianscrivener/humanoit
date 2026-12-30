@@ -291,3 +291,73 @@ test('the analytical sheen gives way to projected fuzz coverage and returns with
     assert.equal(saturated,0)
   }finally{await browser.close()}
 })
+
+// Triangles smaller than a pixel, with the edge of the stubble film running
+// through them. Multisampling may only blend the colors of the plain render.
+test('the distant film stays within its own colors on multisampled subpixel triangles',async()=>{
+  const {build}=await import('esbuild')
+  const script=await build({stdin:{resolveDir:process.cwd(),contents:`
+    import * as T from 'three'
+    import {lightFibers,updateFiberFrame} from './src/portrait/fiber-light.js'
+    import {fiberShadows} from './src/portrait/fiber-shadow.js'
+    window.fixture={T,lightFibers,updateFiberFrame,fiberShadows}
+  `},bundle:true,write:false,logLevel:'error',define:{'import.meta.env':'undefined'},external:['node:*','*/package-store.mjs']})
+  const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']})
+  try{
+    const page=await browser.newPage(),errors=[]
+    page.on('console',m=>{if(m.type()==='error'||/GL_INVALID/.test(m.text()))errors.push(m.text())})
+    await page.addScriptTag({content:script.outputFiles[0].text})
+    const {plain,smooth,fade}=await page.evaluate(()=>{
+      const {T,lightFibers,updateFiberFrame,fiberShadows}=window.fixture
+      const size=64,renderer=new T.WebGLRenderer(),scene=new T.Scene(),face=new T.Group()
+      const camera=new T.OrthographicCamera(-.08,.08,.08,-.08,.01,2)
+      camera.position.set(0,1.57,1)
+      const sheet=new T.PlaneGeometry(.2,.2,150,150).translate(0,1.57,.09)
+      const body=new T.Mesh(sheet,new T.MeshStandardMaterial({color:0xc2956b,roughness:1}))
+      const points=[],normals=[],uvs=[],colors=[],ids=[]
+      for(let i=0;i<3000;i++){
+        const x=((i*.6180339)%1-.5)*.07,y=1.57+((i*.7548777)%1-.5)*.07
+        for(let k=0;k<2;k++)for(const s of [0,1]){
+          points.push(x+(s-.5)*.0003,y-k*.0012,.0905)
+          normals.push(0,0,1)
+          uvs.push(s,k)
+          colors.push(.1,.06,.04,1)
+        }
+        ids.push(4*i,4*i+1,4*i+2,4*i+1,4*i+3,4*i+2)
+      }
+      const g=new T.BufferGeometry()
+      g.setAttribute('position',new T.Float32BufferAttribute(points,3))
+      g.setAttribute('normal',new T.Float32BufferAttribute(normals,3))
+      g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
+      g.setAttribute('color',new T.Float32BufferAttribute(colors,4))
+      g.setIndex(ids)
+      const beard=updateFiberFrame(lightFibers(new T.Mesh(g,null),{},'beard'))
+      face.add(beard)
+      scene.add(body,face,new T.HemisphereLight(0xffffff,0xffffff,2))
+      fiberShadows(body,{face,group:face,faceFidelity:true})
+      // Ranges per channel over the whole sheet, which fills the frame.
+      function range(samples){
+        const target=new T.WebGLRenderTarget(size,size,{colorSpace:T.SRGBColorSpace,samples})
+        const pixels=new Uint8Array(size*size*4)
+        renderer.setRenderTarget(target)
+        renderer.render(scene,camera)
+        renderer.readRenderTargetPixels(target,0,0,size,size,pixels)
+        target.dispose()
+        return [0,1,2].map(c=>{
+          const values=pixels.filter((_,i)=>i%4===c)
+          return [Math.min(...values),Math.max(...values)]
+        })
+      }
+      const plain=range(0),smooth=range(4)
+      const shader={uniforms:{},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader}
+      body.material.onBeforeCompile(shader,renderer)
+      return {plain,smooth,fade:shader.uniforms.fiberBlend.value}
+    })
+    assert.deepEqual(errors,[])
+    assert.equal(fade,1)
+    for(const [i,[min,max]] of plain.entries()){
+      assert.ok(max-min>5,'the film edge crosses the sheet: '+JSON.stringify(plain))
+      assert.ok(smooth[i][0]>=min-3&&smooth[i][1]<=max+3,JSON.stringify({plain,smooth}))
+    }
+  }finally{await browser.close()}
+})

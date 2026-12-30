@@ -1,5 +1,6 @@
 import {Matrix4,Quaternion} from 'three'
 import {HEAD} from '../head/archive.js'
+import {headLandmarks} from '../epic/head-landmarks.js'
 import {headFrame} from '../head/projection.js'
 import {portraitVertex} from '../head/body-surface.js'
 import {poseFromFit} from '../head/index.js'
@@ -10,7 +11,7 @@ import {faceSample} from '../head/performance.js'
 // at each recorded expression. Leave the original solver offsets intact.
 export function faceReference(model,body){
   return {points:model.restPositions.slice(0,3*HEAD),anchor:model.head.anchor,
-    projection:model.rest.headProjection??headFrame(model.restPositions).multiply(headFrame(body.anchor).invert()).elements}
+    projection:model.rest.headProjection??headFrame(model.restPositions,headLandmarks).multiply(headFrame(body.anchor,headLandmarks).invert()).elements}
 }
 
 // Re-evaluate only the recorded facial controls. Rotate the difference

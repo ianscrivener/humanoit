@@ -52,7 +52,7 @@ test('Windows ZIP keeps a single portable folder and an explicit, separate cloth
   }
   assert.match(launch, /"bin\\node\.exe" "companion\\main\.mjs"/)
   assert.doesNotMatch(launch, /setup|python|git|uv\.exe/i)
-  assert.match(setup, /vcvars64\.bat/)
+  assert.doesNotMatch(setup, /vcvars64|vswhere|Visual Studio/i)
   assert.match(setup, /"bin\\node\.exe" "companion\\windows\\setup\.mjs"/)
   assert.match(contents('companion/windows/setup.mjs'), /installCloth/)
   assert.match(contents('README.txt'), /Ctrl\+C/)

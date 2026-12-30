@@ -19,7 +19,10 @@ export async function liveRoutine(ctx,template,load=loadRoutine,animate=animateI
     const t=Math.round(time*fps)/fps
     if(t===at)return force?frame:null
     const seek=at===undefined||t<at||t-at>.2
-    const source=actor.pose(t,seek)
+    // Outside the lab a routine's keyed stance goes through body
+    // Dynamics even when there are no garments or the lab is off.
+    const sample=!ctx.dynamics.active?.()&&actor.forDynamics||actor.pose
+    const source=sample(t,seek)
     const model=ctx.dynamics.update(source,t,seek)
     frame={...model,hairPlayback:true,routinePreview:true}
     at=t

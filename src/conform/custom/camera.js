@@ -1,4 +1,5 @@
 import {customFaceCurves,customFaceLandmarks} from './presets.js'
+import {checkContourArc} from '../../character/contour-samples.js'
 
 const curveNames=new Map(customFaceCurves.map(x=>[x.name,x]))
 const byName=new Map(customFaceLandmarks.map(x=>[x.name,x.index]))
@@ -38,7 +39,7 @@ export function projectScanPoint(view,xyz){
 export function packViews(views=[],headOnly=false){
   requireView(Array.isArray(views)&&views.length<=64,'Expected at most 64 calibrated views.')
   let points=0,vertices=0,joints=0,curveRows=0,curveRays=0,curveCount=0
-  const values=[]
+  const values=[],curveArcs=[]
   for(const view of views){
     const {width,height,constraints=[],landmarks=[],curves=[],alignCurves=true,curveResampling=5}=view
     requireView(Array.isArray(constraints)&&Array.isArray(landmarks)&&Array.isArray(curves),'Invalid viewport constraints.')
@@ -104,11 +105,15 @@ export function packViews(views=[],headOnly=false){
         while(values.length%21)values.push(0)
         curveRows+=def.indices.length
         if(alignCurves)curveRays+=rays
+        // Pass calibrated path shifts separately to retain integer IDs
+        // and the 21-float camera record layout for legacy views.
+        checkContourArc(def.indices,def.arc)
+        curveArcs.push(def.arc)
         ++curveCount
         requireView(curveRows<=8192&&values.length<=8192*21,'Maximum number of contour samples exceeded.')
       }
     }
     requireView(values.length<=8192*21,'Maximum of 8,192 camera records per fit.')
   }
-  return {points,joints,vertices,curveCount,curveRows,curveRays,values:Float32Array.from(values)}
+  return {points,joints,vertices,curveCount,curveRows,curveRays,curveArcs,values:Float32Array.from(values)}
 }

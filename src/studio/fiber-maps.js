@@ -18,7 +18,7 @@ function variation(id){
 
 // Capture the displayed centre line in the same posed frame as the
 // UV-split body. Do not use viewport-inflated ribbon widths or debug colors.
-function collect(figure,settings,glb){
+function collect(figure,settings,glb,skipBrows){
   const {body,portrait}=figure,lookup=faceRootLookup(body)
   const matrix=portrait.group.matrix,scale=matrix.getMaxScaleOnAxis()
   const hairs=[],retained=[],contacts=[],stats={}
@@ -28,7 +28,7 @@ function collect(figure,settings,glb){
     if(!data||!mesh.visible)return
     const {layer,roots,shavedRoots=[],segments,points,widths,colors,shavedColors}=data
     const group=layers.indexOf(layer)+1
-    if(!group||glb&&layer==='lashes')return
+    if(!group||glb&&layer==='lashes'||skipBrows&&layer==='brows')return
     if(!glb&&settings.fiberBakeGroup!=='all'&&layer!==settings.fiberBakeGroup)return
     const row=stats[layer]??={curves:0,shaved:0}
     const hybrid=settings.fiberOutput==='hybrid'
@@ -89,7 +89,8 @@ export function bakeFaceGroom(stage,geometry,size,glb=false,projection={}){
     geometry.attributes.position?.array.length!==count*3||geometry.index?.array.length!==body.indices?.length)
     throw Error('Facial hair requires the matching UV-split export surface.')
   const settings=fidelitySettings(look)
-  const {hairs,retained,contacts,stats,missingUV}=collect(figure,settings,glb)
+  const skipBrows=glb&&!!look.gameCards
+  const {hairs,retained,contacts,stats,missingUV}=collect(figure,settings,glb,skipBrows)
   if(glb&&!hairs.length&&!retained.length&&!contacts.length)return
   const mode=settings.fiberBakeMode,reach=settings.fiberBakeReachMm,padding=glb?0:settings.fiberBakePadding
   const atlas=projectFibers(geometry,hairs,{size,reach,mode,padding,...projection})
@@ -100,7 +101,7 @@ export function bakeFaceGroom(stage,geometry,size,glb=false,projection={}){
   if(atlas.invalid)warnings.push(atlas.invalid+' degenerate triangles were skipped.')
   const descriptor={version:1,section:'Face',tile:1001,uv:0,size,mesh:'posed export surface',
     output:settings.fiberOutput,layout:body.nativeOnly?'native':'source',mode,reachMm:reach,padding,
-    rootSize,footprintPx:footprint,group:glb?'all except lashes':settings.fiberBakeGroup,
+    rootSize,footprintPx:footprint,group:skipBrows?'all except brows and lashes':glb?'all except lashes':settings.fiberBakeGroup,
     groups:Object.fromEntries(layers.map((name,i)=>[i+1,name])),layers:stats,warnings}
   return {atlas,descriptor,hairs,retained,contacts,settings,geometry}
 }

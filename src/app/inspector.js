@@ -59,7 +59,7 @@ export function propertyReadout(watch,label,read){
   return div('read-row',h('span','metric-name',label),value)
 }
 
-export function propertyNumber(watch,label,read,write,bounds,places=2){
+export function propertyNumber(watch,label,read,write,bounds,places=2,mixed){
   const input=attr(h('input','property-value'),{type:'number',step:'any','aria-label':label})
   const refresh=()=>{
     const {min,max,disabled}=bounds()
@@ -67,13 +67,19 @@ export function propertyNumber(watch,label,read,write,bounds,places=2){
     input.disabled=!!disabled||min===max
     if(document.activeElement!==input)input.value=read().toFixed(places)
   }
-  let cancelled=false
-  input.onfocus=()=>{cancelled=false}
+  let cancelled=false,typed=false
+  input.onfocus=()=>{cancelled=false;typed=false}
+  if(mixed){
+    // Browsers omit change when the entered value equals the displayed mean.
+    input.oninput=()=>{typed=true}
+    input.onblur=()=>{if(typed&&mixed())input.onchange()}
+  }
   input.onkeydown=e=>{
     if(e.key==='Escape'){e.stopPropagation();cancelled=true;input.blur();refresh()}
     if(e.key==='Enter')input.blur()
   }
   input.onchange=()=>{
+    typed=false
     const {min,max}=bounds()
     if(!cancelled&&Number.isFinite(input.valueAsNumber))write(Math.min(max,Math.max(min,input.valueAsNumber)))
     input.value=read().toFixed(places)

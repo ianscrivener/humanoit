@@ -101,6 +101,13 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     localStorage.removeItem(startKey)
   }
   const legacyTask=()=>localStorage.getItem(jobKey)
+  const meshyKey=jobKey+'.meshy'
+  const meshyTask=()=>localStorage.getItem(meshyKey)
+  function trackMesh(value){
+    if(value)localStorage.setItem(meshyKey,value)
+    else localStorage.removeItem(meshyKey)
+    window.dispatchEvent(new Event('humanoit-meshy-job-changed'))
+  }
   ui.token??=0
   if(ui.jobKey!==jobKey||!ui.book){
     ui.jobKey=jobKey;ui.reference=null;ui.review=false
@@ -202,6 +209,16 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     forgetTask();msg.textContent='Stopped tracking this job. It may still finish locally.';draw()
   },'X','link')
   const pending=div('stack',info('An earlier SAFE-Hair job is saved here. Resume to check its result.'),div('groom-row',resume,dismiss))
+  const mesh=button('Generate mesh with Meshy',startMesh,'Waypoints','secondary fill')
+  const meshHint=info('Paid cloud job. Use an image showing only the hairstyle: Meshy reconstructs the whole image.')
+  const meshResume=button('Resume Meshy job',()=>pollMesh(meshyTask()),'Play','secondary fill')
+  const meshDismiss=button('Dismiss Meshy job',()=>{
+    if(!window.confirm('Have you checked your Meshy task history? Dismissing only stops tracking this job. It does not cancel it or refund credits.'))return
+    trackMesh()
+    msg.textContent='Stopped tracking the Meshy job.'
+  },'X','link')
+  const meshStatus=info('')
+  const meshPending=div('stack',meshStatus,div('groom-row',meshResume,meshDismiss))
   const stop=button('Stop waiting',()=>{
     ui.token++;ui.busy=false;operation.abort()
     msg.textContent=activity==='concept'?'Stopped waiting. Submitted images may still incur charges.':'Stopped waiting. The job may still finish.'
@@ -253,7 +270,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     ].filter(Boolean).join(' ')
     // Avoid rebuilding the portrait gallery on every installation progress event.
     if(previous&&status&&previous.safeHair===status.safeHair&&previous.concept===status.concept&&
-      previous.shape===status.shape&&hairDevice(previous)===hairDevice(status))return
+      previous.shape===status.shape&&previous.meshy===status.meshy&&hairDevice(previous)===hairDevice(status))return
     draw()
   })
   const galleryTitle=titleRow('Choose a portrait')
@@ -269,10 +286,10 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   }
   design.append(titleRow('Start with a photo or description'),input,single,gen,
     info('Nano Banana uses one paid request per portrait. Four options use four requests.'),choices)
-  review.append(previous,galleryTitle,gallery,zoom,description,commit,fitHint,refine,varyHint,reuse,savedViews)
+  review.append(previous,galleryTitle,gallery,zoom,description,commit,fitHint,mesh,meshHint,refine,varyHint,reuse,savedViews)
   panel.append(progress,terms,setup)
   if(!hidden)panel.append(hair.card)
-  panel.append(installed,msg,stop,pending,warning,design,review,servicesNote,legacy,uncertain,reopen)
+  panel.append(installed,msg,stop,pending,meshPending,warning,design,review,servicesNote,legacy,uncertain,reopen)
 
   let checking=false,operation,activity
   book.ready.then(()=>{
@@ -335,6 +352,15 @@ export function createPanel(ctx,ui,load,signal,onGroom){
       'This earlier design is a reference. Use it to make a portrait with a visible face.'
     pending.hidden=hidden||busy||!task()
     resume.disabled=!ui.services?.safeHair||!onGroom
+    const tracked=meshyTask()
+    const uncertainMesh=tracked?.startsWith('submitting:')
+    mesh.hidden=meshHint.hidden=!ui.services?.meshy
+    mesh.disabled=busy||!!book.meshStarting||!!tracked||!active()
+    meshPending.hidden=busy||!!book.meshStarting||!tracked
+    meshResume.hidden=uncertainMesh
+    meshResume.disabled=!ui.services?.meshy
+    meshStatus.textContent=uncertainMesh?'A Meshy request has no task ID. Check your Meshy task history before starting another.':
+      ui.services?.meshy?'A Meshy job is saved here. Resume to check its result.':'Enable Meshy in Settings to resume this job.'
     reopen.disabled=busy
     reopen.hidden=!localStorage.getItem(rawKey)
     legacy.hidden=!legacyTask()
@@ -429,6 +455,44 @@ export function createPanel(ctx,ui,load,signal,onGroom){
       await new Promise(resolve=>setTimeout(resolve,1600))
     }
   }
+  function startMesh(){
+    if(mesh.disabled||meshyTask()||!ui.services?.meshy||!current())return
+    if(!window.confirm('Send this image to Meshy for a paid 3D mesh job using your Meshy account?'))return
+    const image=active(),requestId=crypto.randomUUID()
+    const marker='submitting:'+requestId
+    return run('meshy',async(valid,abort)=>{
+      msg.textContent='Submitting Meshy job…'
+      trackMesh(marker)
+      book.meshStarting=api('shape',{provider:'meshy',approved:true,image,requestId}).then(result=>{
+        if(!result.task)throw Error('Meshy did not return a task ID.')
+        return result
+      }).finally(()=>{book.meshStarting=null;if(current())draw()})
+      const {task,retryAfter}=await book.meshStarting
+      if(meshyTask()===marker)trackMesh(task)
+      await waitForMesh(task,valid,abort,retryAfter)
+    })
+  }
+  function pollMesh(task){
+    return run('meshy',(valid,abort)=>waitForMesh(task,valid,abort))
+  }
+  async function waitForMesh(task,valid,abort,retryAfter=0){
+    msg.textContent='Checking Meshy job…'
+    while(valid()&&meshyTask()===task){
+      if(retryAfter)await new Promise(resolve=>setTimeout(resolve,retryAfter*1000))
+      if(!valid()||meshyTask()!==task)return
+      const result=await api('poll',{provider:'meshy',task},abort)
+      if(!valid()||meshyTask()!==task)return
+      if(result instanceof Blob){
+        stop.disabled=true
+        await load(new File([result],'Meshy.glb'))
+        if(meshyTask()===task)trackMesh()
+        if(valid())msg.textContent=''
+        return
+      }
+      msg.textContent='Meshy job · '+result.progress+'%'
+      retryAfter=result.retryAfter
+    }
+  }
   // Recovery only. Never create or resubmit an earlier provider request.
   function pollLegacy(taskId){
     return run('legacy',async(valid,abort)=>{
@@ -481,6 +545,8 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   if(companionEnabled('hair'))refreshServices()
   else connectionChanged()
   if(web)window.addEventListener('humanoit-companion-changed',connectionChanged,{signal})
+  window.addEventListener('humanoit-meshy-job-changed',draw,{signal})
+  window.addEventListener('storage',e=>{if(e.key===meshyKey)draw()},{signal})
   window.addEventListener('humanoit-keys-changed',()=>refreshServices(),{signal})
   return panel
 }

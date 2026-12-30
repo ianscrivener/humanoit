@@ -15,9 +15,9 @@ export function qualityPipeline(renderer,restoreMaterials){
   const glasses=glassesPass(renderer)
   const float=renderer.extensions.has('EXT_color_buffer_float')
   const type=float?T.HalfFloatType:T.UnsignedByteType
-  function target(depth=false){
+  function target(depth=false,count=1){
     const depthTexture=depth?new T.DepthTexture(1,1,T.UnsignedIntType):null
-    return new T.WebGLRenderTarget(1,1,{type,depthBuffer:depth,depthTexture})
+    return new T.WebGLRenderTarget(1,1,{type,depthBuffer:depth,depthTexture,count})
   }
   const full=[target(true),target(),target()],fast=[target(true),target(),target()]
   // Unprocessed Studio blends transparent fibers and fabric in display

@@ -38,6 +38,42 @@ async function errorCode(response){
   }catch{return ''}
 }
 
+// Request-level codes from developers.tripo3d.ai/en/docs/error-handling.md.
+// Tripo documents no separate code for missing plan or model access.
+const badKey='Tripo did not accept your API key. Check it in Settings → Tripo.'
+const tripoCodes=new Map([
+  [2,badKey],[1002,badKey],
+  [2000,'Tripo is already running the maximum number of jobs for your account. Wait for one to finish and try again.'],
+  [2008,'Tripo rejected these images under its content policy. Use different images.'],
+  [2010,'Your Tripo account has insufficient credits. Top up your balance and try again.'],
+  [2015,'Tripo no longer supports this model version. Update Humanoit or change the configured model.']
+])
+// These statuses mean no task was created. Anything else may be billed.
+const refusals=[400,401,402,403,422,429]
+
+async function read(response,provider,limit){
+  const chunks=[]
+  let size=0
+  for await(const chunk of response.body){
+    size+=chunk.length
+    check(size<=limit,provider+' response is too large.')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
+// The status alone decides the refusal. The body only selects a fixed message.
+async function tripoRefusal(response){
+  const {status}=response
+  let code
+  try{code=JSON.parse(await read(response,'Tripo',64e3)).code}catch{}
+  const error=new WizardError(tripoCodes.get(code)||(status===401?badKey:
+    status===429?'Tripo quota reached. Check billing and rate limits.':
+    'Tripo refused the request (HTTP '+status+'). Check your API key, credits, and plan or model access.'))
+  error.refused=true
+  return error
+}
+
 // Never forward provider errors, signed URLs or raw transport errors. They may
 // echo submitted images, local paths or credentials.
 async function request(fetcher,provider,url,init,limit,binary=false){
@@ -45,17 +81,11 @@ async function request(fetcher,provider,url,init,limit,binary=false){
     const response=await fetcher(url,{...init,redirect:'error'})
     const status=response.status
     if(binary)check(response.ok,'Tripo completed the scan but its download failed (HTTP '+status+'). Resume the saved job for a fresh download link.')
+    if(provider==='Tripo'&&refusals.includes(status))throw await tripoRefusal(response)
     check(status!==429,provider+' quota reached. Check billing and rate limits.')
     check(![401,403].includes(status),'Check your '+provider+' key and provider access.')
     if(!response.ok)throw new WizardError(provider+' request failed (HTTP '+status+await errorCode(response)+'). Check the job before retrying.')
-    const chunks=[]
-    let size=0
-    for await(const chunk of response.body){
-      size+=chunk.length
-      check(size<=limit,provider+' response is too large.')
-      chunks.push(chunk)
-    }
-    const bytes=Buffer.concat(chunks)
+    const bytes=await read(response,provider,limit)
     if(binary)return bytes
     const data=JSON.parse(bytes)
     check(data&&!data.code,provider+' rejected the request. Check the job before retrying.')
@@ -84,12 +114,13 @@ export function createWizardService(env,dir,fetcher=fetch,modelsPath=defaultImag
       check(taskId(previous.task),'Already submitted. Check the previous job before trying again.')
       return {task:previous.task}
     }
-    // A failed file upload precedes the billable task. Only this case is
-    // safe to retry when an operation ID is derived from unchanged inputs.
+    // A failed file upload precedes the billable task, and a refused request
+    // never creates one. Only these cases are safe to retry when an operation
+    // ID is derived from unchanged inputs.
     let submitted=false,result
     try{result=await run(()=>{signal.throwIfAborted();submitted=true})}
     catch(error){
-      if(!submitted)await rm(path)
+      if(!submitted||error.refused)await rm(path)
       throw error
     }
     if(result.task){

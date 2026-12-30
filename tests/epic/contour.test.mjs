@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {project} from '../../src/app/models.js'
 import {bundle,normalizeProject,readProject} from '../../src/app/storage.js'
+import {shapeProportions} from '../../src/epic/proportions.js'
+import {ageBody} from '../../src/character/age.js'
 import {activeDetail} from '../../src/epic/breasts.js'
 import {normals,topology} from '../../src/math/mesh.js'
 import {checkContour,contourControls,contourField,contourGroups,contourProfiles,shapeContour} from '../../src/epic/contour.js'
@@ -270,4 +272,62 @@ test('draft nested contours migrate once and explicit local controls take priori
   assert.deepEqual(normalizeProject(migrated).detail.localContours,{slope:2.5})
   draft.detail.localContours={cap:-1}
   assert.deepEqual(normalizeProject(draft).detail.localContours,{cap:-1})
+})
+
+test('each arm matches its own bilateral fit through proportions, contours and bind joints',()=>{
+  const points=[skeleton.lowerarm_l,skeleton.hand_l,skeleton.index_l,[.321,1.26,.02],[.40,1.07,.12]]
+  const {data,rest}=rig([...points,...points.map(mirror)],[])
+  data.jointBase=Float32Array.from(rest.joints,n=>n*100)
+  const proportions={arm:12,upper:-10,lower:20,hand:10,waist:5}
+  const contours={upperArmLength:11,forearmLength:-7,Armdepth8:8,Armoutside3:4}
+  const other={...proportions,arm:-9,upper:0,lower:-8,hand:-12}
+  const edges={...contours,upperArmLength:0,forearmLength:13,Armdepth8:-4,Armoutside3:8}
+  const split=(base,side)=>({...base,...Object.fromEntries(Object.keys(base)
+    .filter(k=>base[k]!==side[k]).map(k=>['left.'+k,side[k]]))})
+  for(const version of [1,2]){
+    const fit=(p,c)=>shapeContour(data,shapeProportions(data,rest,p,version),c)
+    const left=fit(other,edges),right=fit(proportions,contours)
+    const combined=fit(split(proportions,other),split(contours,edges))
+    assert.notDeepEqual(left.positions,right.positions)
+    for(const key of ['positions','joints']){
+      assert.ok(combined[key].every(Number.isFinite))
+      for(let i=0;i<rest[key].length;i+=3){
+        const expected=rest[key][i]<0?right:left
+        assert.deepEqual(combined[key].slice(i,i+3),expected[key].slice(i,i+3))
+      }
+    }
+  }
+})
+
+test('independent segment lengths move only the selected bind chain and its surface',()=>{
+  const points=[skeleton.lowerarm_l,skeleton.hand_l,skeleton.index_l]
+  const {data,rest}=rig([...points,...points.map(mirror)],[])
+  const model=shapeContour(data,rest,{'left.upperArmLength':10,'right.forearmLength':-15})
+  const pos=name=>model.joints.slice(3*names.indexOf(name),3*names.indexOf(name)+3)
+  close(pos('lowerarm_l'),add(points[0],[.006,-.008,0]))
+  close(pos('lowerarm_r'),mirror(points[0]))
+  close(pos('hand_l'),add(points[1],[.006,-.008,0]))
+  close(pos('hand_r'),add(mirror(points[1]),[.0072,.0096,-.009]))
+  for(const [i,name] of ['lowerarm_l','hand_l','index_l','lowerarm_r','hand_r','index_r'].entries())
+    close(model.positions.slice(i*3,i*3+3),pos(name))
+})
+
+test('arm overrides round trip, age in parallel and accept only valid side fields',async()=>{
+  const original=project('asian')
+  const proportions={upper:15,'left.upper':0,'right.arm':5}
+  const localContours={Armdepth8:4,'right.Armdepth8':0,'left.upperArmLength':-7.25}
+  Object.assign(original.detail,{proportions,proportionVersion:2,localContours})
+  const saved=await readProject(await bundle(original))
+  assert.deepEqual(saved.detail.proportions,proportions)
+  assert.deepEqual(saved.detail.localContours,localContours)
+  const aged=ageBody(saved.detail,80)
+  assert.equal(aged.proportions['left.upper'],-3)
+  assert.equal(aged.proportions.upper,12)
+  for(const bad of [{proportions:{'left.hip':2}},{proportions:{'left.left.arm':2}},
+    {proportions:{'right.upper':31}},{localContours:{'right.Armdepth11':1}},
+    {localContours:{'left.forearmLength':21}},{localContours:{'left.rise':2}}]){
+    const malformed=structuredClone(original)
+    Object.assign(malformed.detail,bad)
+    assert.throws(()=>normalizeProject(malformed),/invalid (body proportion|contour)/i)
+  }
 })

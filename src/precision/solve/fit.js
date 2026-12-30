@@ -1,3 +1,4 @@
+import {landmarkTerms} from './landmarks.js'
 import {step,folded} from './step.js'
 export {step,folded}
 import {Vector3} from 'three'
@@ -42,18 +43,32 @@ export function fitSamples(data,start,nearest){
   return {candidates,samples,excludedSamples:candidates.length-samples.length}
 }
 
-export function fitSurface({data,pose,head,bvh,rig,iterations=12,split=true,fitBite=false,include=()=>true,onStep=()=>{},penalty=.002,smooth=true}){
+// Each optional axis landmark specifies a head vertex, targetMm in point()'s
+// registered frame and a direction in that frame. Repeat a vertex for
+// multiple measured axes. weight and scaleMm tune confidence and falloff.
+export function fitSurface({data,pose,head,bvh,rig,iterations=12,split=true,fitBite=false,
+  include=()=>true,onStep=()=>{},penalty=.002,smooth=true,axisLandmarks=[],
+  landmarks=[],hold=3,skull=[]}){
+  const addLandmarks=landmarkTerms(axisLandmarks)
   const base=structuredClone(head)
   const pins=protectedPoints(rig,base)
   const safe=motionGuard(rig,data,base,true)
   const coupled=new Set('mouthHeight mouthWidth mouthDepth upperLip lowerLip cornerLift cheekVolume noseLength noseWidth noseDepth tipAngle bridge mandibleDepth maxillaDepth midfaceLength biteDepth dentalWidth jawPitch'.split(' '))
-  const params=sliders(base,split).filter(c=>include(c.key)&&(fitBite||(!coupled.has(c.key)&&
+  const params=sliders(base,split,false,skull.length>0).filter(c=>include(c.key)&&(fitBite||(!coupled.has(c.key)&&
     (c.region!=='Skeleton'||['boneSpan','chinShift','boneChinHeight','boneChinDepth'].includes(c.key)))))
   if(!params.length)throw Error('No sliders available')
   const change=x=>adjusted(base,params,x)
   const start=pose(base),nearest=measureSurface(bvh)
   const {samples,excludedSamples}=fitSamples(data,start,nearest)
   if(samples.length<1200||!samples.some(s=>s.hold))throw Error('Insufficient matching facial surface. Check the alignment.')
+  // Facial samples stop at the temples, but width controls move the whole
+  // cranium. Use the reliable skull of a complete scan to hold it in place.
+  // Reported validation keeps its original facial samples.
+  const cranium=skull.filter(({i,normal,hold})=>{
+    if(hold)return false
+    const hit=nearest(point(start,i))
+    return hit.distance<20&&hit.normal.dot(normal)>.25
+  })
   const arcs=[]
   for(const chain of [[2912,2911,13051,2910,12104,2909,12207,2908,12407,2907,12409,2906],
                     [12689,2882,12687,2881,12685,2880,12177,2879,12071,2878]]){
@@ -82,12 +97,32 @@ export function fitSurface({data,pose,head,bvh,rig,iterations=12,split=true,fitB
       const n=distance>1e-6?u.sub(target).multiplyScalar(1/distance):normal
       rows.push({i,n:n.multiplyScalar(1/Math.sqrt(w)),r:-distance/Math.sqrt(w)})
     }
+    for(const {i,normal} of cranium){
+      const u=point(p,i),{distance,target}=nearest(u)
+      const w=1+(distance/4)**2,k=Math.sqrt(.5/w)
+      loss+=8*Math.log(w)
+      const n=distance>1e-6?u.sub(target).multiplyScalar(1/distance):normal.clone()
+      rows.push({i,n:n.multiplyScalar(k),r:-distance*k})
+    }
+    loss+=addLandmarks(p,rows)
     for(const i of pins){
       const offset=point(start,i).sub(point(p,i))
       for(const axis of ['x','y','z']){
         const n=new Vector3(),r=180*offset[axis]
         n[axis]=180
         rows.push({i,n,r});loss+=r*r
+      }
+    }
+    // Keep marked eye corners, nose and chin on their own scan points. The
+    // same robust loss lets clear surface evidence outvote a stray mark.
+    for(const {i,target} of landmarks){
+      const gap=new Vector3().fromArray(target).sub(point(p,i))
+      const w=1+gap.lengthSq()/36,k=hold/Math.sqrt(w)
+      loss+=36*hold*hold*Math.log(w)
+      for(const axis of ['x','y','z']){
+        const n=new Vector3()
+        n[axis]=k
+        rows.push({i,n,r:k*gap[axis]})
       }
     }
     // Closest-point distance alone barely sees a spike at the vermilion
@@ -162,9 +197,11 @@ export function fitSurface({data,pose,head,bvh,rig,iterations=12,split=true,fitB
     if(history.at(-2).loss-state.loss<state.loss*.0001){stop='small relative change';break}
   }
   const label=({key,side})=>side?side+'.'+key:key
+  const gaps=p=>landmarks.map(({i,target})=>point(p,i).distanceTo(new Vector3().fromArray(target)))
   const changes=Object.fromEntries(params.flatMap((param,i)=>x[i]?[[label(param),x[i]]]:[]))
   const limits=params.filter(({lo,hi},i)=>x[i]&&(x[i]===lo||x[i]===hi)).map(label)
   const regressions=regionalRegressions(history[0].validation,history.at(-1).validation)
   return {head:change(x),report:{history,stop,blocked,penalty,split,fitBite,refine:false,smooth,controls:params.length,
-    changes,limits,samples:samples.length,excludedSamples,regressions}}
+    changes,limits,samples:samples.length,excludedSamples,regressions,
+    ...(landmarks.length&&{landmarkMm:{before:gaps(start),after:gaps(state.p)}})}}
 }

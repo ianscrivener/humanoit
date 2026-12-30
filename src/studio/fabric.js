@@ -1,6 +1,7 @@
 import {animeLightingGLSL,animeGuidePass,animeUniforms,updateAnimeUniforms} from './anime-lighting.js'
 import {packFetch} from '../platform/pack-reader.js'
 import {shinGLSL} from '../epic/shin.js'
+import {calfGLSL} from '../extremities/calf-relief.js'
 import {jewelryShadows} from '../clothing/jewelry-shadow.js'
 import {receiveSoftbox} from './softbox.js'
 import {fetchRuntime} from '../epic/package-reader.js'
@@ -14,7 +15,8 @@ import {baseColor,baseLayerGLSL,studioTint} from './base-layer.js'
 import {slotSurface,slotSurfaceGLSL} from './slot-surface.js'
 import {keyDiskReceiver} from './key-disk.js'
 import {inheritSource} from './material-slots.js'
-import {createOverrides,overrideGLSL} from './overrides.js'
+import {faceChromaPass} from '../skin/face-chroma.js'
+import {createOverrides,faceScatterPass,overrideGLSL} from './overrides.js'
 import {currentQuality} from './quality.js'
 import {lipField,lipTextures} from '../portrait/vermilion.js'
 import * as T from 'three'
@@ -106,10 +108,12 @@ void fabricGrain(vec3 p,out float fibres,out float speck){
 }
 ${baseLayerGLSL}
 ${shinGLSL}
+${calfGLSL}
 uniform float lipBounce,lipShelfShade;
 struct SurfaceInfo {
  MakeupSample paint;
  vec3 motionColorDelta; vec2 motionSlope; float motionMask; float motionInspect;
+ vec2 calf;
  vec3 albedo; vec3 baseColor; CustomChannels mapped; float cavity; float occlusion; float footRecess; vec2 fold; float stocking; float cloth; float seam; float micro; float skinRough; float pores; float oil; float sweat; vec3 pigment; MicroSample relief;
 };
 // The recessed mouth has two islands in the head tile. Work in
@@ -142,16 +146,22 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  SkinSample tissue=sampleSkin(p,skinColor*vPigment);
  SkinMotion motion=moveSkin(tissue,p);
  CustomChannels mapped=applyMaps(tissue.pigment,tissue.rough,cavity,shade);
+ // The color map covered the moving folds. Put their change back on top.
+ tissue.pigment=max(vec3(0.),tissue.pigment+motion.colorDelta*customFace.x*mapped.detailOver);
  // New chest layers fade along the base of the neck in neutral metres.
  // Migrated layers carry their original coverage on the new face tile.
  float collar=nativeTiles?1.-smoothstep(1.38,1.46,y):clamp(((1.-vTileUV.y)/.985-.9)*10.,0.,1.);
  if(collarLayer>=0.&&customBlend>0.)collar=texture(customLayers,vec3(vTileUV.x*2.,1.-vTileUV.y,collarLayer)).a;
  customDetail(tissue.pigment,cavity,mapped,collar);
+ #if defined(FACE_CHROMA_MAP) || defined(FACE_CHROMA_PROBE)
+   tissue.pigment=correctedFaceChroma(tissue.pigment);
+ #endif
  MakeupSample paint=applyMakeup(tissue.pigment,tissue.rough,cavity);
  lipstickFinish(tissue,paint,p);
  materialInstance(tissue,paint);
  float footRecess;
  footSkin(tissue,p,paint.specular,footRecess);
+ vec2 calf=calfSkin(tissue,p);
  handSkin(tissue,p);
  if(shinDefinition>0.)tissue.relief.slope+=shinSlope(p);
  // The face map here carries no cheek pigment. Carry a warm tissue
@@ -208,8 +218,8 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  base*=.8+.2*cavity;
  base*=1.+(.5-skinRelief.w)*.92*(1.-cavity)*(1.-suit)*(1.-stocking)*(1.-clayMode);
  SurfaceInfo material;
- material.motionColorDelta=motion.colorDelta*(1.-customFace.x);
- material.motionSlope=motion.slope*(1.-mapped.normalAmount);
+ material.motionColorDelta=motion.colorDelta*(1.-customFace.x*(1.-mapped.detailOver));
+ material.motionSlope=motion.slope*(1.-mapped.normalAmount*(1.-mapped.detailOver));
  material.motionMask=motion.mask;
  material.motionInspect=motion.inspect;
  material.paint=paint;
@@ -218,6 +228,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
  material.mapped=mapped;
  material.occlusion=shade;
  material.footRecess=footRecess;
+ material.calf=calf;
  material.cavity=cavity;
  material.skinRough=tissue.rough;
  material.pores=tissue.height;
@@ -235,7 +246,7 @@ SurfaceInfo surfaceAt(float facing,float nasal) {
 
 export async function createSurface(body,{studio=false}={}){
   const complexion=complexionUniforms(),skin=skinMaterial(complexion)
-  const overrides=createOverrides(),makeup=makeupMaterial(),slots=slotSurface()
+  const overrides=createOverrides(!!body.nativeOnly),makeup=makeupMaterial(),slots=slotSurface()
   const motion=skinMotion(overrides.posed)
   const uniforms={
     ...slots.uniforms,...motion.uniforms,lashShadow:{value:1},
@@ -244,6 +255,11 @@ export async function createSurface(body,{studio=false}={}){
     studioClayTint:{value:new T.Color()},studioClayRoughness:{value:.63},
     ...overrides.uniforms,...makeup.uniforms,...complexion.uniforms,...skin.uniforms,skinRenderFlags:{value:new T.Vector2(1,1)},
     shinDefinition:{value:0},
+    calfForce:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},
+    calfFit:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},
+    calfSurface:{value:[new T.Vector4(0,0,0,0),new T.Vector4(0,0,0,0)]},
+    calfContours:{value:[new T.Vector3(),new T.Vector3()]},
+    calfTravel:{value:[new T.Vector3(),new T.Vector3()]},
     ankleGain:{value:new T.Vector2()},
     dorsalLeft:{value:new T.Vector4(0,0,0,0)},dorsalRight:{value:new T.Vector4(0,0,0,0)},
     crestLeft:{value:new T.Vector4(0,0,0,0)},crestRight:{value:new T.Vector4(0,0,0,0)},
@@ -415,6 +431,7 @@ export async function createSurface(body,{studio=false}={}){
       vec3 bx=cross(dy,normal),by=cross(normal,dx);
       float det=dot(dx,bx);
       float bump=.00042*surface.seam+.000065*surface.micro+.000105*skinExposure*surface.pores;
+      bump+=skinExposure*surface.calf.x;
       vec3 slope=skinExposure*surface.relief.slope;
       vec2 grad=vec2(dot(slope,dFdx(vForm)),dot(slope,dFdy(vForm)));
       float strain=lipSlopeGain(vForm,dx,dy);
@@ -430,8 +447,9 @@ export async function createSurface(body,{studio=false}={}){
         skinFilmWidth=mix(skinFilmWidth,min(.30,skinFilmWidth),jointGloss);
       }
       // Resolve the broader ridges in diffuse lighting as well as in the
-      // oil highlight. Keep this local to exposed dorsal skin.
+      // oil highlight. Keep this local to exposed skin.
       float dorsal=skinExposure*smoothstep(.02,.6,max(vFootRelief.x,vFootVein.w*vFootStyle.z));
+      dorsal=max(dorsal,skinExposure*surface.calf.y);
       if(shinDefinition>0.)dorsal=max(dorsal,1.27*skinExposure*shinMask(vForm)*smoothstep(0.,.6,shinDefinition));
       if(dorsal>0.){
         float response=.62-.09*smoothstep(.02,.6,-vFootVein.w);
@@ -611,6 +629,8 @@ export async function createSurface(body,{studio=false}={}){
     quality(look.quality)
     slots.update(look)
     overrides.update(look,body.engine==='epic'?footComplexion(look.footDetail):undefined)
+    faceScatterPass(material,uniforms.customFaceScatter.value)
+    faceChromaPass(material,uniforms.customFaceChroma.value.y)
     if(head!==undefined)motion.frame(head?.raw,controls,look)
     else motion.update(look)
     makeup.update(look)

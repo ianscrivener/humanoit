@@ -1,5 +1,6 @@
 import {prepareDonor,pruneFinishes} from './face-donor.js'
 import {checkSmoothing} from './smoothing.js'
+import {checkWrap} from './wrap.js'
 
 // The transactor starts every gesture with the complete current
 // state. A blend is noncommutative with a transform or a PCA sculpt. Group
@@ -91,7 +92,28 @@ export function removeBlendStep(h,index){
   if(!steps.length)delete h.appliedBlends
   pruneFinishes(h)
 }
+// Only the active head, saved finishes and donor recipes carry dense
+// fields. A same-named key in another control gets no storage exception.
+export function faceWraps(h){
+  const wraps=new Set()
+  const add=entry=>{if(entry?.wrap!==undefined)wraps.add(entry.wrap)}
+  add(h)
+  if(Array.isArray(h?.blendFinishes))h.blendFinishes.forEach(add)
+  function collect(step){
+    for(const op of Object.values(step?.blend??{}))for(const item of rows(op)){
+      add(item.settings)
+      if(Array.isArray(item.recipe))for(const node of item.recipe){
+        add(node)
+        add(node?.receiver)
+      }
+    }
+  }
+  collect(h)
+  if(Array.isArray(h?.appliedBlends))h.appliedBlends.forEach(collect)
+  return wraps
+}
 export function checkFaceSteps(h){
+  for(const layer of faceWraps(h))checkWrap(layer)
   const list=h.blendFinishes
   if(list!==undefined){
     if(!Array.isArray(list))throw Error('Invalid face blend snapshots.')

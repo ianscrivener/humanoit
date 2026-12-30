@@ -66,15 +66,18 @@ async function setup(t,editor='https://editor.test'){
       if(pathname==='/v1/status'){
         const paired=authorized&&window.mode!=='restarted'
         const key=searchParams.get('feature')
+        // Prompts have no status of their own, in any version.
+        if(key==='motion')return new Response(null,{status:404})
         const capabilities={[key]:{available:true,...window.features?.[key]}}
         return Response.json({service:'humanoit-companion',protocol:1,supportsRemember:window.mode!=='legacy',paired,capabilities:paired?capabilities:{}})
       }
       if(!authorized)throw Error('Unapproved request')
       if(pathname==='/v1/update'){
         if(headers.get('X-Humanoit')!==window.release)throw Error('Unverified release')
-        window.features={packages:{updates:'local',release:release.slice(0,16),api:1,security:1},wizard:{api:1}}
+        window.features={packages:{updates:'local',release:release.slice(0,16),api:1,security:1},wizard:{api:1},connection:{motion:1}}
         return Response.json({release:release.slice(0,16)})
       }
+      if(pathname==='/motion-prompt/status')return Response.json({ready:true,error:null})
       return Response.json({present:['Runtime/epic/form-v1.bin']})
     }
     window.saved=async()=>{
@@ -169,6 +172,72 @@ if(process.env.COMPANION_BROWSER==='1')test('wizard jobs recheck Companion after
   assert.equal(await page.evaluate(()=>saved()),null)
   assert.equal(await page.evaluate(()=>window.popups||0),0)
   assert.deepEqual(await posts(),[{pathname:'/api/humanoit/wizard/generate',method:'POST',authorized:true}])
+  assert.deepEqual(errors,[])
+})
+
+if(process.env.COMPANION_BROWSER==='1')test('prompts say where they go, wait for approval and update a Companion that cannot pass them on',async t=>{
+  const {page,load,pair,errors}=await setup(t,'http://localhost:5848')
+  const ready=()=>page.evaluate(()=>client.ensure('motion',{interactive:false}))
+  const posts=()=>page.evaluate(()=>requests().filter(r=>r.method==='POST').map(r=>r.pathname))
+  const status=()=>client.request('motion','/motion-prompt/status')
+  await load()
+  await page.evaluate(()=>{
+    window.release='b'.repeat(64)
+    window.features={packages:{updates:'local',release:'a'.repeat(16)}}
+  })
+  // Looking at the panel contacts nothing until someone connects.
+  assert.equal(await ready(),false)
+  assert.deepEqual(await page.evaluate(()=>requests()),[])
+  await page.evaluate(()=>{window.result=client.ensure('motion')})
+  const dialog=page.getByRole('dialog',{name:'Humanoit Companion'})
+  await dialog.getByText(/passes your prompts to a motion provider that you run on this computer\. They are not sent to a Humanoit server\./).waitFor()
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click()
+  assert.equal(await page.evaluate(()=>result),false)
+  await pair()
+  assert.equal(await ready(),false)
+  await assert.rejects(page.evaluate(status),/Unavailable companion request/)
+  assert.equal(await page.evaluate(()=>client.connected),true)
+  assert.deepEqual(await posts(),[])
+  assert.equal(await page.evaluate(()=>client.ensure('motion')),true)
+  assert.deepEqual(await posts(),['/v1/update'])
+  assert.ok(await page.evaluate(status))
+  await assert.rejects(page.evaluate(()=>client.request('motion','/api/humanoit/keys')),/Unavailable companion request/)
+  await load()
+  await page.evaluate(()=>{window.features={connection:{motion:1}}})
+  assert.equal(await ready(),true)
+  assert.equal(await page.evaluate(()=>window.popups||0),0)
+  assert.deepEqual(await posts(),['/v1/update'])
+  assert.deepEqual(errors,[])
+})
+
+if(process.env.COMPANION_BROWSER==='1')test('prompts find their way back when Companion restarts',async t=>{
+  const {page,permission,load,pair,errors}=await setup(t)
+  const script=(path,body)=>page.route('**/src/'+path,route=>route.fulfill({contentType:'text/javascript',body}))
+  await script('platform/host.js','export const web=true')
+  await script('motion/external.js','export const readMotion=()=>{}')
+  await permission('granted')
+  await load()
+  await page.evaluate(()=>{window.features={connection:{motion:1}}})
+  await pair()
+  await page.evaluate(async()=>{
+    window.ask=(await import('/src/motion/prompted.js')).promptStatus
+  })
+  assert.deepEqual(await page.evaluate(()=>ask()),{state:'ready'})
+  // The panel asks at every change. The editor finds that Companion stopped,
+  // and offers to connect again.
+  await page.evaluate(()=>{
+    window.states=[]
+    window.addEventListener('humanoit-companion-changed',async()=>states.push((await ask()).state))
+    window.mode='offline'
+    client.checkNative(new AbortController().signal,['connection']).then(()=>client.ensure('connection'))
+  })
+  const dialog=page.getByRole('dialog',{name:'Humanoit Companion'})
+  await dialog.waitFor()
+  await page.evaluate(()=>{window.mode='online'})
+  await dialog.waitFor({state:'detached'})
+  // The dialog was still open when Companion came back. It needs no update.
+  assert.deepEqual(await page.evaluate(()=>states),['connect','loading'])
+  assert.deepEqual(await page.evaluate(()=>ask()),{state:'ready'})
   assert.deepEqual(errors,[])
 })
 

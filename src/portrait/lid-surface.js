@@ -2,6 +2,7 @@
 // Positions are in the same frame as the eye meshes. Nothing is attached
 // to a fixed expression or a particular eyeball radius.
 import {Vector3} from 'three'
+import {contourSamples} from '../character/contour-samples.js'
 
 function grid(columns,rows,strips,uvAt,reverse,pinEnds=false){
   const n=columns*rows*strips
@@ -19,13 +20,13 @@ function grid(columns,rows,strips,uvAt,reverse,pinEnds=false){
   return {ids:Uint16Array.from({length:n},(_,i)=>i),uv,triangles:Uint16Array.from(faces)}
 }
 export function lidSurface(curves){
-  const edge=name=>Array.from(curves.find(c=>c.name==='crv_'+name)?.indices??[])
+  const edge=name=>curves.find(c=>c.name==='crv_'+name)
   const eyes=['left','right'].map(side=>['upper','lower'].map(lid=>({
     outer:edge('outer_eyelid_edge_'+side+'_'+lid),
     inner:edge('eyelid_'+lid+'_'+side[0])
   })))
-  const n=eyes[0][0].outer.length
-  if(n<3||eyes.flat().some(r=>r.inner.length!==n||r.outer.length!==n))
+  const n=eyes[0][0].outer?.indices?.length??0
+  if(n<3||eyes.flat().some(r=>r.inner?.indices?.length!==n||r.outer?.indices?.length!==n))
     throw Error('Incomplete eyelid curves.')
   const rows=11,steps=4
   const shell=grid(n,rows,2,(u,v)=>{
@@ -41,10 +42,7 @@ export function lidSurface(curves){
       center.set(0,0,0)
       for(let j=0;j<globe.length;j+=3)center.add(tmp.fromArray(globe,j))
       center.multiplyScalar(3/globe.length)
-      const [up,down]=rims.map(({inner,outer})=>[outer,inner].map(line=>line.map(id=>{
-        if(!Number.isInteger(id)||id<0||id*3+2>=anchor.length)throw Error('Invalid lid landmark.')
-        return new Vector3().fromArray(anchor,3*id)
-      })))
+      const [up,down]=rims.map(({inner,outer})=>[contourSamples(outer,anchor),contourSamples(inner,anchor)])
       const mid=Math.floor(n/2)
       forward.addVectors(up[0][mid],down[0][mid]).multiplyScalar(.5).sub(center).normalize()
       const span=up[0][0].distanceTo(up[0][n-1])

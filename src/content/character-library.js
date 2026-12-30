@@ -1,3 +1,4 @@
+import {savedEngine} from '../app/studio-presets.js'
 import {directLibrary,directFile} from '../platform/library-cache.js'
 import {contentItems,libraryItems,contentFiles} from '../../services/content-catalog.mjs'
 import files from '../../services/pack-files.json' with {type:'json'}
@@ -39,7 +40,7 @@ export async function readLibraryFile(key,signal){
 
 export function faceRecipe(item,bytes){
   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
-  if(data?.format!=='humanoit-face-1'||data.id!==item.id||data.version!==item.version||data.head?.preset!=='neutral')
+  if(savedEngine(data)!=='epic'||data?.format!=='humanoit-face-1'||data.id!==item.id||data.version!==item.version||data.head?.preset!=='neutral')
     throw Error('Face preset does not match its package.')
   const recipe={head:data.head,look:data.look,lighting:data.lighting}
   // A local portrait travels only in the verified file. Never fetch a URL

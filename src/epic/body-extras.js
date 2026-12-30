@@ -68,7 +68,8 @@ export function bodyExtras(b,fitter){
   function archiveNormals(lod,points,triangles){
     if(![0,1,2,3].includes(lod)||points.length!==[b.vertexCount,13575,4597,1239][lod]*3||
        (triangles?.length||0)!==[0,81438,27570,7422][lod])throw Error('Incompatible body normals layout.')
-    return normals(points,lod?triangles:b.triangles)
+    // Binary state files use fixed polygon slots from the import chart.
+    return normals(points,lod?triangles:(b.chartSource?.triangles??b.triangles))
   }
   return {camera:cameraSettings(),...archiveControls(b,fitter),archiveNormals,blendWeights,
     blendRegions:createRegions(b),updateBind:createBind(b)}

@@ -28,7 +28,7 @@ const records=[
   ['sphenoid','FJ3394',132958543,171647,'a26bc20212d6be9d94f59b9dd73f52fe243084542008041abe559e8eb1fe70aa'],
 ]
 
-export async function convertAtlas({directory,signal,progress=()=>{}}={}){
+async function readSurfaces(selection,{directory,signal,progress=()=>{}}={}){
   let total=0
   async function source([name,id,offset,size,sha]){
     let bytes
@@ -66,6 +66,13 @@ export async function convertAtlas({directory,signal,progress=()=>{}}={}){
     assert.ok(indices.every(i=>i>=0&&i<vertices.length))
     return {name,vertices,indices}
   }
+  const parts=[]
+  for(let i=0;i<selection.length;i+=4)parts.push(...await Promise.all(selection.slice(i,i+4).map(source)))
+  return parts
+}
+
+export async function convertAtlas(options){
+  const parts=await readSurfaces(records,options)
   // Algebraic sphere fit to same-side sclera only. FJ1368 also contains contralateral vertices.
   function center({vertices},side){
     const a=Array.from({length:4},()=>[0,0,0,0,0])
@@ -83,8 +90,6 @@ export async function convertAtlas({directory,signal,progress=()=>{}}={}){
     }
     return a.slice(0,3).map(r=>r[4])
   }
-  const parts=[]
-  for(let i=0;i<records.length;i+=4)parts.push(...await Promise.all(records.slice(i,i+4).map(source)))
   const l=center(parts[0],1),r=center(parts[1],-1)
   const [cx,cy,cz]=l.map((x,i)=>(x+r[i])/2)
   const map=([x,y,z])=>[x-cx,z-cz,cy-y]
@@ -114,4 +119,86 @@ export async function convertAtlas({directory,signal,progress=()=>{}}={}){
     data[name]=[count,Buffer.from(deflateSync(buffer,{level:9})).toString('base64')]
   }
   return Buffer.from(JSON.stringify(data))
+}
+
+// BodyParts3D 20130619 IS-A · original left-side IDs from isa_element_parts.txt.
+const lowerLegRecords=[
+  ['tibia','FJ3282',128408223,34106,'75e0119fc1098a30c2b966776ac7da5b745bff99152d61c9948d6a7bc1aca671'],
+  ['fibula','FJ3260',127066320,22928,'2f29bdb59023acfd8cb20cbbef459efd3bd155529be2460486d997b329c9368c'],
+  ['femur','FJ3259',127003497,62715,'103d637aa4c949b20dc9306b1cc0da64625cfddcf8df82719eda73d35ad00183'],
+  ['patella','FJ3275',127720208,6767,'fe0a91f542fc67684ae5342a0060acac3e7f8034e327ed1ee73cb3796dfb7806'],
+  ['talus','FJ3280',128275516,28843,'5bcb46b17a6a643adf640059649a1ab53a246a832cc833827a44232f8980f70f'],
+  ['calcaneus','FJ3256',126948586,27409,'a0c180d356dd7c86a1e6286070bf200fff94b3f6b50a1157e2db111c19e866a7'],
+  ['navicular','FJ3307',128825365,16441,'6c530e2f65e2441be6dc744d08ed6434bda1c30b9390ffaa297d4a2d7fd24547'],
+  ['cuboid','FJ3258',126984665,18724,'9622434ddb2fca15c92cd45f63678bd6b8e025b708b1cb6970e2a54e3471b708'],
+  ['medialCuneiform','FJ3271',127360553,21240,'cd966dfb9c9d340fe9e16adf4339f3519669c8bb6e1aa1f0ca20474ee223db92'],
+  ['intermediateCuneiform','FJ3264',127191512,10681,'c47a9d4cb7f1babac7c47ff7c6079980d432fcb5c80d4ac6aa073e2f5f55f806'],
+  ['lateralCuneiform','FJ3267',127218360,14712,'57262d53b1de495c6689aeb130b5bdf548aa798bc58e9a63e8d9b687190a9097'],
+  ['medial','FJ1397M',9940830,81600,'742feb22411fd9bc9e1c8d9497aadb56494a41dfbbd6b1fcded5e9e094413617'],
+  ['lateral','FJ1394M',9523872,64427,'66c438114ee4478c4f8f425aa1e1fed77e4f12c6756a5677214c358e7e5240fe'],
+  ['soleus','FJ1437M',15406898,95599,'036fb1338d91871b43a0043ba6504cd3b065bf572c3d28e3dc7fc58f2c201ce2'],
+  ['achilles','FJ1405M',10835717,109970,'5aca025cb74c7489e0ee0781db77c86958a126fa4a4be27cfde7c345e5429535'],
+  ['plantaris','FJ1429M',14196460,53786,'573794245b128064e35bdd081586fe03eda26caa5c1605ddca6ff744c6352813'],
+  ['popliteus','FJ1430M',14270616,20113,'ae9e4221aadb8d8f07d0dd430b73df5b7266301bb4371fb56084139f0006c937'],
+  ['anterior','FJ1439M',15631797,65684,'6b9f70455665ae6d9bc02c9369e95b6cb4908242c4036e59c27913dc3318c5d6'],
+  ['posterior','FJ1440M',15844484,146287,'185c210ee024c0530d89fad9e62c1b3ca2922bcc7b9630b9efb9dfd5c7441ced'],
+  ['extensorHallucis','FJ1408M',11296804,41288,'bc47e53d73247c2e348e441d40dbd089fc6af0b0c8a0849b816abb502b009ff7'],
+  ['extensorDigitorum','FJ1406M',11066998,120751,'7bdf7dff5a7aac2800a375e443860449b2cf129e48933992a277545bade15428'],
+  ['flexorHallucis','FJ1415M',12147021,63088,'2594c01e8a2df5ac3ea1722f73358bda2baa61ddc36b493853e52011f3cc6ee4'],
+  ['flexorDigitorum','FJ1414M',11984366,99191,'2f2d9ed5ef3ffe98cb9bed57e2fc38863e33b04ce8790762a946c5a7862a158a'],
+  ['fibularisLongus','FJ1410M',11523548,94214,'42b47f54620584223ff5b2fdd603ed2c79365dd99657cc59c2f448fb374c9a6c'],
+  ['fibularisBrevis','FJ1409M',11383480,45073,'f6a6ad2b564ae98221ec62e58101cf8b083bdbfaac025e9650278ff35ecc086c'],
+  ['fibularisTertius','FJ1411M',11656967,38959,'e55775f5d08e94b3e70f7e82b22e1289ef83c9a7a27742909774f3218b2b69d7'],
+  ['metatarsal1','FJ3241',126669756,23877,'4d4def837e2afdec9c1fb9f5af65c29baf8af3cb861641ea582c144a80377ab1'],
+  ['metatarsal2','FJ3244',126721472,17025,'88d28aabf75d183a4d8645b5d1b33380d77edce8c3dba9e3243a4b8f98938062'],
+  ['metatarsal3','FJ3247',126765389,15766,'38d552d13cab8d4ee20aed8fc10cdf98fcd7496579f8f3368b49cf17156faaeb'],
+  ['metatarsal4','FJ3250',126806217,16127,'ee341842eb0a4613e5778ce8803a1f8ce4e2757202d07b0decaa41bfd2eb406f'],
+  ['metatarsal5','FJ3253',126854788,17324,'888853ba3541bad4089df26f8b99d578b5d1c3b6b65167ce92709ee1deace8a2'],
+  ['proximal1','FJ3329',129273331,11411,'3c93663f05b71fef6cebd1f7be3ec65e3e854e19c731d7e447e37b53117bf084'],
+  ['proximal2','FJ3328',129264832,8391,'398c36bd83674e7fc242eeb0948061a933e880def331f6c29e239ddcb8f59189'],
+  ['proximal3','FJ3311',129121239,8923,'a84e5ff08977765f272e37f92f9a84809a970917229331834de52086e14d93e7'],
+  ['proximal4','FJ3312',129130270,9303,'cd16b13d39c3c3053d0987a3d999890538f353be9a69fe1a0145bab39508f5c7'],
+  ['proximal5','FJ3315',129154130,8456,'2acf3f2351a9690603cb82d9f202a77801edc125707d7b1f58bb2c918f1d7daa'],
+  ['middle2','FJ3293',128733728,7117,'26ac7f3c209580f1fb2bddd84b8e73ac96104f0e3c16944f043dcdacad8bd824'],
+  ['middle3','FJ3294',128740953,6559,'fa620df1a692433f1c20f4166a0d897eca8204f3c71ed4fca75a63f24970a661'],
+  ['middle4','FJ3295',128747620,6411,'553a80eea3b7de0e04f182ffa384d92f1f3dbccaee9412eafd18bba793d18097'],
+  ['middle5','FJ3298',128767249,5141,'7f026d887e4bfb606a18872eef79edb36cd4fadea2a0f2a286a6ed474bd45fd5'],
+  ['distal1','FJ3182',122744397,8777,'078d5a5a504ac381f8346418508b2124142b8524bc509bfe2db88f5bae4a2e15'],
+  ['distal2','FJ3179',122726143,5726,'ee99a117f62caf264c34b8617483f26ea9f9ad5dc2d5be0ff98dbe1b7b184ce6'],
+  ['distal3','FJ3180',122731977,7028,'e26693c87ee7623471d3298a9e2978349c81c760a009656d430b0c0c2a3b9923'],
+  ['distal4','FJ3181',122739113,5176,'f8583fc244ebba1cd60f679c7cedace902cd7ef7f10e0ac296ec11a4fe9fca8f'],
+  ['distal5','FJ3185',122765577,5263,'18caaff0a65c8c3639d9e354674a3f8e46f2c6cabeb24e1c8052e2aa434baff6']
+]
+
+// Same publisher release as the face. Keep the full welded surfaces: a
+// small simplification error can erase the long, thin tendon insertions.
+// Axis order after conversion: lateral, superior, anterior; 1/32 mm.
+export async function convertLeg(options){
+  const parts=await readSurfaces(lowerLegRecords,options)
+  const chunks=[Buffer.from('LEG1')]
+  for(const {name,vertices,indices} of parts){
+    const ids=[],lookup=new Map(),coords=[]
+    for(const [x,y,z] of vertices){
+      const point=[x,z,-y].map(n=>Math.round(n*32)),key=point.join(',')
+      if(!lookup.has(key)){
+        assert.ok(point.every(n=>Number.isInteger(n)&&n>=-32768&&n<32768))
+        lookup.set(key,coords.length/3)
+        coords.push(...point)
+      }
+      ids.push(lookup.get(key))
+    }
+    const faces=[]
+    for(let j=0;j<indices.length;j+=3){
+      const a=ids[indices[j]],b=ids[indices[j+1]],c=ids[indices[j+2]]
+      if(a!==b&&a!==c&&b!==c)faces.push(a,b,c)
+    }
+    const n=coords.length/3
+    assert.ok(n>0&&n<=65535&&faces.length>0)
+    const record=Buffer.alloc(8+2*(coords.length+faces.length))
+    record.writeUInt32LE(n,0);record.writeUInt32LE(faces.length,4)
+    coords.forEach((value,i)=>record.writeInt16LE(value,8+2*i))
+    faces.forEach((value,i)=>record.writeUInt16LE(value,8+2*(coords.length+i)))
+    chunks.push(Buffer.from(name+'\0'),record)
+  }
+  return Buffer.from(deflateSync(Buffer.concat(chunks),{level:9}))
 }

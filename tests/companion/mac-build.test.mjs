@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { promisify } from 'node:util'
@@ -46,8 +46,10 @@ int main(int argc, char **argv) {
   const executable = join(app, 'Contents/MacOS/HumanoitCompanion')
   await run('lipo', [executable, '-verify_arch', target])
   const { stdout } = await run(executable, ['--check'], { cwd: out })
-  assert.deepEqual(stdout.trimEnd().split('\n'), [
-    join(app, 'Contents/Resources/runtime/bin/node'),
+  const [node, ...args] = stdout.trimEnd().split('\n')
+  // macOS reports /private/tmp as /tmp. Compare the files, not the spelling.
+  assert.equal(await realpath(node), await realpath(join(app, 'Contents/Resources/runtime/bin/node')))
+  assert.deepEqual(args, [
     '--check',
     'companion/main.mjs',
   ])

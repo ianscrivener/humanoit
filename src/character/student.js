@@ -29,21 +29,54 @@ export function predict(layer,controls,out,derivative=false){
   return out
 }
 
+function column(layer,j,y){
+  const {rows,rank,encoder,decoder}=layer
+  y.fill(0)
+  for(let k=0;k<rank;k++){
+    const feature=encoder[j*rank+k]
+    if(feature===0)continue
+    for(let i=0,q=k*rows;i<rows;i++)y[i]+=decoder[q+i]*feature
+  }
+  return y
+}
+
 // The measurement solver and sculpt handles request derivatives with
 // respect to the original controls. These are the student's exact linear
 // Jacobian, computed once. No reference coefficients are loaded.
 function jacobian(layer,transpose=false){
   const {rows,cols}=layer
-  const x=new Float64Array(cols),y=new Float64Array(rows)
-  const result=new Float32Array(rows*cols)
+  const y=new Float64Array(rows),result=new Float32Array(rows*cols)
   for(let j=0;j<cols;j++){
-    x[j]=1
-    predict(layer,x,y,true)
+    column(layer,j,y)
     if(transpose)for(let i=0,k=j;i<rows;i++,k+=cols)result[k]=y[i]
     else result.set(y,j*rows)
-    x[j]=0
   }
   return result
+}
+
+export function jacobianRow(layer,i,out){
+  const {rows,cols,rank,encoder,decoder}=layer
+  for(let j=0;j<cols;j++){
+    let value=0
+    for(let k=0,e=j*rank;k<rank;k++){
+      const feature=encoder[e+k]
+      if(feature!==0)value+=decoder[k*rows+i]*feature
+    }
+    out[j]=Math.fround(value)
+  }
+  return out
+}
+
+function settle(p,value){
+  Object.defineProperty(p,'pca',{value,writable:true,enumerable:true,configurable:true})
+  return value
+}
+
+function deferBasis(p,layer){
+  let cached
+  Object.defineProperty(p,'pca',{enumerable:true,configurable:true,
+    get(){return settle(this,cached??=jacobian(layer))},
+    set(value){if(value!==undefined){cached=value;settle(this,value)}}})
 }
 
 export function predictSurface(body,raw,out){
@@ -131,14 +164,14 @@ export function bindStudent(id,model,bytes,spec,read){
     for(const [i,p] of model.patches.entries()){
       const l=layer('face'+i,p.modes,model[p.id+'Ids'].length*3)
       p.student=l
-      model[p.id+'Pca']=jacobian(l)
+      deferBasis(p,l)
       if(id==='face')model[p.id+'PcaScale']=new Float32Array(p.modes).fill(1)
     }
   }else if(id==='skinning'){
     model.predictor=layer(id,16,model.jointIds.length)
   }else if(id==='pose'){
     model.predictor=layer(id,16,model.count)
-    model.basis=jacobian(model.predictor,true) // DNA export expects control derivatives.
+    model.basis=jacobian(model.predictor,true)
   }else throw Error('Unexpected student model')
   if(index!==spec.length||cursor!==bytes.length)throw Error('Student file size mismatch')
 }

@@ -1,5 +1,6 @@
 import {Matrix4,Vector3} from 'three'
 import {readPins} from './scan-pins.js'
+import {contourSamples} from '../character/contour-samples.js'
 
 // Registration is a similarity transform on the original working mesh.
 // Changing units or orientation must move the pins and camera together.
@@ -35,8 +36,8 @@ export function hasHeadMatches(pins,views,paths){
 // to preserve the per-knot ray correspondence when the author enables it.
 export function contourGuide(view,path,guide){
   const matrix=new Matrix4().fromArray(view.projectionMatrix)
-  const points=Array.from(path.indices,index=>{
-    const p=new Vector3().fromArray(guide,3*index).applyMatrix4(matrix)
+  const points=contourSamples(path,guide).map(point=>{
+    const p=point.applyMatrix4(matrix)
     if(![p.x,p.y,p.z].every(v=>Number.isFinite(v)&&Math.abs(v)<=1))
       throw Error('Frame the entire feature and lock a new view before adding this contour.')
     return [(1+p.x)*view.width/2,(1-p.y)*view.height/2]

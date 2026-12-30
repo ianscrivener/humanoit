@@ -1,4 +1,6 @@
+import {validAge,setAge} from '../character/age.js'
 import {checkPipelines,isFillPipeline} from '../studio/preview-pipelines.js'
+import {globalScale} from '../character/global-scale.js'
 import {checkContour} from '../epic/contour.js'
 import {checkProportions} from '../epic/proportions.js'
 import {checkNeckFit} from '../survey/neck.js'
@@ -6,19 +8,21 @@ import {tx} from './project-library.js'
 import {athleticKey} from '../epic/definition.js'
 export {listProjects} from './project-library.js'
 import {voiceSlot,checkVoice} from '../motion/voice.js'
+import {dnaAttachment} from '../character/identity-format.js'
 import {performanceSlot,checkPerformance} from '../motion/performance-take.js'
 import {restProfile} from '../extremities/rest-profile.js'
 import {checkedFootDetail} from '../extremities/foot-detail.js'
 import {checkedHandDetail} from '../extremities/hand-detail.js'
 import {checkDentalIdentity} from '../head/dental-identity.js'
 import {checkSmoothing} from '../head/smoothing.js'
+import {checkWrap} from '../head/wrap.js'
 import {outfitName} from '../clothing/outfits.js'
 import {samePose} from '../clothing/rest-fit.js'
 import {captureFace} from './face-recipe.js'
 import {normalizeWardrobe} from '../clothing/wardrobe.js'
 import {checkWardrobeSize,wardrobeBudget} from '../clothing/wardrobe-size.js'
 export {checkWardrobeSize}
-import {checkFaceSteps} from '../head/operations.js'
+import {checkFaceSteps,faceWraps} from '../head/operations.js'
 import {web} from '../platform/host.js'
 import {normalizeSavedProject} from './legacy-project.js'
 import {detachRig,rigSlots,validateRig} from '../rig/schema.js'
@@ -26,7 +30,7 @@ import {checkedSides,validatePupilResponse} from '../portrait/eye-settings.js'
 import {namedFeatures,dentalSettings,lashSettings} from '../portrait/head-properties.js'
 import {unpackFaceMap} from '../skin/face-map.js'
 import {libraryId} from '../skin/parameters.js'
-import {checkPartOffsets} from '../head/part-offsets.js'
+import {checkPartOffsets,migratePartOffsets} from '../head/part-offsets.js'
 import {checkPerformanceValues,readFidelity} from '../portrait/fidelity-file.js'
 import {normalizePosed,posedSlots,posedDefaults,validatePoseCharts} from '../skin/posed-settings.js'
 import {validateLipLook} from '../lips/map.js'
@@ -39,13 +43,14 @@ import {gluteSettings} from '../epic/glutes.js'
 import {breastSettings} from '../epic/breasts.js'
 import {referenceSlots,validateReference} from './reference-data.js'
 import {checkedMaterialSet,materialFiles} from '../studio/material-slots.js'
-import {textureSlots,legacyTextureSlots} from '../studio/overrides.js'
+import {validateFaceChroma} from '../skin/face-chroma.js'
+import {paintSlots,legacyTextureSlots} from '../studio/overrides.js'
 import {verifiedQuality} from '../studio/quality.js'
 import {normalizeCloseLights} from '../studio/close-light.js'
 import {readViewpoint} from '../studio/view.js'
 import {validateGroom,retiredCut} from '../hair-studio/curves.js'
 import {project,names,faceSettings,lookFor,presetsFor} from './models.js'
-import {donorsFor} from './studio-presets.js'
+import {donorsFor,knownEngine,savedEngine} from './studio-presets.js'
 import {poses as momentumPoses} from '../body/parameters.js'
 import {presets,poses} from '../epic/index.js'
 import {defaultRanges} from '../epic/ranges.js'
@@ -59,11 +64,15 @@ const current='forma.current.v4'
 const json=key=>{try{return JSON.parse(localStorage.getItem(key))}catch{return null}}
 const forbidden=new Set(['prototype','__proto__','constructor'])
 function plain(x){return x!=null&&typeof x==='object'&&!Array.isArray(x)}
-function safe(v,level=0,rigEntry=false){
+// Only the fixed-size offset strings checked by checkFaceSteps can exceed
+// the ordinary limit inside a face. Keep validating the enclosing record.
+function safe(v,level=0,rigEntry=false,wraps){
   if(level>18)throw Error('Project nesting is too deep')
-  if(Array.isArray(v))return v.map(t=>safe(t,level+1))
+  if(Array.isArray(v))return v.map(t=>safe(t,level+1,false,wraps))
   if(plain(v))return Object.fromEntries(Object.entries(v).filter(([k])=>!forbidden.has(k)).map(([k,x])=>
-    [k,rigEntry&&k==='bytes'&&Number.isSafeInteger(x)&&x>0&&x<=100e6?x:safe(x,level+1,level===1&&rigSlots.includes(k))]))
+    [k,rigEntry&&k==='bytes'&&Number.isSafeInteger(x)&&x>0&&x<=100e6?x:
+      k==='offsets'&&typeof x==='string'&&wraps?.has(v)?x:
+      safe(x,level+1,level===1&&rigSlots.includes(k),!level&&k==='head'?faceWraps(x):wraps)]))
   if(typeof v==='string'&&v.length>2048)throw Error('Unexpected data in project')
   if(typeof v==='number'&&(!Number.isFinite(v)||Math.abs(v)>1e7))throw Error('Invalid project value')
   return v
@@ -113,6 +122,7 @@ export function labelOf(key){
 }
 import {profile as dynamicsProfile} from '../dynamics/engine.js'
 export function normalizeProject(input,library){
+  const engine=savedEngine(input)
   if(!plain(input)||!input.preset&&!input.targets)throw Error('Choose a Humanoit project or MetaHuman DNA file')
   // Garment images and pattern records have their own validation and size limits.
   const {wardrobe,faceLibrary,lipLibrary,...ordinary}=input
@@ -137,7 +147,6 @@ export function normalizeProject(input,library){
   const source=safe(ordinary)
   if(offsets!==undefined)source.head.partOffsets={...offsets}
   if(plain(source.look))Object.assign(source.look,maps)
-  const engine=source.engine==='momentum'?'momentum':'epic'
   const key=engine==='epic'&&source.version===3&&source.preset==='petite'?'asian':source.preset||'neutral'
   const native=engine==='epic'&&okKey(key)?library?.get(key):null
   if(!native&&key!=='neutral'&&!presetsFor(engine).includes(key))throw Error('This project references an unavailable preset')
@@ -201,6 +210,11 @@ export function normalizeProject(input,library){
   if('localContours' in s.detail)checkContour(s.detail.localContours)
   if('proportions' in s.detail)checkProportions(s.detail.proportions)
   if('proportionVersion' in s.detail&&s.detail.proportionVersion!==2)throw Error('Unsupported body proportion version.')
+  if('age' in s.detail){
+    const {age}=s.detail
+    if(!validAge(age))throw Error('Invalid adult age.')
+    setAge(s,age)
+  }
   if('muscleDefinition' in s.detail){
     const v=s.detail.muscleDefinition
     if(!Number.isFinite(v)||v<0||v>100)throw Error('Invalid muscle definition')
@@ -307,7 +321,7 @@ export function normalizeProject(input,library){
     if(engine==='epic'&&Object.keys(detail).length)s.look.handDetail=detail
     else delete s.look.handDetail
   }
-  for(const key of ['mapFaceStrength','mapBodyStrength'])if(key in s.look)s.look[key]=clamp(Number(s.look[key])||0,0,100)
+  for(const key of ['mapFaceStrength','mapFaceDetail','mapFaceScatter','mapFaceChromaStrength','mapBodyStrength'])if(key in s.look)s.look[key]=clamp(Number(s.look[key])||0,0,100)
   if('glutes' in s.detail){
     const validated=gluteSettings(s.detail.glutes)
     if(validated)s.detail.glutes=validated
@@ -353,9 +367,10 @@ export function normalizeProject(input,library){
   s.ranges={...defaultRanges,...s.ranges}
   if('creatorFit' in s.ranges)s.ranges.creatorFit=s.ranges.creatorFit===true
   s.ranges.multiplier=clamp(+s.ranges.multiplier||2.5,1,5)
+  if('globalScale' in source)s.globalScale=globalScale(source)
   s.bodyDelta=clamp(Number.isFinite(s.bodyDelta)?s.bodyDelta:1,0,1)
   s.amount=clamp(Number.isFinite(+s.amount)?+s.amount:100,0,100)
-  const slots=['outer','head','bottom','body','face','groom',...textureSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
+  const slots=['outer','head','bottom','body','face','groom',...paintSlots,...posedSlots,...legacyTextureSlots,...materialFiles,...referenceSlots,...rigSlots]
   for(const [slot,x] of Object.entries(s.attachments)){
     if(!plain(x)||typeof x.id!=='string'||!/^[0-9a-f]{64}$/.test(x.id))throw Error('Invalid attachment reference')
     if(voiceSlot(slot))checkVoice(slot,x)
@@ -363,6 +378,7 @@ export function normalizeProject(input,library){
     else if(!slots.includes(slot))throw Error('Invalid attachment reference')
   }
   validatePoseCharts(s.attachments)
+  if(s.attachments.mapFaceChroma)validateFaceChroma(s.attachments.mapFaceChroma)
   validateRig(s)
   for(const slot of referenceSlots)if(s.attachments[slot])validateReference(s.attachments[slot],slot)
   if(s.look.hair==='studio'||s.look.groom)validateGroom(s.look.groom,!!s.attachments.groom,{project:true})
@@ -464,7 +480,9 @@ async function digest(bytes){
   return Array.from(hash,n=>n.toString(16).padStart(2,'0')).join('')
 }
 export async function saveAsset(bytes,name,metadata={}){
-  const id=await digest(bytes)
+  return storeAsset(await digest(bytes),bytes,name,metadata)
+}
+async function storeAsset(id,bytes,name,metadata){
   await tx('assets','readwrite',t=>t.put(bytes,id))
   return {id,name:name.slice(0,144),...metadata}
 }
@@ -534,7 +552,7 @@ export function checkedFace(row){
 export function checkedRecipe(row){
   // Reuse the editor's existing decoders for controls and the fixed-size
   // pigment map. No recursive collections or attachment references.
-  const face=captureFace(normalizeProject({engine:'epic',preset:'neutral',head:row.head,look:{...row.look,...row.lighting}}))
+  const face=captureFace(normalizeProject({engine:savedEngine(row),preset:'neutral',head:row.head,look:{...row.look,...row.lighting}}))
   if(row.recommendedFill===undefined)delete face.recommendedFill
   else{
     if(!isFillPipeline(row.recommendedFill))throw Error('Invalid face render pipeline.')
@@ -544,7 +562,7 @@ export function checkedRecipe(row){
 }
 export async function listFaces(){
   const rows=await tx('assets','readonly',t=>t.getAll(IDBKeyRange.bound('face:','face:~')))
-  return rows.sort((a,b)=>b.updated-a.updated).map(checkedFace)
+  return rows.filter(row=>knownEngine(row)==='epic').sort((a,b)=>b.updated-a.updated).map(checkedFace)
 }
 export async function saveFace(row){
   const face=checkedFace(row)
@@ -577,9 +595,24 @@ function projectLimit(doc){
 function checkProjectSize(doc,length){
   if(length>projectLimit(doc))throw Error('This archive exceeds the local project budget')
 }
+// A preview may offer an edit only if its project.json can be saved. Use
+// the compact fallback from projectFiles. Detached files contribute just
+// their SHA-256 strings, so this check never loads or hashes the wardrobe.
+export function preflightProject(state){
+  const {wardrobe,faceLibrary,lipLibrary,...doc}=state
+  for(const layer of faceWraps(doc.head))checkWrap(layer)
+  const hash='0'.repeat(64)
+  if(faceLibrary?.length)doc.faceLibraryHash=hash
+  if(lipLibrary?.length)doc.lipLibraryHash=hash
+  if(wardrobe)doc.wardrobeHash=hash
+  const bytes=strToU8(JSON.stringify(doc)).length
+  checkProjectSize(doc,bytes)
+  return {bytes,limit:projectLimit(doc)}
+}
 function readDocument(bytes){
   if(bytes.byteLength>projectBudget+lipBudget)throw Error('Choose a valid Humanoit file')
   const doc=JSON.parse(strFromU8(bytes))
+  savedEngine(doc)
   checkProjectSize(doc,bytes.byteLength)
   return doc
 }
@@ -613,10 +646,7 @@ export async function projectFiles(s){
   return files
 }
 export function assemblyIncludesProject(s){
-  return ['body','face'].every(slot=>{
-    const source=s.attachments?.[slot]
-    return !source||source.format==='creator-'+slot||(slot==='face'&&source.format==='humanoit-face-fit')
-  })
+  return !['body','face'].some(slot=>dnaAttachment(slot,s.attachments?.[slot]))
 }
 
 // An imported identity cannot be reopened faithfully without its source.
@@ -657,7 +687,8 @@ export async function bundle(s,thumbnail){
 const migrations=new WeakSet()
 export const needsPrivateCopy=state=>migrations.has(state)
 async function prepareOlderProject(state,files,changed){
-  const paint=textureSlots.some(k=>state.attachments[k]&&!state.attachments[k].chart)
+  if(import.meta.env?.HUMANOIT_PROFILE_ONLY&&await migratePartOffsets(state.head))changed=true
+  const paint=paintSlots.some(k=>state.attachments[k]&&!state.attachments[k].chart)
   if(state.attachments.body||state.attachments.face||paint){
     const {prepareMigration}=await import('../character/project-migration.js')
     if(await prepareMigration(state,files,paint))changed=true
@@ -709,7 +740,7 @@ export async function readProject(bytes,library,{referencesOnly=false,faceOnly=f
       if(referencesOnly&&!referenceSlots.includes(slot))continue
       const asset=files['assets/'+item.id]
       if(!asset||await digest(asset)!==item.id)throw Error('A project attachment is incomplete')
-      await saveAsset(asset,item.name)
+      await storeAsset(item.id,asset,item.name)
     }
     if(web&&!referencesOnly&&s.engine==='epic')return prepareOlderProject(s,files,s.preset!==previous)
     return s

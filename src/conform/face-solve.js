@@ -29,7 +29,8 @@ export async function solveFace(target){
   for(const [key,count] of Object.entries(parts)){
     const points=target[key]
     if(points){
-      observed.fill(1,start,start+count)
+      if(key==='teeth'&&model.teethMask)observed.set(model.teethMask,start)
+      else observed.fill(1,start,start+count)
       for(let i=0;i<points.length;i++)displacement[3*start+i]=points[i]-model.mean[3*start+i]
     }
     start+=count

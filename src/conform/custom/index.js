@@ -4,7 +4,8 @@ import {deform} from '../../epic/shape.js'
 import {updateHelpers} from '../../epic/bind.js'
 import {packModel} from '../fit-runtime.js'
 import {prepareFit,pins,geometry} from './config.js'
-import {scanMasks} from './regions.js'
+import {scanMasks,decodeScanPasses} from './regions.js'
+import {buildScanPasses} from '../../character/scan-program.js'
 import {faceVertexCount,maskNames} from './presets.js'
 import {packViews} from './camera.js'
 import {instantiateCustom} from './runtime.js'
@@ -55,9 +56,10 @@ async function background(init){
 }
 async function create(b){
   let masks
-  if(import.meta.env?.HUMANOIT_PROFILE_ONLY){
+  if(b.scanProgram===1)masks=buildScanPasses(b,faceVertexCount,maskNames)
+  else if(import.meta.env?.HUMANOIT_PROFILE_ONLY){
     const {inventory,converted}=await import('../../character/compatibility.js')
-    masks=(await inventory()).passes?new Uint8Array((await converted('passes')).masks.slice().buffer)
+    masks=(await inventory()).passes?new Uint8Array(decodeScanPasses(await converted('passes'),b.vertexCount,maskNames).buffer)
       :scanMasks(b,faceVertexCount,maskNames)
   }else masks=await readRuntime('epic/custom-masks.bin')
   const init={masks,model:packModel(b)}

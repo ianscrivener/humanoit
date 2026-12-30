@@ -7,9 +7,33 @@ import {HEAD,LEFT,RIGHT,LIDS,LASH} from '../head/archive.js'
 import {buildDentition} from '../head/dentition.js'
 import {tongueFit} from '../head/tongue-fit.js'
 import {posedJaws} from '../head/dental-frame.js'
+import {frameVertices,headLandmarks} from '../epic/head-landmarks.js'
 import {headFrame} from '../head/index.js'
 
 const jointMap=(body,names)=>Int32Array.from(names,n=>body.jointNames.indexOf(n))
+let dentitionCache
+function dentition(config){
+  const key=JSON.stringify(config)??''
+  if(dentitionCache?.key!==key)dentitionCache={key,shape:buildDentition(config)}
+  return dentitionCache.shape
+}
+function archReach(g,toLocal,arches,ref){
+  return arches.map(({start,end})=>{
+    let reach=0
+    for(let i=start;i<end;i++){
+      ref.fromBufferAttribute(g.attributes.position,i).applyMatrix4(toLocal)
+      reach=Math.max(reach,Math.abs(ref.x),Math.abs(ref.y),Math.abs(ref.z))
+    }
+    return reach
+  })
+}
+function negligible(change,reach,gain){
+  const e=change.elements
+  let deviation=0
+  for(let k=0;k<16;k++)deviation=Math.max(deviation,Math.abs(e[k]-(k%5===0)))
+  if(!Number.isFinite(reach)||!Number.isFinite(gain)||!(deviation<1e-3))return false
+  return (deviation*(3*reach+1)*(reach+3)+1e-15*(reach+1)*16)*Math.max(1,gain)<5e-8
+}
 // The portrait follower refits its four landmarks for each expression.
 // Uncoupled eyes, teeth and lash cards move by that small change of basis
 // in addition to their local sculpt. Keep this in the exported shape too.
@@ -21,7 +45,7 @@ function accessoryFrames(b,m,space){
   return delta=>{
     if(frames.has(delta))return frames.get(delta)
     const anchor=anchors[index^=1]
-    for(const id of [9958,15954,2949,2970]){
+    for(const id of frameVertices){
       const j=3*id
       u.fromArray(delta,j)
       v.fromArray(m.head.anchor,j).add(u).toArray(anchor,j)
@@ -44,7 +68,7 @@ function basis(b,m,face){
   frame.decompose(new T.Vector3(),orient,s)
   orient.normalize()
   const root=m.rest.headProjection?new T.Matrix4().fromArray(m.rest.headProjection):
-    headFrame(m.restPositions).multiply(headFrame(b.anchor).invert())
+    headFrame(m.restPositions,headLandmarks).multiply(headFrame(b.anchor,headLandmarks).invert())
   const scale=(s.x+s.y+s.z)/3
   // The follower seats each accessory at rest. In a coupled head, skinning
   // transports eye and tooth displacements with the fitted face. Lash
@@ -176,45 +200,55 @@ export function joinRig(base,b,m,settings){
       const ref=new T.Vector3(),travel=ref.clone()
       const cards=g.userData.lashBindings
       const attrs=[]
+      let zero
       // The procedural teeth do not share DNA vertex order. Move each arch
       // by the same rigid transform used for that expression in the editor.
       const dental=g.userData.dental
       const toLocal=dental&&space.model.clone().invert()
-      const shape=dental&&buildDentition(m.head.dentition)
+      const shape=dental&&dentition(m.head.dentition)
       const restJaws=dental&&posedJaws(m.head,m.head.teeth,shape)
       const fitBase=dental&&tongueFit(m.head,m.head.teeth,restJaws,shape)
       const inverseJaws=dental&&restJaws.map(j=>j.clone().invert())
+      const restChange=dental&&restJaws.map((j,k)=>j.clone().multiply(inverseJaws[k]))
+      const reach=dental&&fixed&&archReach(g,toLocal,dental.arches,ref)
+      const gain=Math.hypot(...rot.elements)
+      const teeth=m.head.teeth
       for(const {name:key,delta} of shapes){
         const frame=fixed?null:expressionFrame(delta)
-        const a=new Float32Array(n*3)
+        let a=null
+        const put=i=>p.toArray(a??=new Float32Array(n*3),3*i)
         if(dental){
-          const moved=m.head.teeth.map((x,i)=>x+delta[HEAD*3+i])
-          const movedJaws=posedJaws(m.head,moved,shape)
-          const fitPose=tongueFit(m.head,moved,movedJaws,shape)
+          let still=true
+          for(let i=0,o=HEAD*3;i<teeth.length;i++)if(delta[o+i]!==0){still=false;break}
+          const moved=still?teeth:teeth.map((x,i)=>x+delta[HEAD*3+i])
+          const movedJaws=still?restJaws:posedJaws(m.head,moved,shape)
+          const fitPose=still?null:tongueFit(m.head,moved,movedJaws,shape)
           dental.arches.forEach(({start,end},k)=>{
-            const change=movedJaws[k].clone().multiply(inverseJaws[k])
+            const change=still?restChange[k]:movedJaws[k].clone().multiply(inverseJaws[k])
+            if(fixed&&still&&negligible(change,reach[k],gain))return
             for(let i=start;i<end;i++){
               ref.fromBufferAttribute(g.attributes.position,i).applyMatrix4(toLocal)
               p.copy(ref).applyMatrix4(change)
               if(fixed)p.sub(ref).applyMatrix3(rot)
               else p.applyMatrix4(frame).sub(ref.applyMatrix4(space.model))
-              if(p.lengthSq()>1e-14)p.toArray(a,3*i)
+              if(p.lengthSq()>1e-14)put(i)
             }
           })
-          for(let i=dental.arches[1].end;i<n;i++){
+          if(!(fixed&&still))for(let i=dental.arches[1].end;i<n;i++){
             const id=ids[i]-HEAD
             fitBase(ref,id)
-            fitPose(p,id)
+            if(still)p.copy(ref)
+            else fitPose(p,id)
             if(fixed)p.sub(ref).applyMatrix3(rot)
             else p.applyMatrix4(frame).sub(ref.applyMatrix4(space.model))
-            if(p.lengthSq()>1e-14)p.toArray(a,3*i)
+            if(p.lengthSq()>1e-14)put(i)
           }
         }else for(let i=0;i<n;i++){
           const id=ids[i]
           if(id<0)continue
           const j=id*3
           if(fixed){
-            if(delta[j]||delta[j+1]||delta[j+2])p.fromArray(delta,j).applyMatrix3(rot).toArray(a,3*i)
+            if(delta[j]||delta[j+1]||delta[j+2]){p.fromArray(delta,j).applyMatrix3(rot);put(i)}
           }else{
             if(id<LIDS){
               if(id<LEFT)ref.fromArray(m.head.teeth,j-3*HEAD)
@@ -232,10 +266,10 @@ export function joinRig(base,b,m,settings){
               p.sub(travel)
               p.add(travel.fromArray(delta,left).lerp(ref.fromArray(delta,right),u).applyMatrix3(rot))
             }
-            if(p.lengthSq()>1e-14)p.toArray(a,3*i)
+            if(p.lengthSq()>1e-14)put(i)
           }
         }
-        const attr=new T.BufferAttribute(a,3)
+        const attr=new T.BufferAttribute(a??(zero??=new Float32Array(n*3)),3)
         attr.name=key
         attrs.push(attr)
       }
@@ -244,7 +278,10 @@ export function joinRig(base,b,m,settings){
     }
     return true
   }
-  return {root,bones,skeleton,bind,count,map,unique,reused,expression,skin,space,mapping,full,influences,bodyRows,
+  const {parents,fieldOffsets,fieldIds,fieldGains}=face
+  const motionField=fieldOffsets&&{parents,fieldOffsets,fieldIds,fieldGains}
+  return {root,bones,skeleton,bind,count,map,unique,reused,expression,skin,space,mapping,full,influences,bodyRows,motionField,
+    segmentDrivers:b.segmentDrivers,
     get stats(){return {joints:bones.length,body:count,face:map.length,shared:reused.length,trimmed}}}
 }
 function faceParentMatrix(face,i){
@@ -276,18 +313,83 @@ function layouts(name,g,m,b){
       const v=new T.Vector3()
       for(let i=0;i<ref.length;i+=3)v.fromArray(ref,i).applyMatrix4(group.matrix).toArray(coords,i)
     }
-    const ids=new Int32Array(count),pos=g.attributes.position.array
+    const ids=new Int32Array(count),pos=g.attributes.position.array,nearest=nearestPoint(coords)
     // Bind a whole ribbon at one common root. Both edges follow the same
     // source point and retain the strand's taper while the face moves.
     for(let i=0;i<count;i+=step){
       const x=.5*(pos[i*3]+pos[i*3+3]),y=.5*(pos[i*3+1]+pos[i*3+4]),z=.5*(pos[i*3+2]+pos[i*3+5])
-      let best=Infinity,k=0
-      for(let j=0;j<coords.length;j+=3){
-        const d=(coords[j]-x)**2+(coords[j+1]-y)**2+(coords[j+2]-z)**2
-        if(d<best){best=d;k=j/3}
-      }
+      const k=nearest(x,y,z)
       ids.fill((brow?0:LIDS)+k,i,i+step)
     }
     return ids
+  }
+}
+
+function scan(coords,x,y,z){
+  let best=Infinity,k=0
+  for(let j=0;j<coords.length;j+=3){
+    const d=(coords[j]-x)**2+(coords[j+1]-y)**2+(coords[j+2]-z)**2
+    if(d<best){best=d;k=j/3}
+  }
+  return k
+}
+function nearestPoint(coords){
+  const count=coords.length/3,lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
+  for(let j=0;j<coords.length;j++){
+    const v=coords[j],a=j%3
+    if(!Number.isFinite(v))return (x,y,z)=>scan(coords,x,y,z)
+    if(v<lo[a])lo[a]=v
+    if(v>hi[a])hi[a]=v
+  }
+  if(count<64)return (x,y,z)=>scan(coords,x,y,z)
+  const extent=hi.map((v,a)=>v-lo[a]),largest=Math.max(...extent)
+  let size=Math.max(largest/256,Math.cbrt(extent.reduce((s,e)=>s*Math.max(e,largest/256),1)/count))||1
+  let dims=extent.map(e=>Math.min(256,Math.max(1,Math.ceil(e/size))))
+  while(dims[0]*dims[1]*dims[2]>2*count+8){
+    size*=1.25
+    dims=extent.map(e=>Math.min(256,Math.max(1,Math.ceil(e/size))))
+  }
+  const [nx,ny]=dims,cells=dims[0]*dims[1]*dims[2]
+  const cell=(v,a)=>Math.min(dims[a]-1,Math.max(0,Math.floor((v-lo[a])/size)))
+  const start=new Int32Array(cells+1),order=new Int32Array(count),home=new Int32Array(count)
+  for(let i=0;i<count;i++){
+    const j=3*i
+    home[i]=cell(coords[j],0)+nx*(cell(coords[j+1],1)+ny*cell(coords[j+2],2))
+    start[home[i]+1]++
+  }
+  for(let c=0;c<cells;c++)start[c+1]+=start[c]
+  const fill=start.slice(0,cells)
+  for(let i=0;i<count;i++)order[fill[home[i]]++]=i
+  return (x,y,z)=>{
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z))return scan(coords,x,y,z)
+    const q=[x,y,z],c=[cell(x,0),cell(y,1),cell(z,2)]
+    let best=Infinity,k=0
+    function visit(gx,gy,gz){
+      const id=gx+nx*(gy+ny*gz)
+      for(let t=start[id];t<start[id+1];t++){
+        const i=order[t],j=3*i
+        const d=(coords[j]-x)**2+(coords[j+1]-y)**2+(coords[j+2]-z)**2
+        if(d<best||d===best&&i<k){best=d;k=i}
+      }
+    }
+    for(let r=0;;r++){
+      const x0=Math.max(0,c[0]-r),x1=Math.min(dims[0]-1,c[0]+r)
+      const y0=Math.max(0,c[1]-r),y1=Math.min(dims[1]-1,c[1]+r)
+      const z0=Math.max(0,c[2]-r),z1=Math.min(dims[2]-1,c[2]+r)
+      for(let gz=z0;gz<=z1;gz++)for(let gy=y0;gy<=y1;gy++){
+        const shell=Math.abs(gz-c[2])===r||Math.abs(gy-c[1])===r
+        if(shell)for(let gx=x0;gx<=x1;gx++)visit(gx,gy,gz)
+        else{
+          if(c[0]-r>=0)visit(c[0]-r,gy,gz)
+          if(r&&c[0]+r<dims[0])visit(c[0]+r,gy,gz)
+        }
+      }
+      let bound=Infinity
+      for(let a=0;a<3;a++){
+        if(c[a]-r>0)bound=Math.min(bound,q[a]-(lo[a]+(c[a]-r)*size))
+        if(c[a]+r<dims[a]-1)bound=Math.min(bound,lo[a]+(c[a]+r+1)*size-q[a])
+      }
+      if(bound===Infinity||bound>0&&bound*bound>best*(1+1e-9))return k
+    }
   }
 }

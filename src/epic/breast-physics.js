@@ -18,9 +18,16 @@ function cage(surface,patch,settings,base,bindings){
   // Existing bodies were modelled upright. Remove an estimated fraction
   // of their original load, leaving the newly added volume unsupported.
   const preload=clamp(.54-.35*growth/.025,.12,.72)
-  return makeCage({apex,normal,tangent,width,height,depth,points,sign,preload,
+  const result=makeCage({apex,normal,tangent,width,height,depth,points,sign,preload,
     mu:550*Math.pow(6,(cfg.firmness-50)/50),damping:4+.32*cfg.damping,
     support:cfg.support*.01,gravity:9.81*(1+.008*(controls.gravity||0))},bindings)
+  // Gesture bindings are shared across slider samples. Keep their
+  // original weights, attenuating this cage's skin response only.
+  if(controls.flatten){
+    const gain=1-controls.flatten*.01
+    result.bindings=result.bindings.map(pt=>({...pt,edge:pt.edge*gain}))
+  }
+  return result
 }
 
 export function settleBreasts(p,patches,settings,base,bindings){

@@ -15,7 +15,9 @@ function fixture(t){
   item.regions.front.material.opacity=.6
   const positions=new Float32Array([-1,0,.1,1,0,.1,0,2,.1])
   const body={triangles:new Uint32Array([0,1,2]),anchor:positions}
-  const frame={positions,restPositions:positions,rotations:[0,0,0,1]}
+  // Interpolate the waist at 1.0455 m on the two-metre triangle.
+  const tapes={waist:{cm:70,samples:[[0,1,2,.238625,.238625,.52275]]}}
+  const frame={positions,restPositions:positions,rotations:[0,0,0,1],tapes}
   const instance=createLoose(body,item,frame)
   const p=instance.cloth.positions
   instance.pull(0,[p[0]+.015,p[1]+.022,p[2]])

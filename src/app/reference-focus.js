@@ -19,7 +19,8 @@ export function referenceCrop(ctx,p,{id,side},anchor,midHeight,w,h,base){
   }
   const joint=(name,y,z)=>include(m.joints,body.jointNames.indexOf(name),y,z)
   let width,height,padding=0
-  if(id==='head'){
+  // Without a face to point at, the whole head stands in for its eyes and mouth.
+  if(id==='head'||!body.head&&(id==='eyes'||id==='mouth')){
     joint(body.engine==='epic'?'head':'c_head',.052,.024)
     width=.30;height=.37
   }else if(id==='eyes'||id==='mouth'){

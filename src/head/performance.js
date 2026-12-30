@@ -1,7 +1,17 @@
+import {ageHead} from '../character/age.js'
+import {allPresets} from './catalog.js'
+
+export function fittedHead(s){
+  // Workers receive an already fitted head without a project engine.
+  const age=s.engine==='epic'&&s.detail?.age
+  return age&&s.head?ageHead(s.head,age,allPresets[s.head.preset]?.values):s.head
+}
+
 // Face appearance is a project option. Keep it outside the signed neutral
 // identity while passing the same settings to the editor, worker and baker.
 export function performanceSettings(s){
-  return s.head&&s.look?.faceFidelity===true?{...s.head,faceFidelity:true}:s.head
+  const head=fittedHead(s)
+  return head&&s.look?.faceFidelity===true?{...head,faceFidelity:true}:head
 }
 
 const unit=x=>Number.isFinite(x)?Math.max(0,Math.min(1,x)):0

@@ -25,7 +25,7 @@ It would mean a lot to me!
 
 ### [☕ Buy me a coffee](https://humanoit.dev/donate)
 
-[Run locally](#run-locally) · [简体中文](docs/zh-CN.md) · [First character](#your-first-character) · [Editor guide](docs/editor.md) · [Export](#save-and-export) · [Contribute](CONTRIBUTING.md)
+[Run locally](#run-locally) · [Deutsch](docs/de.md) · [简体中文](docs/zh-CN.md) · [Türkçe](docs/tr.md) · [Bahasa Indonesia](docs/id.md) · [First character](#your-first-character) · [Editor guide](docs/editor.md) · [Export](#save-and-export) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -50,12 +50,15 @@ The local browser preview opens Petite in desktop Chrome or Edge without Compani
 
 ## Run locally
 
-Use **Node.js 22.12 or newer**. This preview needs a [prepared private asset directory](docs/packages.md#browser-preview). Set `HUMANOIT_PREVIEW_HOME` in the ignored `.env.local` file to its absolute path. From the repository root, run
+Use **Node.js 22.12 or newer**. This preview needs a private asset directory. From the repository root, run
 
 ```sh
 npm ci
+npm run setup:local
 npm run dev
 ```
+
+`npm run setup:local` asks where to save the character files, shows the publisher terms, downloads and checks the files after you agree, and sets `HUMANOIT_PREVIEW_HOME` in the ignored `.env.local` file. See [local setup](docs/local-setup.md).
 
 Open [localhost:5848](http://localhost:5848/) and choose **New Project**. The browser downloads about 83 MB of character data on first use. Choose a Projects folder from **Open** or **Save As**.
 
@@ -108,6 +111,7 @@ Save the editable project first. Then choose **Export** in the top bar.
 | Surface model | An OBJ of the posed geometry |
 | Measurements | A CSV of targets, fitted values and slider bounds |
 | Viewport image | A PNG from the current camera |
+| Character sheet | A PNG with the front, three-quarter, left and back views at one scale |
 
 See the [editor guide](docs/editor.md) for shortcuts, cloth previews, texture maps and rig setup. Check the [terms for the assets you use](LICENSES.md) before sharing a project or export.
 

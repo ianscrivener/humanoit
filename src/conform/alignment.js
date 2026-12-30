@@ -120,7 +120,9 @@ export async function alignParts(input,base,{translation=true,rotation=true,scal
   // One head fit carries all attached surfaces. Loose eyes and teeth each
   // receive their own registration against the current neutral pose.
   for(const part of input.head?['head']:names){
-    const fit=solveAlignment(input[part],base[part],input.head||alignLoose?options:{})
+    const settings=input.head||alignLoose?options:{}
+    const fit=solveAlignment(input[part],base[part],part==='teeth'&&base.teethMask?
+      {...settings,mask:base.teethMask}:settings)
     transforms[part]=fit
     const matrix=new Matrix4().fromArray(fit.matrix).scale(new Vector3().setScalar(fit.scale))
     for(const name of input.head?names:[part]){
@@ -129,6 +131,11 @@ export async function alignParts(input,base,{translation=true,rotation=true,scal
         for(let i=0;i<points.length;i+=3)v.fromArray(points,i).applyMatrix4(matrix).toArray(points,i)
       }
       if(!points.every(Number.isFinite))throw Error('Invalid aligned points.')
+      // A legacy template can contain a different tongue in these slots.
+      // Never save it as a sculpt on the generated surface.
+      if(name==='teeth'&&base.teethMask)for(let id=0;id<base.teethMask.length;id++){
+        if(!base.teethMask[id])points.set(base.teeth.subarray(3*id,3*id+3),3*id)
+      }
       parts[name]=points
     }
   }

@@ -1,3 +1,4 @@
+import {savedEngine} from '../app/studio-presets.js'
 import {checkNeckFit} from '../survey/neck.js'
 import {checkDentalIdentity} from '../head/dental-identity.js'
 import {materialPreset,readMaterialPreset,applyMaterialPreset} from '../portrait/eye-settings.js'
@@ -6,9 +7,10 @@ import {accents} from '../portrait/accents.js'
 import {maxPoints} from '../head/precision.js'
 import {checkSmoothing} from '../head/smoothing.js'
 import {checkFaceSteps} from '../head/operations.js'
+import {checkWrap} from '../head/wrap.js'
 import {anatomy} from '../head/anatomy.js'
 import {beardKeys,appearanceControls,defaults} from '../portrait/complexion.js'
-import {checkPartOffsets} from '../head/part-offsets.js'
+import {checkPartOffsets,migratePartOffsets} from '../head/part-offsets.js'
 import {checkPerformanceValues,fidelityFileKeys,readFidelity} from '../portrait/fidelity-file.js'
 import {validateLipLook} from '../lips/map.js'
 const lipKeys=appearanceControls.filter(c=>c.group==='Lips').map(c=>c.id)
@@ -31,13 +33,14 @@ const fileLimit=faceLimit+1024*1024
 function checkFaceSize(doc,size,message='Face file too large'){
   if(size<=faceLimit)return
   if(size>fileLimit)throw Error(message)
-  const {localSmoothing,...head}=doc?.head??{}
+  const {localSmoothing,wrap,...head}=doc?.head??{}
   const {faceGroom,...look}=doc?.look??{}
   // Share the bounded extra space between verified brush paths and
-  // smoothing offsets. Applied blend snapshots count toward the base limit.
+  // smoothing or scan offsets. Blend snapshots count toward the base limit.
+  checkWrap(wrap)
   checkSmoothing(head.smoothing,localSmoothing)
   if(faceGroom!==undefined)readFidelity({faceGroom})
-  if((!localSmoothing&&!faceGroom?.length)||new Blob([JSON.stringify({...doc,head,look})]).size>faceLimit)
+  if((!localSmoothing&&!wrap&&!faceGroom?.length)||new Blob([JSON.stringify({...doc,head,look})]).size>faceLimit)
     throw Error(message)
 }
 
@@ -58,11 +61,19 @@ export function faceJSON(doc){
 export async function readFaceFile(file){
   if(file.size>fileLimit)throw Error('Face file too large')
   const doc=JSON.parse(await file.text())
+  savedEngine(doc)
   checkFaceSize(doc,file.size)
   return doc
 }
 
+export async function openFaceDocument(obj,head){
+  const doc=parseFace(obj,head)
+  if(import.meta.env?.HUMANOIT_PROFILE_ONLY)await migratePartOffsets(doc.head)
+  return doc
+}
+
 export function parseFace(obj,head){
+  if(savedEngine(obj)!=='epic')throw Error('Choose a Humanoit face for this body.')
   if(obj?.version!==1||!head.hasIdentity(obj.head?.preset)||typeof obj.name!=='string'||obj.name.length>120)throw Error('Choose a compatible Humanoit face file')
   if(obj.look)validateLipLook(obj.look)
   const doc=faceDocument(obj.head,obj.look,obj.name)

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {obj} from '../../src/studio/rig-export.js'
+import {glb,obj} from '../../src/studio/rig-export.js'
+import {chunks} from '../../src/rig/sparse.js'
 import {garmentBinder,importBinder,refineExportSurface,compactGarment,garmentMaterials,garmentCoverage} from '../../src/clothing/export.js'
 import {createGarmentMaterial,garmentUniforms} from '../../src/clothing/shader.js'
 import {createPatch} from '../../src/dynamics/refine.js'
@@ -157,6 +158,47 @@ test('OBJ emits only visible garment triangles in character space and excludes c
   assert.equal(group.children[1].children[0].geometry.index.count,6)
 })
 
+
+test('a GLB without textures keeps the skinned mesh and leaves out images and image cards',async t=>{
+  const reader=globalThis.FileReader
+  globalThis.FileReader=class {async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}}
+  t.after(()=>{if(reader)globalThis.FileReader=reader;else delete globalThis.FileReader})
+  const geometry=mesh(),group=new T.Group(),bodyMesh=new T.Mesh(geometry),dress=new T.Group()
+  const image=()=>new T.DataTexture(Uint8Array.of(180,120,90,255),1,1)
+  function add(name,material,parent=group){
+    const part=new T.Mesh(mesh(),material)
+    part.name=name
+    part.geometry.setAttribute('color',new T.Float32BufferAttribute(Array(9).fill(.4),3))
+    parent.add(part)
+    return part
+  }
+  dress.userData.ultrahumanGarment={id:'dress',type:'outer',name:'Dress'}
+  group.add(bodyMesh,dress)
+  const eye=add('Left eye',new T.MeshStandardMaterial({name:'Iris',map:image(),normalMap:image()}))
+  add('Eyelash cards',new T.MeshPhysicalMaterial({map:image(),transparent:true,alphaTest:.015}))
+  add('Baked hair cards',new T.MeshPhysicalMaterial({map:image(),transparent:true}))
+  add('Front',new T.MeshStandardMaterial({name:'Lace',color:'#669966',map:image(),transparent:true}),dress)
+  const skinIndices=new Uint16Array(12),skinWeights=Float32Array.of(1,0,0,0,1,0,0,0,1,0,0,0)
+  // This stage has no renderer, so a skin bake would throw.
+  const figure={group,mesh:bodyMesh,geometry,surface:{library:{ready:async()=>{}}},exportNormals:()=>geometry.attributes.normal,
+    body:{indices:geometry.index.array,baseIndex:Uint32Array.of(0,1,2),uv:geometry.attributes.uv.array,jointNames:['head'],parents:[-1],skinIndices,skinWeights}}
+  const stage={figure,look:{},model:{joints:[0,0,0],rotations:[0,0,0,1]}}
+  const {json}=chunks(await glb(stage,'Avatar',2048,null,{state:{},textures:false}))
+  assert.equal(json.images,undefined)
+  assert.doesNotMatch(JSON.stringify(json.materials),/Texture/)
+  const parts=json.nodes.filter(node=>node.mesh!==undefined)
+  assert.deepEqual(parts.map(node=>node.name).sort(),['Dress · Front','Fitted body','Left eye'])
+  assert.equal(json.skins[0].joints.length,1)
+  for(const part of parts)for(const {attributes} of json.meshes[part.mesh].primitives){
+    assert.ok('NORMAL' in attributes&&'TEXCOORD_0' in attributes)
+    assert.ok(!('COLOR_0' in attributes||'TANGENT' in attributes))
+  }
+  const lace=json.materials.find(m=>m.name==='Lace')
+  assert.equal(lace.alphaMode,undefined)
+  assert.deepEqual(lace.pbrMetallicRoughness.baseColorFactor.slice(0,3),new T.Color('#669966').toArray())
+  // The live scene keeps its own materials and pigments.
+  assert.ok(eye.material.map&&eye.material.normalMap&&eye.geometry.attributes.color)
+})
 
 test('imported panels use their fitted supports and final body weights, even near other surfaces',()=>{
   const binder=importBinder({anchor:new Float32Array(9),baseIndex:[2,1,0]},skin(mesh()))

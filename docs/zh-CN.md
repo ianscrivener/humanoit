@@ -23,6 +23,6 @@ npm run dev
 
 ## 贡献翻译
 
-界面词条位于 [zh-CN.json](../src/app/i18n/zh-CN.json)，含数值的动态文案由 [zh-CN.js](../src/app/i18n/zh-CN.js) 里的规则合成，[engine.js](../src/app/i18n/engine.js) 只负责按当前语言合成。新增一种语言：复制 `zh-CN.js` 改译，再在 [locales.js](../src/app/i18n/locales.js) 登记一行，设置里的语言列表会自动多出这一项。新增面向用户的文本时，保留程序标识、快捷键、单位和文件扩展名。可在显示项目名等原始内容的元素上设置 `translate="no"`。
+界面词条位于 [zh-CN.json](../src/app/i18n/zh-CN.json)，含数值的动态文案由 [zh-CN.js](../src/app/i18n/zh-CN.js) 里的规则合成，[engine.js](../src/app/i18n/engine.js) 只负责按当前语言合成。新增一种语言：复制 `zh-CN.js` 或 `de.js` 改译，再在 [locales.js](../src/app/i18n/locales.js) 登记一行，设置里的语言列表会自动多出这一项。新增面向用户的文本时，保留程序标识、快捷键、单位和文件扩展名。可在显示项目名等原始内容的元素上设置 `translate="no"`。
 
 运行 `npm run test:public` 检查词条。安装桌面版 Chrome 后，可运行 `npm run build:web` 和 `node scripts/qa/editor-locale.mjs` 检查语言切换、偏好保存和动态控件。

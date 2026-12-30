@@ -7,7 +7,7 @@ import {createPattern,normalizePattern,validateGathers} from './pattern.js'
 import {isTextile,materialFields,normalizeMaterial,shaderDefaults} from './shader-settings.js'
 import {normalizeZfab} from './wardrobe-zfab.js'
 import {fingers,toes} from '../extremities/controls.js'
-import {isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
+import {bandHeightFloor,isBandStack,blankAccessory,readAccessory} from '../content/accessories.js'
 import {damageHold,damageRegions,templates,includedAccessories,jewelry,conflicts} from './definitions.js'
 import {normalizeDamageBake,wardrobeVersion} from './damage-record.js'
 
@@ -56,14 +56,15 @@ const maxTextures=24e6
 export const maxBandHeight=type=>type==='stocking'?140:100
 export const maxIndentation=(type,region)=>
   (type==='skirt'&&region==='whole')||(type==='suntunic'&&region==='belt')?25:15
-function numeric(group,key,raw,fallback,type,region){
+function numeric(group,key,raw,fallback,type,region,digit){
   if(typeof fallback==='boolean')return typeof raw==='boolean'?raw:fallback
   if(!Number.isFinite(raw))return fallback
   if(group==='fit'&&key==='scale'&&templates[type]?.surface==='jewelry')return Math.min(150,Math.max(40,raw))
   const [min,max]=ranges[group][key]
   const limit=group==='fit'&&key==='height'?maxBandHeight(type):
     group==='contact'&&key==='depth'?maxIndentation(type,region):max
-  return Math.min(limit,Math.max(min,raw))
+  const floor=group==='fit'&&key==='height'&&templates[type]?.surface==='jewelry'?bandHeightFloor(digit):min
+  return Math.min(limit,Math.max(floor,raw))
 }
 function region(name,fabric,{color,opacity,fit={},contact={},damage={}}={}){
   const f=fabrics[fabric]
@@ -73,7 +74,12 @@ function region(name,fabric,{color,opacity,fit={},contact={},damage={}}={}){
     damage:{enabled:false,threshold:150,rate:4,...damage}
   }
 }
-function baseRegions(type,design){
+export function setBandDigit(item,digit){
+  item.digit=digit
+  const fit=item.regions.whole.fit
+  fit.height=Math.max(bandHeightFloor(digit),fit.height)
+}
+function baseRegions(type,design,digit){
   const {fabric,color}=templates[type]
   if(templates[type].geometry){
     const fit=type==='projectGarment'?{}:type==='projectShoes'?{scale:100,ease:0,length:100}:{scale:100,turn:0}
@@ -90,7 +96,10 @@ function baseRegions(type,design){
   }
   if(templates[type].surface==='jewelry'){
     const metal=region('Metal',fabric,{fit:{...design.fit}})
-    if(design.digit)metal.fit.inclination??=0
+    if(design.digit){
+      metal.fit.inclination??=0
+      metal.fit.height=Math.max(bandHeightFloor(digit),metal.fit.height)
+    }
     if(isBandStack(design))metal.fit.bandShadow??=0
     Object.assign(metal.material,design.finish)
     return {whole:metal}
@@ -202,7 +211,7 @@ function panelRegion(whole,name){
   return {...region(name,whole.fabric),material:{...whole.material},physical:{...whole.physical},
     ...(whole.zfab?{zfab:structuredClone(whole.zfab)}:{})}
 }
-function normalizeRegion(base,source,maps,type,region){
+function normalizeRegion(base,source,maps,type,region,digit){
   if(!isRecord(source))return base
   if(source.zfab!=null)base.zfab=normalizeZfab(source.zfab)
   else delete base.zfab
@@ -214,7 +223,7 @@ function normalizeRegion(base,source,maps,type,region){
   }
   for(const group of Object.keys(ranges)){
     for(const [key,value] of Object.entries(base[group])){
-      base[group][key]=numeric(group,key,read(source[group],key),value,type,region)
+      base[group][key]=numeric(group,key,read(source[group],key),value,type,region,digit)
     }
   }
   if(isRecord(source.material)){
@@ -264,14 +273,15 @@ function buildGarment(type,options,maps){
   }
   const geometry=template.geometry?readProjectGeometry(type,options.geometry):null
   const defaults=accessory?.design??template
+  const digit=defaults.digit&&(fingers.includes(options.digit)||toes.includes(options.digit)?options.digit:defaults.digit)
   const item={
     id:safeId(options.id)?options.id:newId(),type,name:safeName(options.name,defaults.name),
     visible:options.visible!==false,side:sides.includes(options.side)?options.side:defaults.side||'both',
-    region:template.surface==='fitted'?'band':'whole',regions:baseRegions(type,geometry??accessory?.design)
+    region:template.surface==='fitted'?'band':'whole',regions:baseRegions(type,geometry??accessory?.design,digit)
   }
   if(geometry)item.geometry=geometry
   if(accessory)item.accessory=accessory
-  if(defaults.digit)item.digit=fingers.includes(options.digit)||toes.includes(options.digit)?options.digit:defaults.digit
+  if(digit)item.digit=digit
   if(safeId(options.preset))item.preset=options.preset
   if(type==='stocking'){
     if(options.fitVersion!=null&&![1,2].includes(options.fitVersion))throw Error('Unsupported stocking fit version.')
@@ -282,7 +292,7 @@ function buildGarment(type,options,maps){
     // Older flounces shared the dye and opacity of the flared panels.
     // Retain any edits to that fabric when opening a previous cut.
     const source=read(options.regions,key)??(type==='suntunic'&&key==='cascade'?read(options.regions,'gore'):null)
-    normalizeRegion(base,source,maps,type,key)
+    normalizeRegion(base,source,maps,type,key,item.digit)
     if(!damageRegions(item).includes(key))base.damage.enabled=false
   }
   if(!accessory&&!template.side&&!template.stretchFit&&options.drape!=null)item.drape=normalizeDrape(options.drape)
@@ -365,7 +375,7 @@ export function resetGarment(wardrobe,id=wardrobe.selected){
   return wardrobe.items[i]=createGarment(type,{id,name,side,digit,visible,accessory,geometry})
 }
 function defaultRegions(item){
-  const defaults=baseRegions(item.type,item.geometry??item.accessory?.design)
+  const defaults=baseRegions(item.type,item.geometry??item.accessory?.design,item.digit)
   // A legacy stocking can be upgraded even if it predates named presets.
   for(const [key,region] of Object.entries(defaults)){
     const knitVersion=item.regions[key]?.material.knitVersion
@@ -433,7 +443,7 @@ export function editRegion(item,key,group,property,value){
       if(property==='shader')target.material=newFinish(settings,value)
       else settings[property]=normalizeMaterial({knitVersion:settings.knitVersion,[property]:value},
         {shader:settings.shader,[property]:settings[property]})[property]
-    }else settings[property]=numeric(group,property,value,settings[property],item.type,key)
+    }else settings[property]=numeric(group,property,value,settings[property],item.type,key,item.digit)
   }
   return item.regions[key]
 }

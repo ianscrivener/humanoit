@@ -136,7 +136,7 @@ export function fiberPanel(ctx,palette,editShape){
       linked('beardMustacheDensity','Link density to beard','Density',s=>Math.round((s.beardDensity??0)*(s.beardMustache??85)/100)),
       (look.beardMustacheDensity??-1)<0?field('beardMustache','Coverage'):null,
       linked('mustacheLengthMm','Use beard length','Length',s=>Math.min(30,s.beardLengthMm??1)),
-      field('mustacheDiameterMm'),
+      field('mustacheDiameterMm'),field('mustacheCenterFill'),
       toggle('Use beard color and finish',settings.mustacheLinked,linkFinish),
       ...finish('mustache'),shape('mustache')
     ]),

@@ -1,5 +1,6 @@
 import {directLibrary} from '../platform/library-cache.js'
 import {attr,button,div,h,icon,info,pressed,span,title,titleRow,toggle,tool} from './ui.js'
+import {sharePreset} from './community-share.js'
 import './digit-library.css'
 
 export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply,thumbnail,list,save,rename,remove}){
@@ -121,6 +122,7 @@ export function digitLibrary(ctx,part,{items,optional,current,capture,same,apply
     if(personal){
       const more=tool('Ellipsis',label+' preset options · '+item.name,()=>ctx.showMenu(more,[
         ['Rename preset','FileText',()=>editItem('Rename',item)],
+        ['Share with the community','Upload',()=>sharePreset(ctx,plural,{name:item.name,data:item.identity})],
         ['Delete preset','Trash2',()=>editItem('Delete',item)]
       ]),cls('-menu'))
       card.append(more)

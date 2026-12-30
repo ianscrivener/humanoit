@@ -12,8 +12,8 @@ const browser=await chromium.launch({channel:'chrome'})
 try{
   const page=await browser.newPage({viewport:{width:1440,height:980}})
   const errors=[],seen=new Set()
-  const manifest=web?await (await page.request.get(origin+'/character/manifest.json')).json():null
-  const footPath=web?'/character/'+manifest.files['foot.gz'].sha256:null
+  const manifest=web?await (await page.request.get(origin+'/character/fitted/manifest.json')).json():null
+  const footPath=web?'/character/fitted/'+manifest.files['foot.gz'].sha256:null
   page.on('pageerror',e=>errors.push(e.message))
   page.on('response',r=>{
     const path=new URL(r.url()).pathname

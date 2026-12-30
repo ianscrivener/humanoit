@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url'
 import {build,loadEnv} from 'vite'
 import {localModelOnly} from './character-runtime/isolated.mjs'
 import {localObjects} from '../services/library-preview.mjs'
+import {promptedMotion} from '../services/motion-prompt.mjs'
 import {webServer} from '../deploy/web.mjs'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
@@ -45,7 +46,7 @@ export async function localEditor(){
   const home=process.env.HUMANOIT_HOME||loadEnv('web',root,'HUMANOIT_PREVIEW_HOME').HUMANOIT_PREVIEW_HOME
   if(!home)throw Error('Set HUMANOIT_HOME to the prepared private preview directory.')
   const {api}=await localModelOnly(home,true)
-  return webServer({...api,library:localObjects(home)})
+  return webServer({...api,library:localObjects(home),motion:promptedMotion()})
 }
 
 async function main(){

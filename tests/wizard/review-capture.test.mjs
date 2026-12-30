@@ -139,7 +139,7 @@ test('private clothing stack rebuilds a synthetic head accessory on the review p
   const item=createGarment('projectProp',templateOptions('projectProp'))
   const s={look:{clothing:true},engine:'epic',wardrobe:{items:[item]}}
   const before=structuredClone(s)
-  const root={triangles:new Uint32Array([0,1,2]),jointNames:['upperarm_l','hand_l','head']}
+  const root={engine:s.engine,triangles:new Uint32Array([0,1,2]),jointNames:['upperarm_l','hand_l','head']}
   const positions=new Float32Array([0,0,0,1,0,0,0,1,0])
   const model={positions,restPositions:positions,stature:170,joints:new Float32Array([.2,1.4,0,.8,1.4,0,0,1.57,0]),
     rotations:new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1])}
@@ -165,7 +165,9 @@ function correctedT(head=[0,0,-2]){
     reference:true,look:{clothing:true},wardrobe:{items:[]}}
   const rest={positions,joints:body.jointBase,rotations}
   const posed=createPoser(body)(rest,'t',{reference:s.reference,angles:s.angles,captureLocal:true})
-  const model={...posed,rest,restPositions:positions,digits:{left:{grip:20}},normals:positions.slice()}
+  // Interpolate the waist at 1.0455 m on the two-metre triangle.
+  const tapes={waist:{cm:70,samples:[[0,1,2,.238625,.238625,.52275]]}}
+  const model={...posed,rest,tapes,restPositions:positions,digits:{left:{grip:20}},normals:positions.slice()}
   return {body,s,model,runtime:{root:body}}
 }
 

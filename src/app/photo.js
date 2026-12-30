@@ -48,7 +48,7 @@ function drawPhoto(ctx,max,square,transparent){
   }else g.drawImage(image,0,0,out.width,out.height)
   return out
 }
-function paintBackground(ctx,g,out){
+export function paintBackground(ctx,g,out){
   const look=ctx.s.look,color=solidBackdrop(look)
   if(color){
     g.fillStyle=color

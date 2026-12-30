@@ -27,6 +27,16 @@ export function fitDisplacements(bones,map,unique,count,space,face,m,skeleton){
       dw[id]+=mix
     }
   }
+  // Handles without skin support follow their nearest supported driver.
+  // A physical parent can belong to a different moving patch of skin.
+  const support=parent.slice()
+  if(face.fieldOffsets)for(const i of unique){
+    support[i]=-1
+    for(let j=face.fieldOffsets[i];j<face.fieldOffsets[i+1];j++){
+      const id=map[face.fieldIds[j]]
+      if(face.fieldGains[j]>.5&&id<map[i]&&(dw[id]||extra[id])){support[i]=id;break}
+    }
+  }
   const correction=world.map(()=>new Vector3())
   for(let i=count;i<bones.length;i++)if(dw[i]>0){
     src[i].divideScalar(dw[i])
@@ -43,8 +53,8 @@ export function fitDisplacements(bones,map,unique,count,space,face,m,skeleton){
         v.copy(src[k]).applyMatrix4(relative).sub(src[k]).applyMatrix3(project)
         d.copy(ref[k]).applyMatrix4(relative).sub(ref[k])
         delta.subVectors(v,d).multiplyScalar(dw[k]/(dw[k]+extra[k]))
-      }else if(extra[k])delta.setScalar(0)
-      else delta.copy(correction[p])
+      }else if(extra[k]||support[i]<0)delta.setScalar(0)
+      else delta.copy(correction[support[i]])
     }
     transfer?.(raw,world,correction)
     for(const i of unique){

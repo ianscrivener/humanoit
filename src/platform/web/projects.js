@@ -25,8 +25,13 @@ export function browserProjects(dir,id){
     for await(const handle of dir.values()){
       const file=handle.name
       if(handle.kind!=='file'||!valid(file))continue
-      const {lastModified:updated}=await handle.getFile()
-      rows.push({file,name:file.replace(extensions,''),updated})
+      // A file can disappear or become unreadable after the directory yielded its handle.
+      try{
+        const {lastModified:updated}=await handle.getFile()
+        rows.push({file,name:file.replace(extensions,''),updated})
+      }catch(e){
+        if(!['NotFoundError','NotReadableError','TypeMismatchError'].includes(e.name))throw e
+      }
     }
     return rows
   }

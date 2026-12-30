@@ -180,18 +180,24 @@ struct Tree {
     bool a=odd({4.11f,.731f,.392f}),b=odd({.495f,4.27f,-.355f});
     return a==b?a:odd({-.349f,.152f,4.51f});
   }
-  void collect(int id, const Shape& s,const Box& bounds,int i){
-    if(hits.size()>=100000)return;
+  struct Found {
+    std::vector<std::array<int,2>> hits;
+    std::vector<size_t> groups;
+  };
+  void collect(int id, const Shape& s,const Box& bounds,int i,Found& found)const{
+    if(found.hits.size()>=100000)return;
     const auto& n=nodes[id];
     if(!bounds.overlaps(n.box))return;
     if(n.left>=0){
-      collect(n.left,s,bounds,i);collect(n.right,s,bounds,i);return;
+      collect(n.left,s,bounds,i,found);collect(n.right,s,bounds,i,found);return;
     }
+    size_t start=found.hits.size();
     for(int j=n.begin;j<n.end;j++){
       int k=order[j];
       if(!bounds.overlaps(triangles[k].box()))continue;
-      if(s.intersects(triangles[k]))hits.push_back({i,k});
+      if(s.intersects(triangles[k]))found.hits.push_back({i,k});
     }
+    if(found.hits.size()>start)found.groups.push_back(start);
   }
 };
 }
@@ -238,9 +244,30 @@ BV_API void bv_closest(Tree*t,int n,const V*q,float maxdist,float*gap,V*point,V*
   range(0,n);
 }
 BV_API int bv_hits(Tree*t,int nf,const V*q,const Tri*f,const int**out){
+  constexpr int block=256;
+  const int blocks=std::max(1,(nf+block-1)/block);
+  std::vector<Tree::Found> found(blocks);
+  auto range=[=,&found](int b){
+    for(int i=b*block;i<std::min(nf,(b+1)*block);i++){
+      Shape s=shape(q,f[i]); t->collect(0,s,s.box(),i,found[b]);
+    }
+  };
+#ifdef __APPLE__
+  if(nf>=512){
+    dispatch_apply_f(blocks,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),
+      &range,[](void* context,size_t i){
+        (*static_cast<decltype(range)*>(context))(int(i));
+      });
+  }else
+#endif
+  for(int b=0;b<blocks;b++)range(b);
   t->hits.clear();
-  for(int i=0;i<nf;i++){
-    Shape s=shape(q,f[i]); t->collect(0,s,s.box(),i);
+  for(const auto& part:found){
+    for(size_t g=0;g<part.groups.size()&&t->hits.size()<100000;g++){
+      size_t end=g+1<part.groups.size()?part.groups[g+1]:part.hits.size();
+      t->hits.insert(t->hits.end(),part.hits.begin()+part.groups[g],part.hits.begin()+end);
+    }
+    if(t->hits.size()>=100000)break;
   }
   *out=reinterpret_cast<const int*>(t->hits.data());
   return int(t->hits.size());

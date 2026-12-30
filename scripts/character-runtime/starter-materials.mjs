@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 import {readMountedFile,validate} from '../../services/package-store.mjs'
 import inventory from '../../services/pack-files.json' with {type:'json'}
 import {maskNames,authoredMask} from '../../src/portrait/mask-source.js'
+import {paintChart} from '../../src/character/paint-transfer.js'
+import {exportSurface} from '../../src/character/export-surface.js'
 import {nativeTiles} from './native-surface.mjs'
 import {transferPlan} from './transfer.mjs'
 import {loadIsolated} from './isolated.mjs'
@@ -28,9 +30,12 @@ async function read(name,Type){
   return new Type(raw.buffer,raw.byteOffset,raw.length/Type.BYTES_PER_ELEMENT)
 }
 const uv=await read('uv',Float32Array)
-const indices=await read('indices',Uint32Array)
+const legacy=await read('indices',Uint32Array)
 const baseIndex=await read('baseIndex',Uint32Array)
-assert.ok(indices.length===b.triangles.length&&indices.every((v,i)=>baseIndex[v]===b.triangles[i]))
+// Align the old paint chart to the independently generated surface.
+const {quads:faces}=exportSurface(legacy,baseIndex.length,0)
+const tex=Uint32Array.from(baseIndex,(_,i)=>i)
+const {indices}=paintChart({faces,vertex:baseIndex,tex,uv},b.triangles,0,b.triangles.length,0)
 const {face,body}=nativeTiles(b)
 const chart={indices:indices.subarray(0,b.headEnd),uv}
 const convert=transferPlan(chart,face,2048)

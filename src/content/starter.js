@@ -12,7 +12,7 @@ export const footsiePreset={
 }
 
 export const starter={
-  id:'humanoit-starter',revision:6,title:'Humanoit Starter',publisher:'Humanoit',
+  id:'humanoit-starter',revision:7,title:'Humanoit Starter',publisher:'Humanoit',
   dependencies:['character'],
   bodies:builtInBodies,
   hands:builtInHands,

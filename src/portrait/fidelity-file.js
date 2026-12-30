@@ -28,6 +28,10 @@ export function readFidelity(look){
   if(values.faceGroomPhoto!=null){
     values.faceGroomPhoto=normalizeGroomPhoto(values.faceGroomPhoto)
     if(!values.faceGroomPhoto)throw Error('Invalid facial hair photo fit.')
+    // Site probabilities already contain the fitted part. Keep that calibration
+    // fixed when the user adjusts center fill, including across save/reload.
+    const sites=values.faceGroomPhoto.mustacheSites
+    if(sites&&values.mustacheCenterFill!==undefined)sites.centerFill??=values.mustacheCenterFill
   }
   return values
 }

@@ -38,7 +38,8 @@ function sampler(mat,attrs,cache){
 // keeps neighboring edges coincident even across a GLB material/UV seam.
 export function sampleBust(root){
   root.updateMatrixWorld(true)
-  const uv=new T.Vector2(),maps=new Set(),cache=new Map(),positions=[],colors=[],weld=new Map(),points=[],indices=[]
+  const uv=new T.Vector2(),maps=new Set(),cache=new Map(),positions=buffer(Float32Array),colors=buffer(Float32Array)
+  const weld=welder(),points=buffer(Float32Array),indices=buffer(Uint32Array)
   const a=new T.Vector3(),b=a.clone(),c=a.clone(),p=a.clone()
   let count=0
   root.traverse(o=>{if(o.isMesh)count+=(o.geometry.index||o.geometry.attributes.position).count/3})
@@ -61,11 +62,8 @@ export function sampleBust(root){
         c.fromBufferAttribute(attr,k).applyMatrix4(o.matrixWorld).sub(a)
         function vertex(u,v){
           p.copy(a).addScaledVector(b,u/n).addScaledVector(c,v/n)
-          const id=[p.x,p.y,p.z].map(x=>Math.round(x*1e6)).join(',')
-          if(!weld.has(id)){
-            weld.set(id,points.length/3)
-            points.push(p.x,p.y,p.z)
-          }
+          const id=weld(Math.round(p.x*1e6),Math.round(p.y*1e6),Math.round(p.z*1e6),points.length/3)
+          if(id===points.length/3)points.push(p.x,p.y,p.z)
           // Positions weld across seams, texture coordinates must stay per corner.
           if(map){
             const at=f=>texcoord[f](i)*(1-(u+v)/n)+texcoord[f](j)*u/n+texcoord[f](k)*v/n
@@ -73,7 +71,7 @@ export function sampleBust(root){
             uvs[indices.length*2]=uv.x
             uvs[indices.length*2+1]=map.flipY?uv.y:1-uv.y
           }
-          indices.push(weld.get(id))
+          indices.push(id)
           positions.push(p.x,p.y,p.z)
         }
         function triangle(u,v,d){
@@ -90,7 +88,45 @@ export function sampleBust(root){
   })
   const image=maps.size===1&&maps.values().next().value?.image
   const flowMap=image&&uvs.length===indices.length*2?packFlowMap(image,uvs):undefined
-  return {flowMap,positions:new Float32Array(positions),colors:new Float32Array(colors),points:new Float32Array(points),indices:new Uint32Array(indices)}
+  return {flowMap,positions:positions.done(),colors:colors.done(),points:points.done(),indices:indices.done()}
+}
+
+function buffer(type){
+  let data=new type(1024),length=0
+  return {
+    get length(){return length},
+    push(...values){
+      if(length+values.length>data.length){
+        const next=new type(Math.max(2*data.length,length+values.length))
+        next.set(data.subarray(0,length))
+        data=next
+      }
+      for(const v of values)data[length++]=v
+    },
+    done:()=>data.slice(0,length)
+  }
+}
+
+const same=(a,b)=>a===b||a!==a&&b!==b
+function welder(){
+  let size=1<<12,keys=new Float64Array(size*3),values=new Int32Array(size).fill(-1),used=0
+  const slot=(x,y,z)=>(Math.imul(x|0,73856093)^Math.imul(y|0,19349663)^Math.imul(z|0,83492791))&(size-1)
+  function insert(x,y,z,value){
+    let i=slot(x,y,z)
+    while(values[i]>=0)i=(i+1)&(size-1)
+    keys[3*i]=x;keys[3*i+1]=y;keys[3*i+2]=z;values[i]=value
+  }
+  return (x,y,z,next)=>{
+    for(let i=slot(x,y,z);values[i]>=0;i=(i+1)&(size-1))
+      if(same(keys[3*i],x)&&same(keys[3*i+1],y)&&same(keys[3*i+2],z))return values[i]
+    if(2*++used>size){
+      const old=keys,oldValues=values
+      size*=2;keys=new Float64Array(size*3);values=new Int32Array(size).fill(-1)
+      for(let i=0;i<oldValues.length;i++)if(oldValues[i]>=0)insert(old[3*i],old[3*i+1],old[3*i+2],oldValues[i])
+    }
+    insert(x,y,z,next)
+    return next
+  }
 }
 
 export const defaultThreshold=.24

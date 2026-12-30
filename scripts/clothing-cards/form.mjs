@@ -41,43 +41,25 @@ function depth(s,c,front,back,power=2.5){
   return mid+(c>=0?1:-1)*radius*(front-mid)
 }
 
-// The two optical and millinery patterns index measurement positions by
-// fixed slot. Only the gauges matter. Leave all other slots at the stand's
-// hat spindle, beyond the area where collar and shoulder scans take place.
-// This prefix contains no triangles and cannot produce a rendered face.
-function gauges(){
-  const length=24049
-  const pins=new Array(length*3)
-  function set(slot,x,y,z){
-    const i=slot*3
-    pins[i]=x*.001;pins[i+1]=(waist+head+y)*.001;pins[i+2]=z*.001
-  }
-  for(let i=0;i<length;i++)set(i,0,0,0)
-  set(0,0,crown-head,0)
-  for(let i=0;i<96;i++){
-    const a=i*PI/48
-    set(1+i,78*sin(a),84,98*cos(a)-4)
-  }
-  // Orthonormal frame gauges, eyes and nominal cheekbone width.
-  set(9958,68,47,14);set(15954,-68,47,14)
-  set(2949,0,55,86);set(2970,0,24,86)
-  set(3891,31,35,84);set(820,-31,35,84)
-  set(9921,66.5,28,44);set(15919,-66.5,28,44)
-  set(2935,0,34,98)
-  // Two angled temple stops and two hinge supports.
-  set(8143,76,45,-8);set(14121,-76,45,-8)
-  set(22111,72,42,9);set(19098,-72,42,9)
-  return pins
-}
-
 export function dressForm(){
-  const vertices=gauges(),faces=[]
+  const vertices=[],faces=[]
   function point(x,y,z){
     const id=vertices.length/3
     vertices.push(...world(x,y,z))
     return id
   }
   const loop=(n,f)=>Array.from({length:n},(_,i)=>f(i*2*PI/n,i))
+  // Crown, hat band and spectacle supports. These points have no faces.
+  point(0,crown,0)
+  loop(96,a=>point(78*sin(a),head+84,98*cos(a)-4))
+  function side(sign){
+    return {cheek:point(sign*68,head+47,14),eyeOuter:point(sign*31,head+35,84),
+      cheekbone:point(sign*66.5,head+28,44),earTop:point(sign*76,head+45,-8),hinge:point(sign*72,head+42,9)}
+  }
+  const landmarks={forehead:point(0,head+55,86),chin:point(0,head+24,86),noseBridge:point(0,head+34,98),
+    left:side(1),right:side(-1)}
+  const headRanges=[[0,vertices.length/3]]
+
   function join(lo,hi,reverse=false){
     if(reverse)return join(hi,lo)
     for(let i=0;i<lo.length;i++){
@@ -241,9 +223,13 @@ export function dressForm(){
     pin('ball',88+121*sin(yaw),25-waist,121*cos(yaw))
   }
   const positions=Float32Array.from(vertices),triangles=Uint32Array.from(faces)
-  const samples=[]
-  samples[4]=ruler.map((id,i)=>[id,ruler[(i+1)%ruler.length],id,.5,.5,0])
-  const frame={positions,joints:Float32Array.from(joints),rotations:Float32Array.from(rotations),stature:cm,samples}
-  const body={jointNames,triangles}
+  const samples=ruler.map((id,i)=>[id,ruler[(i+1)%ruler.length],id,.5,.5,0])
+  const circumference=ruler.reduce((sum,id,i)=>{
+    const next=ruler[(i+1)%ruler.length]
+    return sum+Math.hypot(positions[3*id]-positions[3*next],positions[3*id+2]-positions[3*next+2])
+  },0)
+  const tapes={waist:{samples,cm:circumference*100}}
+  const frame={positions,joints:Float32Array.from(joints),rotations:Float32Array.from(rotations),stature:cm,tapes}
+  const body={jointNames,triangles,landmarks,headRanges}
   return {body,frame}
 }

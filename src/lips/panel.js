@@ -17,7 +17,8 @@ export function lipTools(ctx){
   const exportMaps=async()=>{
     try{
       const {exportLipMaps}=await import('./export.js')
-      download(await exportLipMaps(ctx.s.look),'Lip surface.zip')
+      // These maps contain the procedural surface or the user's fitted photo.
+      await download(await exportLipMaps(ctx.s.look),'Lip surface.zip','application/zip',{covered:false})
     }catch(e){ctx.error(e)}
   }
   const remove=()=>ctx.edit(s=>{delete s.look.lipMap},'commit',{panel:true})

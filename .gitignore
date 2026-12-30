@@ -176,6 +176,7 @@ leg-widths.json
 *.npz
 
 !/public/thumbs/bodies/anime.webp
+!/public/thumbs/bodies/evan.webp
 !/public/thumbs/bodies/petite.webp
 !/public/thumbs/faces/anime.webp
 !/public/thumbs/faces/neutral.webp

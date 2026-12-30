@@ -138,3 +138,34 @@ test('browser character hosting requires an explicit release and verifies even n
   body=Buffer.alloc(1)
   assert.equal((await get(sha256)).status,502)
 })
+
+test('existing tabs and fitted editors keep separate manifests, worker aliases and object allowlists',async t=>{
+  const release=tag=>{
+    const files=Object.fromEntries(['model.json','calibration.bin','pose.student','body.student','face.student',
+      'skinning.student','detail.student','layout.bin','lining.bin','studio/epic.ao','studio/epic.skin','foot.gz']
+      .map(name=>[name,{bytes:1,sha256:createHash('sha256').update(tag+name).digest('hex')}]))
+    return {version:1,files,revision:createHash('sha256').update(JSON.stringify(files)).digest('hex')}
+  }
+  const original=release('original'),fitted=release('fitted')
+  const config={...env,HUMANOIT_CHARACTER_MANIFEST:JSON.stringify(original),HUMANOIT_FITTED_CHARACTER_MANIFEST:JSON.stringify(fitted)}
+  const server=webServer(hostedDownload(config,manifest))
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const origin='http://127.0.0.1:'+server.address().port+'/character/'
+  const request=globalThis.fetch
+  const keys=[]
+  t.mock.method(globalThis,'fetch',async req=>{
+    keys.push(new URL(req.url).pathname)
+    return new Response(null,{headers:{'content-length':'1'}})
+  })
+  for(const [prefix,own,other] of [['',original,fitted],['fitted/',fitted,original]]){
+    const get=(name,method='GET')=>request(origin+prefix+name,{method})
+    assert.deepEqual(await (await get('manifest.json')).json(),own)
+    assert.equal((await get(other.files['model.json'].sha256)).status,404)
+    for(const name of ['model.json','calibration.bin','pose.student']){
+      assert.equal((await get(name,'HEAD')).status,200)
+      assert.equal(keys.at(-1),'/character/'+own.files[name].sha256)
+    }
+  }
+})

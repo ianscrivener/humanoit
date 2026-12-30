@@ -64,6 +64,8 @@ test('projects and provider keys stay put whatever HUMANOIT_HOME says',()=>{
       assert.equal(p.projects,path.join(base,'Humanoit','Projects'),platform)
       assert.equal(p.settings,settings,platform)
     }
+    assert.equal(at({HUMANOIT_PROJECTS:target}).projects,target,platform)
+    assert.throws(()=>at({HUMANOIT_PROJECTS:'Projects'}),/HUMANOIT_PROJECTS requires an absolute path/)
   }
 })
 

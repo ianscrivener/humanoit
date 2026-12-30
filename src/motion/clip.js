@@ -30,7 +30,7 @@ function sampler({rig,independent=false,animateEyes=true}){
   const joints=Object.fromEntries(rig.jointNames.map((key,i)=>[key,i]))
   const names=rig.head?.rawControls??[]
   const ids=Object.fromEntries(names.map((key,i)=>[key,i]))
-  const raw=new Float32Array(263),n=rig.jointNames.length
+  const raw=new Float32Array(names.length),n=rig.jointNames.length
   const rotations=new Float32Array(4*n),translations=new Float32Array(3*n)
   const scales=new Float32Array(3*n)
   const out={raw,rotations,translations,scales}

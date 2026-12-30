@@ -1,10 +1,17 @@
 import {layout} from '../conform/topology.js'
-import {bitmap,textureSlots} from '../studio/overrides.js'
+import {nativeTemplates} from './components.js'
+import {converted} from './compatibility.js'
+import {faceChromaSlot,validateFaceChromaPNG} from '../skin/face-chroma.js'
+import {bitmap,paintSlots} from '../studio/overrides.js'
 import {paintChart} from './paint-transfer.js'
 import {transferPlan} from './texture-transfer.js'
 
-function planFor(body,template,tile,size){
-  const {base,triangles,headEnd,indices,uv}=body
+export function paintTransferPlan(body,template,tile,size){
+  // Only untagged paint predates the native tiles. Both fitted revisions
+  // keep the subdivision UV rows, even when a different edge joins them.
+  // Pair source and destination in that shared frame, including normals.
+  const {base,headEnd,uv}=body
+  const {triangles,indices}=body.chartSource??body
   const start=tile?headEnd:0,end=tile?triangles.length:headEnd
   const source=paintChart(template,triangles,start,end,tile)
   const target={indices:indices.subarray(start,end),uv:Float32Array.from(uv,(x,i)=>i%2?x:2*x-tile)}
@@ -14,16 +21,20 @@ function planFor(body,template,tile,size){
 // Keep original assets and project files intact. Publish new attachment
 // references together only when every image has been saved successfully.
 export async function migrateTextureMaps(body,state,read,save){
-  const pending=textureSlots.filter(k=>state.attachments[k]&&!state.attachments[k].chart)
+  const pending=paintSlots.filter(k=>state.attachments[k]&&!state.attachments[k].chart)
   if(!pending.length)return
-  const template=await layout('combined')
+  // Old paint is indexed by its original chart. Current OBJ templates
+  // already use the destination tiles and may split quads along UV seams.
+  const template=nativeTemplates?await converted('layout-combined'):await layout('combined')
   const updates={}
   for(const tile of [0,1]){
     let plan,previous
     for(const slot of pending){
       if(Number(slot.startsWith('mapBody'))!==tile)continue
       const file=state.attachments[slot]
-      const image=await bitmap(await read(file.id))
+      const bytes=await read(file.id),chroma=slot===faceChromaSlot
+      if(chroma)validateFaceChromaPNG(bytes)
+      const image=await bitmap(bytes)
       const {width,height}=image
       const size=Math.max(512,Math.min(4096,Math.max(width,height)))
       const canvas=document.createElement('canvas')
@@ -31,12 +42,16 @@ export async function migrateTextureMaps(body,state,read,save){
       const ctx=canvas.getContext('2d',{willReadFrequently:true})
       try{ctx.drawImage(image,0,0)}finally{image.close()}
       const {data}=ctx.getImageData(0,0,width,height)
+      if(chroma){
+        if(width!==file.width||height!==file.height)throw Error('The face chroma PNG does not match its saved dimensions.')
+        for(let i=3;i<data.length;i+=4)if(data[i]!==255)throw Error('Face chroma must be opaque.')
+      }
       if(previous!==size){
-        plan=planFor(body,template,tile,size)
+        plan=paintTransferPlan(body,template,tile,size)
         previous=size
       }
       const collar=slot.startsWith('mapChest')
-      const out=plan({data,size:width,height,channels:4,collar,
+      const out=plan({data,size:width,height,channels:4,collar,chroma,
         normal:slot.endsWith('Normal'),directX:state.look.textureDirectX})
       canvas.width=canvas.height=size
       ctx.putImageData(new ImageData(new Uint8ClampedArray(out.data.buffer),size,size),0,0)

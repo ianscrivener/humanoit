@@ -117,7 +117,7 @@ export function readyPage(res){
 <p>Keep Humanoit Companion running while using native features. You can close this tab.</p>`)
 }
 
-export function connectPage(res,query,origins,grants){
+export function connectPage(res,query,origins,grants,projects=false){
   const origin=query.get('origin'),nonce=query.get('nonce')
   const remember=grants.supportsRemember&&query.get('remember')==='1'
   if(query.size!==(remember?3:2)||!origins.has(origin)||!uuid.test(nonce))return res.writeHead(400).end()
@@ -127,7 +127,7 @@ export function connectPage(res,query,origins,grants){
   // restricted to UUID/base64url characters. The URL never carries a grant.
   page(res,`<h1>Allow this editor to connect?</h1>
 <code>${origin}</code>
-<p>This site can bake cloth and voice, process hair locally and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google or Tripo and incur charges.</p>
+<p>This site can bake cloth and voice, process hair locally, send prompts to a motion provider on this computer and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google, Meshy or Tripo and incur charges.${projects?' It can also list, read and save projects and exports in the Projects folder set for Companion.':''}</p>
 <p role="status">Only allow a site you trust. ${remember?'This browser can reconnect after Companion restarts until you choose Disconnect in Humanoit.':'Access ends when you disconnect, quit Companion or the temporary session expires.'}</p>
 <footer><button id="cancel">Cancel</button><button id="allow">Allow connection</button></footer>`,`
 const allow=document.querySelector('#allow')

@@ -1,4 +1,5 @@
 import {HEAD,LEFT,RIGHT,LIDS} from '../head/archive.js'
+import {headLandmarks} from '../epic/head-landmarks.js'
 import {headFrame} from '../head/projection.js'
 import {previewAttachments} from '../head/weld.js'
 
@@ -20,7 +21,7 @@ export function facePlayer(b,m,settings,bodyMoves=false){
   // corrections belong to the identity and must survive every expression.
   const source=bodyMoves?m.restPositions:m.positions
   const rest=m.rest??m
-  const transform=rest.headProjection||headFrame(m.restPositions).multiply(headFrame(b.anchor).invert()).elements
+  const transform=rest.headProjection||headFrame(m.restPositions,headLandmarks).multiply(headFrame(b.anchor,headLandmarks).invert()).elements
   const palette=!bodyMoves&&m.skinMatrices
   const {offsets:starts,jointIds,weights}=m.skin??{}
   const posed=source.slice()

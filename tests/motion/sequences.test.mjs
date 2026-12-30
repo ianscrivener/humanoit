@@ -60,6 +60,14 @@ test('CSV supports sparse channel order, uneven spacing, file duration, and vali
  }
 })
 
+test('CSV rejects quoted blank samples but accepts quoted numbers',()=>{
+ const read=rows=>faceCSV('time,jawOpen\n'+rows,['jawOpen'])
+ assert.throws(()=>read('" ",0\n1,1'),/Missing or invalid sample on row 2/)
+ assert.throws(()=>read('0,1\n1,"\t"'),/Missing or invalid sample on row 3/)
+ const sample=read('"0"," 0 "\n1,".5"').clip.sampler()
+ assert.equal(sample(.5).raw[0],.25)
+})
+
 test('Idle loops exactly and keeps independent blinks, glances and speech-free facial movement',async()=>{
   const names=['jawOpen','mouthCornerPullL','eyeCheekRaiseL','eyeBlinkL','eyeLookRightL','eyeLookLeftL']
   const rig={jointNames:['hand_l','pelvis','head'],head:{rawControls:names}}

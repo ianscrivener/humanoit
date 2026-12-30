@@ -49,12 +49,13 @@ server.setRequestHandler(ReadResourceRequestSchema,async({params:{uri}})=>{
   return {contents:[{uri,mimeType:'text/markdown',text:await readGuide(name)}]}
 })
 server.setRequestHandler(ListPromptsRequestSchema,()=>({prompts:[
+  {name:'beard',description:'Fit and verify per-root beard and mustache density from front and profile photos'},
   {name:'hair',description:'Fit an editable hairstyle from approved views'},
   {name:'humanoit',description:'How to work with a paired editor'}
 ]}))
 server.setRequestHandler(GetPromptRequestSchema,async({params:{name}})=>{
-  if(!['hair','humanoit'].includes(name))throw Error('Unknown prompt.')
-  const text=name==='hair'?catalog.hairBrief??hairBrief:await readGuide('guide')
+  if(!['hair','beard','humanoit'].includes(name))throw Error('Unknown prompt.')
+  const text=name==='hair'?catalog.hairBrief??hairBrief:await readGuide(name==='beard'?'beard':'guide')
   return {messages:[{role:'user',content:{type:'text',text}}]}
 })
 

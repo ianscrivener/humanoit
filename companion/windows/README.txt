@@ -22,12 +22,10 @@ in public\licenses for usage restrictions and credits.
 
 Optional cloth baking (Windows x64)
 Skip this step if you do not need cloth simulation. Setup requires internet
-access, Git for Windows, uv and the Desktop development with C++ workload
-in Visual Studio Build Tools, including the Windows SDK.
+access, Git for Windows and uv. You do not need Visual Studio.
 
   https://git-scm.com/download/win
   https://docs.astral.sh/uv/getting-started/installation/
-  https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022
 
 Close the companion and double-click Set Up Cloth Baking.cmd once. Confirm
 the download and leave the window open while it installs Python 3.12,

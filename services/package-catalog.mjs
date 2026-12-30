@@ -16,6 +16,8 @@ export const groups={
     use:'Legacy body rig and studio shading. Repack the v1.2.2 rig locally.'},
   anatomy:{title:'Facial anatomy',publisher:'BodyParts3D',license:'CC BY 4.0',terms:'./licenses/BodyParts3D.txt',
     use:'Skull geometry for tissue simulation. Run the atlas converter locally.'},
+  lowerLeg:{title:'Lower leg anatomy',publisher:'BodyParts3D',license:'CC BY 4.0',terms:'./licenses/BodyParts3D.txt',
+    use:'Optional calf, shin and ankle atlas for the Calf inspector in Feet.'},
   textiles:{title:'After Hours textile detail',publisher:'Humanoit · private authoring',revision:'after-hours-textiles-v1',
     license:'Local use only · distribution pending review',terms:'https://ai.google.dev/gemini-api/terms',
     source:'Local material swatches generated with Google Nano Banana from user-supplied references',
@@ -54,6 +56,8 @@ for(const [id,file] of Object.entries(models))Object.freeze(Object.assign(file,{
 }))
 Object.freeze(models)
 export const conversions={
+  lowerLeg:{...groups.lowerLeg,bytes:1606542,key:'Addons/anatomy/lower-leg.bin',path:'lower-leg.bin',
+    url:anatomyArchive.url},
   anatomy:{...groups.anatomy,bytes:2797236,key:'Addons/anatomy/atlas.json',path:'atlas.json',
     url:anatomyArchive.url,
     use:'Download selected skull surfaces and simplify them locally for tissue simulation.'}
@@ -74,6 +78,7 @@ export const packageRoutes=new Map([
 // Older Companions reject unknown routes before CORS. Probing one would
 // look like a network failure and disconnect the entire editor session.
 export function supportsPackageRoute(path,service){
+  if(path===modelRoute('lowerLeg')||path===fileRoute(conversions.lowerLeg.key))return service?.lowerLeg===true
   if(path===libraryRoute||path===libraryStatusRoute)return service?.library===libraryProtocol
   return packageRoutes.has(path)
 }

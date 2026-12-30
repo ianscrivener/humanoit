@@ -224,6 +224,11 @@
     "bytes": 81116,
     "sha256": "84a76f7985ded3fe651941fb37a563dc911eb095f7b0f52b1676bd04f0b093a7"
   },
+  "Addons/anatomy/lower-leg.bin": {
+    "group": "lowerLeg",
+    "bytes": 435317,
+    "sha256": "f6e80eade473eca573b5066b4a39dcbb01f386b3795b3b149c96d1076808b471"
+  },
   "Addons/anatomy/atlas.json": {
     "group": "anatomy",
     "bytes": 260163,

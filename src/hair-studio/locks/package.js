@@ -30,7 +30,8 @@ export async function packageHair(ctx,name,onProgress,signal,{target='mobile',an
         else if(data.bytes?.length)resolve(data)
         else reject(Error('Empty game hair package'))
       }
-      worker.postMessage({bake,fibers,look,name,clip,fields,target})
+      const {bindings,exposure,...lean}=bake
+      worker.postMessage({bake:target==='mobile'?lean:bake,fibers,look,name,clip,fields,target})
     })
   }finally{
     worker.terminate()

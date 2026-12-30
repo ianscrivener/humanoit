@@ -16,7 +16,7 @@ function harness(t){
   const main=body(),other=body(),prop=body()
   prop.mesh.layers.enable(2)
   const trace=[]
-  let target=null,fail=false
+  let target=null,fail=false,split=false,exitLayer=null
   const renderer={
     getContext:()=>({getExtension:()=>null}),extensions:{has:()=>true},getPixelRatio:()=>1,
     transmissionResolutionScale:1,domElement:{width:800,height:600},capabilities:{maxTextureSize:4096},
@@ -25,6 +25,8 @@ function harness(t){
       if(mesh!==scene){
         const u=mesh.material.uniforms
         if(!u.skinDepth){trace.push('composite');return}
+        assert.equal(u.dermisSplit.value,split)
+        assert.equal(u.exitLayer.value,exitLayer)
         assert.notEqual(u.source.value,target?.texture)
         assert.ok(u.sceneDepth.value.isDepthTexture)
         assert.ok(u.skinDepth.value.isDepthTexture)
@@ -38,13 +40,16 @@ function harness(t){
         return
       }
       trace.push('skin')
+      assert.equal(target.textures.length,split?2:1)
+      exitLayer=target.textures[1]??null
       pipeline.capture.prepare(scene,main,other)
       assert.equal(prop.mesh.layers.mask,0)
       for(const f of [main,other]){
         assert.notEqual(f.mesh.material,f.surface.material)
         const shader={fragmentShader:T.ShaderLib.standard.fragmentShader}
         f.mesh.material.onBeforeCompile(shader)
-        assert.match(shader.fragmentShader,/gl_FragColor=vec4\(totalDiffuse,/)
+        assert.equal(shader.fragmentShader.includes('layout(location = 1) out highp vec4 dermisExit;'),split)
+        assert.ok(shader.fragmentShader.includes(split?'vec4(totalDiffuse/exitPigment,':'vec4(totalDiffuse,'))
       }
       if(fail)throw Error('shader error')
       pipeline.capture.restore()
@@ -60,6 +65,7 @@ function harness(t){
   })
   function draw(settings={},quality,shade='studio'){
     trace.length=0
+    split=settings.dermisSplit===true
     const {look}=resolvePipeline({shade,quality,pipelineSettings:{realistic:settings}})
     try{pipeline.draw(scene,camera,orbit,look,true)}
     finally{
@@ -96,5 +102,20 @@ test('failed diffuse draws restore target, scene layers and borrowed materials',
   const {draw,fail}=harness(t)
   fail()
   assert.throws(()=>draw({diffusion:55}),/shader error/)
+  assert.deepEqual(draw(),['scene'])
+})
+
+test('separating exit pigment changes only the receiver when diffusion is active',t=>{
+  const {draw,fail}=harness(t)
+  assert.deepEqual(draw({dermisSplit:true}),['scene'])
+  const baseline=draw({diffusion:55,deepDiffusion:true})
+  for(const dermisSplit of [true,true,false,true,false]){
+    assert.deepEqual(draw({diffusion:55,deepDiffusion:true,dermisSplit}),baseline)
+  }
+  const split={diffusion:55,dermisSplit:true}
+  assert.deepEqual(draw(split,qualitySet('Medium')),['scene','composite'])
+  assert.deepEqual(draw(split,undefined,'wire'),['scene'])
+  fail()
+  assert.throws(()=>draw(split),/shader error/)
   assert.deepEqual(draw(),['scene'])
 })

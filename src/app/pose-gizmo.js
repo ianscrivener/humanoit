@@ -1,3 +1,4 @@
+import {controlFrame} from '../character/body-tree.js'
 import {boneTwist,poseDrag,mirrorRotation} from '../posing/ik.js'
 import {Quaternion,Vector3} from 'three'
 import {clamp,div,pressed,span,tool} from './ui.js'
@@ -16,7 +17,7 @@ const path=points=>'M'+points.map(point).join('L')
 const rad=Math.PI/180
 export const posing=ctx=>ctx.tab==='Pose'&&['Preview','Skeleton','Posture'].includes(ctx.sub)
 const jointRotation=(m,i)=>i<0?new Quaternion():new Quaternion().fromArray(m.rotations,4*i).normalize()
-const parentRotation=(ctx,i)=>jointRotation(ctx.model,ctx.body.parents[i])
+const parentRotation=(ctx,i)=>jointRotation(ctx.model,controlFrame(ctx.body,i))
 
 export function writeJoint(ctx,s,id,field,values,mirror=ctx.poseMirror){
   function put(key,v){

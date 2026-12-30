@@ -153,8 +153,8 @@ def nearest_distance(target, projected):
                                  for chunk in target.split(256)])
     else:
         from scipy.spatial import cKDTree
-        tree = cKDTree(projected.detach().numpy(), compact_nodes=False, balanced_tree=False)
-        indices = torch.from_numpy(tree.query(target.detach().numpy())[1])
+        tree = cKDTree(projected.detach().numpy(), leafsize=32, compact_nodes=False, balanced_tree=False)
+        indices = torch.from_numpy(tree.query(target.detach().numpy(), workers=-1)[1])
     return torch.linalg.vector_norm(target - projected[indices], dim=1, keepdim=True)
 
 

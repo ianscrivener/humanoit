@@ -1,5 +1,6 @@
 import {clamp,extent,normals,smooth} from '../math/mesh.js'
 import {footProportions,footProfile} from './foot-profile.js'
+import {sharedControl,splitArms} from './arm-controls.js'
 import {readMeasures} from './tapes.js'
 
 // Relative to the fitted identity, before posing. Linear dimensions are
@@ -33,7 +34,8 @@ export function editProportions(detail){
 export function checkProportions(values){
   if(!values||typeof values!=='object'||Array.isArray(values))throw Error('Invalid body proportions')
   for(const [key,v] of Object.entries(values)){
-    const field=proportions.find(p=>p.id===key)
+    const id=sharedControl(key)
+    const field=proportions.find(p=>p.id===id)
     if(!field||!Number.isFinite(v)||v<field.min||v>field.max)throw Error('Invalid body proportion '+key)
   }
 }
@@ -42,6 +44,25 @@ const mix=(x,y,t)=>x+(y-x)*t
 // Piecewise smooth changes across neighbouring anatomical stations. Keep
 // the crown and soles fixed and taper each limb into the common trunk.
 export function proportionField(data,rest,settings,version=2){
+  const pair=splitArms(settings)
+  if(!pair)return field(data,rest,settings,version)
+  const left=field(data,rest,pair.left,version),right=field(data,rest,pair.right,version)
+  const warp=(p,i,anchor,unit)=>(p[i]<0?right:left)(p,i,anchor,unit)
+  // Local contours historically measure both arm profiles against the left
+  // bind joints. Keep that exact reference for the right profile, transformed
+  // with the right settings, so changing left reach cannot move right edges.
+  const reference=rest.joints.slice()
+  const rightFrame={}
+  for(const name of ['upperarm_l','lowerarm_l','hand_l']){
+    const i=data.jointNames.indexOf(name)*3
+    if(i<0)continue
+    right(reference,i,data.jointBase,data.jointBase ? .01 : 1)
+    rightFrame[name]=Array.from(reference.subarray(i,i+3))
+  }
+  return Object.assign(warp,{rightFrame})
+}
+
+function field(data,rest,settings,version){
   const fitFoot=footProfile(rest,data,settings)
   const v=Object.fromEntries(primaryProportions.map(p=>[p.id,(settings[p.id]??0)/(p.unit==='mm'?1000:100)]))
   const joint=name=>{
@@ -133,5 +154,6 @@ export function shapeProportions(data,rest,settings,version=2){
   for(let i=3;i<joints.length;i+=3)warp(joints,i,data.jointBase,unit)
   const cm=Float32Array.from(positions,x=>x*100)
   const values=readMeasures(data,rest.samples,cm,rest.raw)
-  return {...rest,positions,joints,values,normals:normals(positions,data.triangles)}
+  return {...rest,positions,joints,values,normals:normals(positions,data.triangles),
+    ...(warp.rightFrame&&{rightArmFrame:warp.rightFrame})}
 }

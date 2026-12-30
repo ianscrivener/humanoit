@@ -260,6 +260,24 @@ def decimal(value):
     return int(number) if number.is_integer() else number
 
 
+def pair_keys(first, second):
+    return (np.asarray(first, np.uint64) << np.uint64(32)) | np.asarray(second, np.uint64)
+
+
+def member_lists(lists):
+    sizes = np.fromiter((len(entry) for entry in lists), np.int64, len(lists))
+    flat = np.concatenate(lists) if lists else np.zeros(0, np.uint32)
+    starts = np.cumsum(sizes) - sizes
+
+    def expand(groups):
+        groups = np.asarray(groups, np.int64)
+        counts = sizes[groups]
+        within = np.arange(int(counts.sum())) - np.repeat(np.cumsum(counts) - counts, counts)
+        return np.repeat(groups, counts), flat[np.repeat(starts[groups], counts) + within]
+
+    return expand
+
+
 def regression(data):
     model = Cursor(data)
     require(model.string() == "0.0.2")
@@ -280,12 +298,18 @@ def regression(data):
     require(len(axes) == len(regions) and len(rows) == len(intercept))
     # Each region contributes a reduced matrix into a shared sparse basis.
     # Accumulate in file order to preserve the original single precision.
-    slots = {(r, c): i for i, (r, c) in enumerate(zip(rows, cols))}
+    keys = pair_keys(rows, cols)
+    order = np.argsort(keys, kind="stable")
+    ordered = keys[order]
+    expand = member_lists(sparsity)
     values = np.zeros((len(rows), projection.shape[1] + 1), np.float32)
     values[:, 0] = intercept
     first = 0
     for region, identifiers in zip(regions, axes):
-        targets = [slots[r, c] for r in identifiers for c in sparsity[r]]
+        query = pair_keys(*expand(identifiers))
+        found = np.searchsorted(ordered, query, side="right") - 1
+        require(np.all(found >= 0) and np.array_equal(ordered[np.maximum(found, 0)], query))
+        targets = order[found]
         last = first + region.shape[1]
         values[targets, 1:] += projection_product(region, projection[first:last])
         first = last
