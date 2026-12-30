@@ -213,3 +213,6 @@ leg-widths.json
 *.uasset
 *.fmr
 *.fmo
+
+# Personal project files
+_Scriv_Projects/
