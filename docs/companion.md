@@ -33,7 +33,7 @@ Everything Companion installs or downloads lives in one folder: `HUMANOIT_HOME` 
 | --- | --- |
 | `Companion/<release>` | Installed releases |
 | `Tools` | Node.js downloaded when needed and any [Python installer archive](#if-the-python-installer-download-fails) you save here |
-| `PrivateAssets/Companion` | Character packages (`Packages`, `Imported`), saved connections (`connections.json`) and Nano Banana and Tripo job records (`hair-jobs`) |
+| `PrivateAssets/Companion` | Character packages (`Packages`, `Imported`), saved connections (`connections.json`) and image and 3D job records (`hair-jobs`) |
 | `PrivateAssets/Epic`, `Speech`, `Motion`, `Models` | Local source packs and licensed models |
 | `Runtimes/safe-hair`, `Runtimes/cloth-bake`, `Runtimes/python` | Portrait hair runtime, cloth solvers and the Python that uv downloads for them |
 | `Caches/uv`, `Caches/warp`, `Caches/cloth-native` | uv downloads, Warp kernels and the compiled contact library |
@@ -90,7 +90,7 @@ Do not delete the data root itself. `PrivateAssets` holds your character package
 | Voice | Local CPU inference using separately installed speech models and Python dependencies. |
 | Motion prompts | Companion passes each prompt to a [motion provider](prompted-motion.md) that you install and run on this computer. It includes no motion model. The local editor passes prompts on itself. |
 | 3D hair from a portrait | Optional SAFE-Hair setup on macOS 14+ or Windows 10+ x64. Internal noncommercial research only. Inference runs locally with Metal on supported Macs, CUDA on compatible NVIDIA PCs, or CPU. The Mac fitting pass uses the CPU. |
-| Nano Banana, Meshy and Tripo | The companion manages credentials and jobs locally. Cloud requests can send prompts or images to the selected provider and incur charges on the user's account. |
+| Image and 3D providers | The companion manages credentials and jobs locally. Cloud requests can send prompts or images to the selected provider and incur charges on the user's account. |
 | MCP | The local MCP client launches the bundled stdio process using the copied configuration. The assistant may use an external LLM. Review the client's data policy before sharing editor state. |
 
 ### If the Python installer download fails
@@ -129,9 +129,33 @@ In the Clothing inspector, check the fit and device on the garment itself. **Met
 
 **Voice** requires `~/Humanoit/PrivateAssets/Speech`. The public installer neither includes the required `face.bin` face-control mapping nor provides a tool to generate it from MetaHuman DNA. Without the mapping, Voice is unavailable even when the editor is fully installed. If you already have the mapping, also provide the licensed `epic/Source/MetaHumanSpeech2Face/Private/DataDefs.h` and the audio encoder and animation decoder assets under `epic/data`. Install [the requirements](../scripts/speech/requirements.txt) in `Speech/.venv`. A short silence sample verifies the actual mapping and output. The bundle excludes private models and licensed packs.
 
-**AI services** use **Settings → Integrations → Nano Banana**, **Meshy**, or **Tripo**. The local settings file is `~/Library/Application Support/Humanoit/api-keys.json` on Mac and `%LOCALAPPDATA%\Humanoit\api-keys.json` on Windows. The file stores credentials as plain JSON under the local account. The settings API returns presence flags and permissions. A new key passes from its input field to the companion. It is never included in a project or the MCP instructions. If a paid request loses its response, check the provider before resubmitting.
+**AI services** use **Settings → Integrations → Nano Banana**, **Tripo**, **Meshy**, **FAL**, **Replicate**, **BytePlus** or **Alibaba**. The last five are off by default. See [image and 3D providers](#image-and-3d-providers). The local settings file is `~/Library/Application Support/Humanoit/api-keys.json` on Mac and `%LOCALAPPDATA%\Humanoit\api-keys.json` on Windows. The file stores credentials as plain JSON under the local account. The settings API returns presence flags and permissions. A new key passes from its input field to the companion. It is never included in a project or the MCP instructions. If a paid request loses its response, check the provider before resubmitting.
 
-**Generate 3D Hair** still runs SAFE-Hair locally. To try a cloud mesh instead, enable Meshy and save your API key in **Settings → Integrations → Meshy**. Review a single image showing just the hairstyle, choose **Generate mesh with Meshy**, and confirm that you want to send the image and use your Meshy credits. Companion uses Meshy Image to 3D v2 with the `latest` geometry model and imports the untextured GLB through the existing mesh import flow. **Resume Meshy job** checks a saved job without submitting another. Earlier Tripo jobs can still be resumed separately.
+**Generate 3D Hair** still runs SAFE-Hair locally. To try a cloud mesh instead, enable Meshy and save your API key in **Settings → Integrations → Meshy**. Review a single image showing just the hairstyle, choose **Generate mesh with Meshy**, and confirm that you want to send the image and use your Meshy credits. Companion uses Meshy Image to 3D v2 with the `latest` geometry model and imports the untextured GLB through the existing mesh import flow. If you enable a different 3D provider, select its model above the button. **Resume Meshy job** checks a saved job without submitting another. The button shows the provider of the saved job. Earlier Tripo jobs can still be resumed separately.
+
+## Image and 3D providers
+
+Humanoit defines the input and output of each job. A small adapter in [services/providers](../services/providers) sends the job to a provider. You can select a different provider without a change to your project.
+
+| Provider | Images | 3D meshes | Notes |
+| --- | --- | --- | --- |
+| Google | Nano Banana | None | Default for images |
+| Tripo | None | Tripo | Default for New Human scans |
+| Meshy | None | Meshy | Hair Studio only |
+| FAL | Nano Banana 3, Seedream 5.5, Qwen Image 3 | Tripo H3.5, Meshy 7.5, Hunyuan3D 3.6 | One key for all models |
+| Replicate | Nano Banana 3, Seedream 5 Pro, Qwen Image 3 Pro | Hyper3D Rodin Gen-2, Hunyuan3D 3.6 | One key for all models |
+| BytePlus | Seedream 4.0 to 5.5 | Hyper3D Gen-2 | Activate each model in the ModelArk console first |
+| Alibaba | Qwen Image 3.0 Pro and 2.1 Pro | Tripo H3.1 | Tripo needs a key from China (Beijing) |
+
+1. Open **Settings → Integrations** and select the provider.
+2. Save your API key and turn on the provider.
+3. Select the model in New Human, Hair Studio or the lip editor. Each list shows only the models that can do that job.
+
+Each browser remembers the selected models. Projects do not store them.
+
+A mesh job stays with the provider that started it. If you select a different provider, Companion continues to check the first job. A different provider can start a job for the same views only after the first provider reports a failure. If a reply is lost, Companion does not send the job again. Check your task history at the provider.
+
+To add a model, add its entry and limits to [models.mjs](../services/providers/models.mjs). To add a provider, also add an adapter to [images.mjs](../services/providers/images.mjs) or [meshes.mjs](../services/providers/meshes.mjs), a settings page to [api-keys.js](../src/app/api-keys.js), and tests with mocked replies to [tests/providers](../tests/providers).
 
 ## Shared architecture
 

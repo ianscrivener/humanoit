@@ -6,8 +6,9 @@ import {createRequire} from 'node:module'
 
 const dataDir=()=>humanoitPaths().settings
 // Missing switches preserve the behavior of existing installations.
-const switches=['geminiEnabled','geminiHair','geminiLips','tripoEnabled','tripoSingle','tripoMulti','meshyEnabled']
-// Image model keys use environment-style names, for example ARK_API_KEY.
+const switches=['geminiEnabled','geminiHair','geminiLips','tripoEnabled','tripoSingle','tripoMulti','meshyEnabled',
+  'byteplusEnabled','falEnabled','replicateEnabled','alibabaEnabled','alibabaChina']
+// Other providers use the environment name of their key, for example FAL_KEY.
 const keyRef=id=>typeof id==='string'&&/^[A-Z][A-Z0-9_]{2,63}$/.test(id)
 const valid=data=>data&&typeof data==='object'&&!Array.isArray(data)&&Object.entries(data).every(([id,key])=>
   switches.includes(id)?typeof key==='boolean':(['gemini','tripo','meshy'].includes(id)||keyRef(id))&&(key===null||typeof key==='string'&&/^[!-~]{1,1024}$/.test(key)))
@@ -63,7 +64,7 @@ export function providerConfig(server,store=keyStore()){
     get GEMINI_API_KEY(){return store.read().gemini},
     get TRIPO_API_KEY(){return store.read().tripo},
     get MESHY_API_KEY(){return store.read().meshy},
-    // Image models name their key in wizard_image_apis.yaml (api_key_ref).
+    // services/providers/models.mjs contains the key name for each provider.
     keyFor(ref){return keyRef(ref)?store.read()[ref]:undefined}
   }
 }

@@ -111,7 +111,7 @@ test('next step follows the current grants and the handoff leads with the surfac
     const name='humanoit_wizard_poll'
     return commands[name].outputSchema.parse(await dispatchWizard(cmd,{},name,{wizardId:state.id},{files,guard(){}})).state.nodes.head
   }
-  assert.match((await read(true)).nextStep.label,/Tripo/)
+  assert.match((await read(true)).nextStep.label,/3D scan/)
   scanned()
   const hidden=await read(false)
   assert.equal(hidden.scanFile,undefined)
@@ -122,7 +122,7 @@ test('next step follows the current grants and the handoff leads with the surfac
   assert.equal((await read(true)).nextStep,undefined)
   const text=await wizardInstructions(current().id,'https://editor.test',{enabled:false})
   assert.match(text,/autosave my work.*one verified working copy.*humanoit_save_project.*expectedFile.*mode:"autosave".*mode:"flush"/)
-  assert.match(text,/Tripo.*head scan/i)
+  assert.match(text,/3D scans.*head scan/i)
   assert.match(text,/guardMotion and refine/)
   assert.match(text,/humanoit:\/\/stylization.*humanoit_get_preview.*humanoit_set_preview/)
   assert.match(text,/fitPortrait/)

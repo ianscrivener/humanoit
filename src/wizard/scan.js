@@ -1,12 +1,13 @@
 import {localFetch} from '../platform/companion.js'
 import {readGLB} from '../conform/geometry.js'
 import {reference} from './generation.js'
+import {preferredModel} from '../app/provider-models.js'
 
 // Only send approved fitting previews. The first sheet owns the canonical
 // screen-left profile. Never duplicate or mirror it to invent a fourth view.
 function views(state,nodeId){
   const {previews}=state.nodes
-  if(!state.tripo)throw Error('Enable Tripo in New Human before requesting a scan.')
+  if(!state.tripo)throw Error('Enable 3D scans in New Human before requesting a scan.')
   if(!['body','head'].includes(nodeId)||!state.started||state.paused||
     !['ready','working','error'].includes(state.nodes[nodeId].status)||
     !['done','approved'].includes(previews.status))throw Error('Finish the previews and resume fitting before requesting a scan.')
@@ -42,11 +43,11 @@ async function request(route,data,signal){
     signal.throwIfAborted()
     // Use the same geometry-only decoder as fitting before writing to Projects.
     try{readGLB(bytes,{scan:true})}
-    catch{throw Error('The Tripo download does not contain a readable GLB surface.')}
+    catch{throw Error('The downloaded scan does not contain a readable GLB surface.')}
     return bytes
   }
   const result=type==='application/json'?await response.json().catch(()=>null):null
-  if(!response.ok||!result)throw Error(result?.error||'Cannot read the scan. Check Companion and Tripo settings.')
+  if(!response.ok||!result)throw Error(result?.error||'Cannot read the scan. Check Companion and the 3D provider settings.')
   return result
 }
 
@@ -69,16 +70,16 @@ export async function scan({nodeId,state,imageUrl,signal,onProgress,scanId=crypt
     signal.throwIfAborted()
     images[view]=await reference(imageUrl(id),16*1024*1024)
   }
-  const {task}=await request('scan',{requestId,images,nodeId},signal)
-  if(typeof task!=='string'||!task)throw Error('Missing Tripo job ID. Check the provider before resubmitting.')
+  const {task}=await request('scan',{requestId,images,nodeId,modelId:preferredModel('wizardMesh')},signal)
+  if(typeof task!=='string'||!task)throw Error('Missing 3D job ID. Check the provider before resubmitting.')
   let previous
   for(;;){
     const result=await request('poll',{task},signal)
     if(result instanceof Uint8Array)
       return new File([result],'wizard-'+nodeId+'-'+scanId+'.glb',{type:'model/gltf-binary'})
-    if(!Number.isFinite(result.progress))throw Error('Unexpected Tripo job status.')
+    if(!Number.isFinite(result.progress))throw Error('Unexpected 3D job status.')
     const progress=Math.round(Math.max(0,Math.min(100,result.progress)))
-    if(progress!==previous)await onProgress?.('Tripo '+nodeId+' scan · '+progress+'%')
+    if(progress!==previous)await onProgress?.('3D '+nodeId+' scan · '+progress+'%')
     previous=progress
     await wait(signal)
   }

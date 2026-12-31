@@ -22,7 +22,8 @@ export async function lipServiceStatus(signal){
   try{
     const timeout=AbortSignal.timeout(5000)
     const result=await request('status',null,signal?AbortSignal.any([signal,timeout]):timeout)
-    return result.available===true?{available:true}:{available:false,message:result.message||offline}
+    return {...(result.available===true?{available:true}:{available:false,message:result.message||offline}),
+      ...(Array.isArray(result.models)?{models:result.models}:{})}
   }catch{return {available:false,message:offline}}
 }
 
@@ -37,7 +38,7 @@ async function scaleChart(url,outgoing,signal){
   await image.decode().catch(()=>{throw Error('Cannot read the lip texture.')})
   signal?.throwIfAborted()
   const {naturalWidth:w,naturalHeight:h}=image
-  if(outgoing?(w!==512||h!==256):(w<512||w>2048||Math.abs(w/h-16/9)>.02))throw Error('Unexpected lip atlas dimensions.')
+  if(outgoing?(w!==512||h!==256):(w<512||w>4096||Math.abs(w/h-16/9)>.02))throw Error('Unexpected lip atlas dimensions.')
   const canvas=document.createElement('canvas')
   canvas.width=512
   canvas.height=outgoing?288:256
@@ -47,9 +48,9 @@ async function scaleChart(url,outgoing,signal){
   return canvas.toDataURL('image/png')
 }
 
-export async function generateLipHeight(chart,signal){
+export async function generateLipHeight(chart,signal,modelId){
   const input=await scaleChart(chart,true,signal)
   signal?.throwIfAborted()
-  const {image}=await request('height',{requestId:crypto.randomUUID(),chart:input},signal)
+  const {image}=await request('height',{requestId:crypto.randomUUID(),chart:input,...(modelId?{modelId}:{})},signal)
   return scaleChart(image,false,signal)
 }

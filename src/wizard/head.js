@@ -11,9 +11,9 @@ const compare='For a comparison call humanoit_wizard_publish with nodeId "head",
 export function headStep(state){
   const head=state.nodes.head
   if(!head||state.paused||!['ready','working','error'].includes(head.status))return
-  if(head.job)return {label:head.job==='scan'?'Tripo scan':head.job==='fitPortrait'?'Portrait fit':'Photo fit',
+  if(head.job)return {label:head.job==='scan'?'3D scan':head.job==='fitPortrait'?'Portrait fit':'Photo fit',
     action:'Poll until the Head job clears. Never submit a second job while one is running.'}
-  if(state.tripo&&!head.scanFile)return {label:head.status==='error'?'Resume Tripo scan':'Tripo scan first',
+  if(state.tripo&&!head.scanFile)return {label:head.status==='error'?'Resume 3D scan':'3D scan first',
     action:'Use scan on head with the same approved views. This reuses a saved task. If you already have a private head mesh use humanoit_head_overview with wizardId and its file instead. Never restart the node to retry a download.'}
   if(head.scanFile&&!head.surface)return {label:'Fit the 3D surface',
     action:'Use humanoit_head_overview with wizardId and head.scanFile. Mark seven landmarks, then run humanoit_fit_head with guardMotion and refine. For a verified bald head use intensive:true. Check scan-orbit, volume validity, crown, rear and triangle centres. Keep the editor unchanged until the decision.'}
@@ -36,7 +36,7 @@ export function headStep(state){
 
 export function checkHeadEvidence(node,tripo,stamp){
   if(tripo||node.scanFile){
-    if(!node.scanFile)throw Error('Tripo is enabled. Complete or recover the Head scan first. Use the approved previews without restarting.')
+    if(!node.scanFile)throw Error('3D scans are enabled. Complete or recover the Head scan first. Use the approved previews without restarting.')
     if(!['applied','retained'].includes(node.surface?.decision))
       throw Error('Review the 3D surface first. Use humanoit_head_overview with wizardId, then humanoit_fit_head and apply the reviewed fit or explain why the original is better with retainHead.')
   }
@@ -55,7 +55,7 @@ export function checkHeadOrder(state,event){
     return
   }
   if(!state.tripo&&!head.scanFile)return
-  if(!head.scanFile)throw Error('Start the Tripo head scan first. Send scan on head, then poll for head.scanFile.')
+  if(!head.scanFile)throw Error('Start the 3D head scan first. Send scan on head, then poll for head.scanFile.')
   if(event.type==='fitPhotos')throw Error('Fit the 3D Head with humanoit_head_overview and humanoit_fit_head. Use fitPortrait for appearance after the surface review.')
   if(event.type==='fitPortrait'&&!['applied','retained'].includes(head.surface?.decision))
     throw Error('Review the 3D head fit before fitting portrait details.')

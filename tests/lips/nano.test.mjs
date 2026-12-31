@@ -75,7 +75,9 @@ test('lip routes require the local editor and withhold secrets',async t=>{
   const headers={'X-Forma':'lips','Content-Type':'application/json',origin}
   const access=await fetch(origin+'/status',{headers})
   assert.equal(access.headers.get('cache-control'),'no-store')
-  assert.deepEqual(await access.json(),{available:true})
+  const status=await access.json()
+  assert.equal(status.available,true)
+  assert.ok(!JSON.stringify(status).includes('mock'))
   assert.equal((await fetch(origin+'/status')).status,400)
   assert.equal((await fetch(origin+'/height',{method:'POST',headers:{...headers,origin:'https://example.org'},body:JSON.stringify(input())})).status,400)
   const out=await fetch(origin+'/height',{method:'POST',headers,body:JSON.stringify(input())})
@@ -121,9 +123,9 @@ if(process.env.LIP_BROWSER==='1')test('browser stretches and restores a full nor
       const aborted=await generateLipHeight(src,AbortSignal.abort()).catch(e=>e.name)
       canvas.width=100
       const invalid=await generateLipHeight(canvas.toDataURL()).catch(e=>e.message)
-      return {colors,aborted,invalid,status:await lipServiceStatus(),size:[img.naturalWidth,img.naturalHeight]}
+      return {colors,aborted,invalid,status:(await lipServiceStatus()).available,size:[img.naturalWidth,img.naturalHeight]}
     })
-    assert.deepEqual(out,{colors:[85,170],aborted:'AbortError',invalid:'Unexpected lip atlas dimensions.',status:{available:true},size:[512,256]})
+    assert.deepEqual(out,{colors:[85,170],aborted:'AbortError',invalid:'Unexpected lip atlas dimensions.',status:true,size:[512,256]})
     assert.equal(calls,1)
   }finally{await browser.close()}
 })

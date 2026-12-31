@@ -5,7 +5,7 @@ description: Plan, fit, troubleshoot and judge Humanoit character likeness acros
 
 # Match this exact character
 
-**New Human wizard.** After approval of all ten views, follow [the wizard Head sequence](../humanoit-wizard/SKILL.md#lead-with-head-after-approval) or `humanoit://wizard`. When Tripo is enabled, lead with the approved head scan, recover the existing task or use the authorized mesh. Check `head.job` and `head.scanFile` before any submit. Finish the measured seven-landmark fit and the portrait, gaze, lip, motion and neck checks. With Tripo disabled, use authorized local evidence. The general choice of reconstruction below applies outside this explicit wizard workflow.
+**New Human wizard.** After approval of all ten views, follow [the wizard Head sequence](../humanoit-wizard/SKILL.md#lead-with-head-after-approval) or `humanoit://wizard`. When 3D scans are on, lead with the approved head scan, recover the existing task or use the authorized mesh. Check `head.job` and `head.scanFile` before any submit. Finish the measured seven-landmark fit and the portrait, gaze, lip, motion and neck checks. With Tripo disabled, use authorized local evidence. The general choice of reconstruction below applies outside this explicit wizard workflow.
 
 For every wizard comparison, including work in progress and chat, use the [approved Preview assets and matching editor captures](../humanoit-wizard/SKILL.md#show-a-matched-comparison). For Head pair `face-front` with the fitted bald front and `face-side` with the fitted bald left profile. Use `fit-preview` while working and `review-sheet` for the decision. Original photographs guide identity and appearance details only. This takes precedence over general advice below to compare with originals.
 

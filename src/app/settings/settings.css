@@ -86,6 +86,7 @@
 }
 .provider-state .hint{margin-top:4px}
 .provider-switch{font-weight:600}
+.settings-keys .toggle:has(input:disabled){opacity:.5}
 .provider-switch .tick{width:27px;height:16px;border-radius:9px;padding:2px;display:flex}
 .provider-switch .tick .ic{display:none}
 .provider-switch .tick:after{content:'';height:10px;width:10px;border-radius:50%;background:var(--sub)}

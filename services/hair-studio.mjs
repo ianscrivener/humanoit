@@ -6,6 +6,10 @@ import {providerConfig} from './api-keys.mjs'
 import {gcloudToken} from './gcloud.mjs'
 import {humanoitPaths} from './humanoit-home.mjs'
 import {safeHairService} from './safe-hair.mjs'
+import {geminiImage,geminiRequest,prepareImage} from './providers/images.mjs'
+import {pollMesh as pollProviderMesh,prepareMesh} from './providers/meshes.mjs'
+import {listImageModels,listMeshModels} from './providers/models.mjs'
+import {picture} from './providers/http.mjs'
 import packageInfo from '../package.json' with {type:'json'}
 
 const tripo='https://openapi.tripo3d.ai/v3'
@@ -45,36 +49,40 @@ export function createService(env,dir,fetcher=fetch){
   const project=env.FORMA_GOOGLE_PROJECT
   const model=env.FORMA_TRIPO_MODEL||'v3.5-20261108'
   const pending=new Map()
-  async function concept({prompt,variant,reference,key,view='front',portrait=false}){
-    const googleKey=env.GEMINI_API_KEY
-    if(!googleKey&&!project)throw Error('Add your Gemini key in Settings → Nano Banana.')
+  async function concept({prompt,variant,reference,key,view='front',portrait=false,modelId='nano-banana'}){
+    const googleKey=env.GEMINI_API_KEY,google=modelId==='nano-banana'
+    if(google&&!googleKey&&!project)throw Error('Add your Gemini key in Settings → Nano Banana.')
     if(!prompt?.trim()||prompt.length>1200||!Number.isInteger(variant)||variant<0||variant>3)throw Error('Invalid design request')
-    const token=googleKey?null:env.FORMA_GOOGLE_TOKEN||await gcloudToken()
     const directions=['Match the description closely.','Explore the sweep of the fringe.','Explore the crown volume and outline.','Explore the layering of the ends.']
     const text='Design a single realistic wearable wig. '+prompt+'. '+directions[variant]+' Preserve every explicit constraint. '+(reference?'Use the reference hairstyle as a starting point. ':'')+'Isolated wig only on an invisible head form. Front view, natural broad studio light, distinct locks, transparent background, full silhouette, square crop with margins. Absolutely no person, skin, face, ears, stand, neck, text, accessories or contact sheet.'
-    const parts=reference?[{inlineData:imageData(reference)}]:[]
+    const images=reference?[imageData(reference)]:[]
+    let request=text
     if(portrait){
-      parts.push({text:[
+      request=[
         'Make one square photorealistic studio portrait of a fictional adult. Single centered front view, level head, shoulders square, neutral expression, camera at eye level.',
         'Keep both eyes, nose, mouth and chin clearly visible. Frame the whole hairstyle, from the crown to every tip, with clean margins around it. Include the shoulders and enough torso for the full hair length.',
         'Soft even daylight, fine strand detail, distinct locks. Use a plain background and shirt that contrast with the ends of the hair. No mannequin, wig stand, hat, text, accessories, collage or additional views.',
         reference?'Use the reference for the hairstyle only. Preserve the cut, texture, color and part except where the requested changes say otherwise.':'',
         'Hairstyle request: '+prompt,
         directions[variant]+' Preserve explicit hairstyle constraints.'
-      ].filter(Boolean).join(' ')})
+      ].filter(Boolean).join(' ')
     }else if(key){
       const plan=turnaround({style:prompt,key,views:view==='front'?['front']:['front',view],sideSlot:'left'})
       if(!reference&&view!=='front')throw Error('Choose a front first.')
       const blank=await readFile(new URL('../public/hair-bust/'+key+'-'+view+'.png',import.meta.url))
-      parts.push({inlineData:{mimeType:'image/png',data:blank.toString('base64')}},
-        {text:(reference&&view==='front'?'Image 1 is the style reference. Use image 2 for the blank bust. ':'')+
-          plan.prompts.at(-1).prompt+(view==='front'?' '+directions[variant]+' Preserve every explicit constraint.':'')})
-    }else parts.push({text})
-    const auth=googleKey?{'x-goog-api-key':googleKey}:{Authorization:'Bearer '+token}
-    const url=googleKey?'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent':
-      'https://aiplatform.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/locations/global/publishers/google/models/gemini-nano-banana-3:generateContent'
-    const result=await json(fetcher,url,{method:'POST',headers:{'Content-Type':'application/json',...auth},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'1:1',imageSize:'1K'}}})})
-    const pic=result.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData
+      images.push({mimeType:'image/png',data:blank.toString('base64')})
+      request=(reference&&view==='front'?'Image 1 is the style reference. Use image 2 for the blank bust. ':'')+
+        plan.prompts.at(-1).prompt+(view==='front'?' '+directions[variant]+' Preserve every explicit constraint.':'')
+    }
+    const options={prompt:request,aspectRatio:'1:1',imageSize:'1K'}
+    if(!google){
+      const job=prepareImage({env,modelId,task:'hair',...options,images:images.map(({mimeType,data})=>'data:'+mimeType+';base64,'+data)})
+      return job.run({fetcher,signal:AbortSignal.timeout(180000)})
+    }
+    const token=googleKey?null:env.FORMA_GOOGLE_TOKEN||await gcloudToken()
+    const {url,...init}=geminiRequest({key:googleKey,token,project,images,...options})
+    const result=await json(fetcher,url,{method:'POST',...init})
+    const pic=geminiImage(result)
     if(!pic)throw Error('Gemini returned no image. Revise the description.')
     return {image:'data:'+pic.mimeType+';base64,'+pic.data}
   }
@@ -154,9 +162,13 @@ export function createService(env,dir,fetcher=fetch){
     // Reject disabled requests before reserving a paid operation ID.
     const allowed=permissions()
     const useMeshy=kind==='shape'&&input.provider==='meshy'
-    let headers
+    let headers,mesh
     if(kind==='concept'){
-      if(!allowed.hair)throw Error('Enable hair designs in Settings → Nano Banana.')
+      if((input.modelId??'nano-banana')==='nano-banana'&&!allowed.hair)throw Error('Enable hair designs in Settings → Nano Banana.')
+    }else if(input.provider&&!['tripo','meshy'].includes(input.provider)){
+      if(input.approved!==true)throw Error('Approve the paid 3D job before you submit it.')
+      if(input.key||Object.keys(input.extra||{}).length)throw Error('Hair Studio sends one image to this provider.')
+      mesh=prepareMesh({env,modelId:input.provider,task:'hair',views:[{view:'front',...picture(input.image,true)}]})
     }else if(useMeshy){
       headers=meshyHeaders()
       if(input.approved!==true)throw Error('Approve the paid Meshy job before submitting.')
@@ -168,7 +180,7 @@ export function createService(env,dir,fetcher=fetch){
       if(!(multi?allowed.multi:allowed.single))throw Error('Enable '+(multi?'multi-view':'single-image')+' jobs in Settings → Tripo.')
     }
     if(!/^[a-f0-9-]{36}$/.test(input.requestId))throw Error('Invalid operation ID.')
-    const id=hash(useMeshy?'meshy-shape:'+input.requestId:kind+JSON.stringify(input))
+    const id=hash(mesh?'mesh-shape:'+input.requestId:useMeshy?'meshy-shape:'+input.requestId:kind+JSON.stringify(input))
     if(pending.has(id))return pending.get(id)
     const job=(async()=>{
       await mkdir(dir,{recursive:true,mode:0o700})
@@ -180,7 +192,7 @@ export function createService(env,dir,fetcher=fetch){
         if(record.image||record.task)return record
         throw Error('Previous submission uncertain. Check the provider before creating a new job.')
       }
-      const record=await (useMeshy?meshyShape(input.image,headers):(kind==='concept'?concept:shape)(input))
+      const record=await (mesh?mesh.run({fetcher,signal:AbortSignal.timeout(150000)}):useMeshy?meshyShape(input.image,headers):(kind==='concept'?concept:shape)(input))
       await writeFile(file+'.tmp',JSON.stringify(record),{mode:0o600})
       await rename(file+'.tmp',file)
       return record
@@ -190,6 +202,11 @@ export function createService(env,dir,fetcher=fetch){
   }
   async function poll(task,provider){
     if(provider==='meshy')return pollMeshy(task)
+    // The task ID contains the provider that made it.
+    if(typeof task==='string'&&task.includes('--')){
+      const result=await pollProviderMesh({env,task,fetcher,signal:AbortSignal.timeout(150000),limit:96e6})
+      return Buffer.isBuffer(result)?result:{...result,retryAfter:5}
+    }
     if(provider!==undefined&&provider!=='tripo')throw Error('Unknown hair provider.')
     if(!permissions().tripo)throw Error('Enable Tripo in Settings to resume this job.')
     const key=env.TRIPO_API_KEY
@@ -205,10 +222,13 @@ export function createService(env,dir,fetcher=fetch){
     if(bytes.length>96e6||bytes.toString('ascii',0,4)!=='glTF')throw Error('Expected a binary GLB from Tripo.')
     return bytes
   }
+  // Nano Banana also works with a Vertex AI project, without an API key.
+  const imageStatus=allowed=>listImageModels(env,'hair').map(model=>model.id!=='nano-banana'?model:
+    {...model,status:!allowed.hair?'disabled':env.GEMINI_API_KEY||project?'ready':'key'})
   return {submit,poll,get status(){
     const allowed=permissions()
     return {concept:allowed.hair&&!!(env.GEMINI_API_KEY||project),shape:allowed.tripo&&!!env.TRIPO_API_KEY,
-      meshy:allowed.meshy&&!!env.MESHY_API_KEY,
+      meshy:allowed.meshy&&!!env.MESHY_API_KEY,images:imageStatus(allowed),meshes:listMeshModels(env,'hair'),
       single:allowed.single,multi:allowed.multi,model,mannequin:'P2-20260801'}
   }}
 }

@@ -1,6 +1,6 @@
 import {fittingTemplateId} from './model.js'
 import {localFetch} from '../platform/companion.js'
-import {preferredImageModel} from './image-model.js'
+import {preferredModel} from '../app/provider-models.js'
 
 // The duplicate profile on a back sheet is a scale guide. Only a front job
 // owns its side slot, so a back revision can never overwrite that profile.
@@ -119,7 +119,7 @@ async function splitSheet(job,data,signal){
 export async function generate(options){
   const {imageUrl,signal,job}=options
   const {ids,prompt,aspectRatio}=generationPlan(options)
-  const modelId=preferredImageModel()
+  const modelId=preferredModel('wizardImage')
   const images=[]
   for(const id of ids){
     signal?.throwIfAborted()

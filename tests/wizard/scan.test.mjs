@@ -44,7 +44,7 @@ function mockProvider(t,poll=()=>new Response(triangle())){
 test('no upload for disabled, incomplete, paused, invalid or duplicate views',async t=>{
   const jobs=mockProvider(t)
   const {state,...args}=fixture(),p=state.nodes.previews
-  await assert.rejects(scan({...args,state:{...state,tripo:false}}),/Enable Tripo/)
+  await assert.rejects(scan({...args,state:{...state,tripo:false}}),/Enable 3D scans/)
   await assert.rejects(scan({...args,state:{...state,paused:true}}),/resume fitting/)
   await assert.rejects(scan({...args,state,nodeId:'hair'}),/resume fitting/)
   p.status='review'

@@ -61,7 +61,7 @@ function Wizard({ctx,close}){
       if(event.type==='reject'&&next.nodes[event.nodeId].decision==='rejected')
         notify(next.nodes[event.nodeId].title+' rejected. Your feedback and the other fits are saved.')
       if(event.type==='start'&&!next.instructionsCopied)notify('References saved. Copy the LLM instructions above and paste them into your assistant’s chat.')
-      if(approving)notify(next.nodes.head.job==='scan'?'10 views approved. Tripo is building the head mesh.':
+      if(approving)notify(next.nodes.head.job==='scan'?'10 views approved. The 3D provider is building the head mesh.':
         next.tripo?'10 views approved. Check Head for the next scan step.':'10 views approved. Body, Head, Hair and Clothing are ready for your agent.')
       return next
     }catch(error){

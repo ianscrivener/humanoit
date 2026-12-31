@@ -511,7 +511,7 @@ function transition(state,event){
       break
     }
     case 'scanned':
-      check(state.tripo&&['body','head'].includes(node.id),'Tripo is disabled or unavailable on this node.')
+      check(state.tripo&&['body','head'].includes(node.id),'3D scans are disabled or unavailable on this node.')
       check(typeof event.scanId==='string'&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(event.scanId),'Invalid scan ID.')
       check(event.scanFile===`wizard-${node.id}-${event.scanId}.glb`,'Invalid scan filename.')
       delete node.surface

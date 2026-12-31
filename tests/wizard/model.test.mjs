@@ -351,9 +351,9 @@ test('scan completion checks permission, target and filename. Restart invalidate
   fit()
   const scanId=crypto.randomUUID()
   const scan={scanId,scanFile:'wizard-body-'+scanId+'.glb'}
-  assert.throws(()=>send('scanned','body',scan),/Tripo/)
+  assert.throws(()=>send('scanned','body',scan),/3D scans/)
   send('tripo',undefined,{enabled:true})
-  assert.throws(()=>send('scanned','hair',scan),/Tripo/)
+  assert.throws(()=>send('scanned','hair',scan),/3D scans/)
   assert.throws(()=>send('scanned','head',scan),/filename/)
   send('scanned','body',scan)
   assert.equal(n('body').scanFile,scan.scanFile)

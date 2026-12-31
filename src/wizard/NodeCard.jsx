@@ -428,7 +428,7 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
         <a href="./licenses/SAFE-Hair.txt" target="_blank" rel="noopener noreferrer">Internal noncommercial research only</a></span>
     </label>}
     {node.scanId&&<button type="button" className="hw-card-btn" disabled={busy}
-      onClick={()=>downloadScan(node.scanId)}><Download size={14}/> Download Tripo mesh (.glb)</button>}
+      onClick={()=>downloadScan(node.scanId)}><Download size={14}/> Download scan mesh (.glb)</button>}
   </>
   return <article className="hw-card" aria-label={title} data-status={status} data-phase={phase}
     style={{'--hw-status':phases[phase].color}}>
@@ -485,7 +485,7 @@ export function NodeCard({node,state,imageUrl,act,busy,downloadScan,phase=nodePh
             <button type="button" className="hw-card-btn" onClick={()=>setReject(false)}>Cancel</button>
           </>:<button type="button" className="hw-card-btn" disabled={busy} onClick={()=>setReject(true)}>Request changes</button>}
         </div>}
-        {reviewPreviews&&!reject&&<p className="hw-review-note">{state.tripo?'Approval starts one paid Tripo head scan with your paired assistant.':'Approval unlocks Body, Head, Hair and Clothing.'}</p>}
+        {reviewPreviews&&!reject&&<p className="hw-review-note">{state.tripo?'Approval starts one paid 3D head scan with your paired assistant.':'Approval unlocks Body, Head, Hair and Clothing.'}</p>}
         {review&&<div className={'hw-card-decision'+(reviewPreviews&&!reject?' hw-review-actions':'')}>
           {reject?<><span>Explain what needs to change.</span>
             <button type="button" className="hw-card-btn" onClick={()=>setReject(false)}>Cancel</button>

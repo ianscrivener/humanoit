@@ -26,7 +26,7 @@ export async function getIntegrationStatus(){
 export function integrationPages(changed){
   let loading=false,saved
   const lifetime=new AbortController()
-  function provider(id,title,keyName,options,help,{optional=true,enabledByDefault=true}={}){
+  function provider(id,title,keyName,options,help,{enabledByDefault=true,flag=id+'Enabled'}={}){
     const input=attr(h('input'),{type:'password',id:'humanoit-'+id,autocomplete:'off',spellcheck:false,maxlength:1024})
     const label=attr(h('label','',keyName+' API key'),{for:input.id})
     const status=span('key-status')
@@ -35,20 +35,25 @@ export function integrationPages(changed){
     let remove=false
     const removeButton=button('Remove',()=>{remove=!remove;update();changed()},'','link')
     const enabled=toggle('Enable '+title,enabledByDefault,()=>{update();changed()},'provider-switch')
-    const flags=optional?{[id+'Enabled']:enabled.querySelector('input')}:{}
-    const checked=key=>saved[key]??(key===id+'Enabled'?enabledByDefault:true)
-    const permissions=options.map(([key,name,description])=>{
-      const control=toggle(name,true,changed)
+    // The switches stay locked until the settings load. A click then connects
+    // Companion or reads the settings again.
+    enabled.onclick=()=>{if(!saved)load(true)}
+    const flags={[flag]:enabled.querySelector('input')}
+    const defaults={[flag]:enabledByDefault}
+    const checked=key=>saved[key]??defaults[key]
+    const permissions=options.map(([key,name,description,on=true])=>{
+      const control=toggle(name,on,changed)
+      defaults[key]=on
       flags[key]=control.querySelector('input')
       return div('setting-check',control,info(description))
     })
-    const content=div('settings-keys',div('provider-state',...(optional?[enabled]:[]),info(help)),
+    const content=div('settings-keys',div('provider-state',enabled,info(help)),
       div('key-field',div('split',label,status),div('split',input,removeButton)),
       message,retry,div('provider-permissions',permissions))
     input.oninput=()=>{update();changed()}
     function update(){
-      const active=!optional||flags[id+'Enabled'].checked
-      for(const [key,box] of Object.entries(flags))box.disabled=!saved||(!active&&key!==id+'Enabled')
+      const active=flags[flag].checked
+      for(const [key,box] of Object.entries(flags))box.disabled=!saved||(!active&&key!==flag)
       input.disabled=!saved||remove
       removeButton.hidden=!saved?.[id]
       removeButton.textContent=remove?'Undo':'Remove'
@@ -82,14 +87,21 @@ export function integrationPages(changed){
       ['geminiHair','Hair designs','Generate hairstyle concepts and additional views in Hair Studio.'],
       ['geminiLips','Lip textures','Generate a height map from a lip texture.']
     ],'Use Gemini for New Human previews and image generation. Turning this off also disables Vertex AI requests.'),
-    provider('ARK_API_KEY','BytePlus Ark','BytePlus Ark',[],
-      'Use Seedream models for New Human previews. Select the model in the New Human wizard.',{optional:false}),
     provider('tripo','Tripo','Tripo',[
       ['tripoSingle','Single-image jobs','Build a 3D hairstyle or New Human scan from one approved image.'],
       ['tripoMulti','Multi-view jobs','Build a 3D hairstyle or New Human scan from several angles.']
     ],'Turning this off pauses job checks. Jobs already submitted may still finish and incur charges.'),
     provider('meshy','Meshy','Meshy',[],
-      'Allow optional paid single-image mesh jobs in Hair Studio. SAFE-Hair remains local and is the default.',{enabledByDefault:false})
+      'Allow optional paid single-image mesh jobs in Hair Studio. SAFE-Hair remains local and is the default.',{enabledByDefault:false}),
+    provider('FAL_KEY','FAL','FAL',[],
+      'Use image and 3D models from FAL. Select a model in New Human, Hair Studio or the lip editor. FAL bills your account.',{enabledByDefault:false,flag:'falEnabled'}),
+    provider('REPLICATE_API_TOKEN','Replicate','Replicate',[],
+      'Use image and 3D models from Replicate. Select a model in New Human, Hair Studio or the lip editor. Replicate bills your account.',{enabledByDefault:false,flag:'replicateEnabled'}),
+    provider('ARK_API_KEY','BytePlus','BytePlus',[],
+      'Use Seedream images and Hyper3D meshes from BytePlus ModelArk. Activate each model in the ModelArk console first. BytePlus bills your account.',{enabledByDefault:false,flag:'byteplusEnabled'}),
+    provider('DASHSCOPE_API_KEY','Alibaba','Alibaba',[
+      ['alibabaChina','Use the China (Beijing) region','Turn this on only for an API key from China (Beijing). Tripo on Alibaba needs this region. The default region is Singapore.',false]
+    ],'Use Qwen images from Alibaba Model Studio. Alibaba bills your account.',{enabledByDefault:false,flag:'alibabaEnabled'})
   ]
   // Search can select an integration page. Only the connect button may
   // open a pairing dialog, and no request timeout runs during installation.

@@ -323,7 +323,7 @@ export function compareExisting(ctx,shown,nodeId){
 }
 
 // Only the explicit Approve action can launch a paid job from the graph.
-// Merely opening, restoring, polling or enabling Tripo never starts one.
+// Merely opening, restoring, polling or enabling 3D scans never starts one.
 export function approveViews(ctx,shown){
   return enqueue(async()=>{
     if(state.id!==shown.id||state.revision!==shown.revision)
@@ -351,14 +351,14 @@ function begin(event,signal,ctx,options={}){
     if(type==='fitHair'&&!state.allowHair)throw Error('Ask the user to enable internal research hair in the Hair node.')
     if(Array.from(jobs.values()).some(job=>job.edits))throw Error('Wait for the current editor fit to finish.')
   }else if(type==='scan'){
-    if(!state.tripo)throw Error('Enable Tripo in New Human first.')
+    if(!state.tripo)throw Error('Enable 3D scans in New Human first.')
     if(!projectStore||projectStore.connected===false)throw Error('Connect a Projects folder before scanning.')
   }else{
     if(!state.allowGeneration)throw Error('Enable image generation in New Human first.')
     generationPlan({...event,state})
   }
   const name=event.job||type
-  const summary=edits?'Fitting '+(event.stage||nodeId)+'…':type==='scan'?'Preparing Tripo scan…':'Generating '+name+'…'
+  const summary=edits?'Fitting '+(event.stage||nodeId)+'…':type==='scan'?'Preparing 3D scan…':'Generating '+name+'…'
   const next=reduceWizard(state,{type:'progress',nodeId,summary})
   next.nodes[nodeId].job=name
   const controller=new AbortController()

@@ -103,7 +103,8 @@ try{
   await context.route('**/api/humanoit/wizard/**',async route=>{
     const path=new URL(route.request().url()).pathname
     if(path.endsWith('/template'))return route.fulfill({contentType:'image/png',body:Buffer.from(sheet.split(',')[1],'base64')})
-    if(path.endsWith('/models'))return route.fulfill({json:{models:[{id:'nano-banana',shortName:'Nano Banana',provider:'Google',settings:'gemini',status:'ready'}]}})
+    if(path.endsWith('/models'))return route.fulfill({json:{models:[{id:'nano-banana',shortName:'Nano Banana',provider:'Google',settings:'gemini',status:'ready'}],
+      meshes:[{id:'tripo',shortName:'Tripo',provider:'Tripo',settings:'tripo',status:'ready'}]}})
     if(!path.endsWith('/generate'))return route.abort()
     requests++
     const {aspectRatio}=route.request().postDataJSON()
@@ -307,7 +308,7 @@ try{
     await progress(id,'working')
   }
   await assert.rejects(update({type:'fitHair',nodeId:'hair'}),/internal research/)
-  await assert.rejects(update({type:'scan',nodeId:'body'}),/Enable Tripo/)
+  await assert.rejects(update({type:'scan',nodeId:'body'}),/Enable 3D scans/)
   await update({type:'add',title:'Coat'})
   const garment=Object.keys((await poll()).nodes).find(id=>id.startsWith('apparel-'))
   assert.ok(garment)

@@ -121,7 +121,7 @@ const chunk=z.strictObject({
 })
 export const commands={
   humanoit_wizard_poll:{
-    description:'Read New Human workflow, feedback and image IDs. During review keep polling with since (last revision) and waitMs:25000. After approval read head.nextStep. Start or recover the enabled Tripo Head scan first. Read Body nextStep, fitInputs and bodySolve before resuming. A fit-preview captures the visible body without fitting it. Check each schedule before assigning work. Design together and wait for bindingReady before binding. Requires the wizard ID from Copy LLM instructions, control and capture. Read humanoit://wizard.',
+    description:'Read New Human workflow, feedback and image IDs. During review keep polling with since (last revision) and waitMs:25000. After approval read head.nextStep. Start or recover the enabled 3D Head scan first. The tripo field shows if 3D scans are on. The user selects the provider. Read Body nextStep, fitInputs and bodySolve before resuming. A fit-preview captures the visible body without fitting it. Check each schedule before assigning work. Design together and wait for bindingReady before binding. Requires the wizard ID from Copy LLM instructions, control and capture. Read humanoit://wizard.',
     inputSchema:z.strictObject({...session,since:revision.optional(),waitMs:z.int().min(0).max(30000).optional()}),
     outputSchema:receipt.extend({state:snapshot.optional()}),readOnly:true
   },

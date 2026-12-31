@@ -14,11 +14,11 @@ const features={
   cloth:['Cloth baking','Companion fits cloth to your character using a local solver.'],
   garment:['Garment baking','Companion tests your GPU and CPU to find a working garment solver on this computer.'],
   voice:['Voice baking','Companion animates your character from audio using your local MetaHuman speech models.'],
-  wizard:['New Human','Generating images sends references to Google. Optional scans send approved views to Tripo. Both can incur charges.'],
-  keys:['Provider settings','Companion stores your API keys on this computer. Generating with Google, Meshy or Tripo can incur charges.'],
-  hair:['Hair generation','SAFE-Hair processes portraits on this computer. Nano Banana sends your prompt and any reference image to Google. Meshy sends the selected image to Meshy. These services can incur charges.'],
+  wizard:['New Human','Generating images sends references to the image provider you select. Optional scans send approved views to the 3D provider you select. Both can incur charges.'],
+  keys:['Provider settings','Companion stores your API keys on this computer. Generating with a cloud provider can incur charges.'],
+  hair:['Hair generation','SAFE-Hair processes portraits on this computer. Generating a portrait sends your prompt and any reference image to the image provider you select. Generating a cloud mesh sends the selected image to the 3D provider you select. These services can incur charges.'],
   motion:['Motion prompts','Companion passes your prompts to a motion provider that you run on this computer. They are not sent to a Humanoit server.'],
-  lips:['Lip texture generation','Companion uses your local settings. Generating a texture sends the chart to Google and can incur charges.'],
+  lips:['Lip texture generation','Companion uses your local settings. Generating a texture sends the chart to the image provider you select and can incur charges.'],
   mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.']
 }
 const routes={

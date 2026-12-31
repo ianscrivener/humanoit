@@ -6,6 +6,7 @@ import {createTraceEditor} from './trace-editor.js'
 import {detectLips} from './detect.js'
 import {decodeLipPhoto,fitTracedLips} from './portrait.js'
 import {blendGenerated} from './surface.js'
+import {modelPicker} from '../app/provider-models.js'
 import {lipServiceStatus,generateLipHeight} from './nano.js'
 import {web} from '../platform/host.js'
 import {companionEnabled,ensureCompanion} from '../platform/companion.js'
@@ -58,6 +59,9 @@ export function openLipDialog(ctx,fromFront=false){
     service=await lipServiceStatus(signal)
   }),'Link2','secondary')
   const gen=button('Generate with Nano Banana',generate,'Image','secondary')
+  const picker=modelPicker('lipImage','Image model for lip relief',()=>refresh())
+  // An older service returns no model list. It supports only Nano Banana.
+  const generator=()=>service?.models?picker.current():service?.available?{id:'nano-banana',shortName:'Nano Banana',provider:'Google'}:undefined
   const swap=button('Use local surface',()=>{
     useAI=!useAI
     show(chosen().pixels)
@@ -65,7 +69,7 @@ export function openLipDialog(ctx,fromFront=false){
     refresh()
   },'ArrowRightLeft','link')
   const aiNote=info('')
-  const ai=div('lip-ai',chart,div('lip-ai-body',div('lip-actions',connect,gen,swap),aiNote))
+  const ai=div('lip-ai',chart,div('lip-ai-body',div('lip-actions',connect,picker.select,gen,swap),aiNote))
   const columns=div('lip-columns',
     div('lip-column',div('lip-actions',upload,board,source),photo),
     div('lip-column',modes,result,metrics,ai))
@@ -96,18 +100,21 @@ export function openLipDialog(ctx,fromFront=false){
     for(const b of modes.children){pressed(b,b.dataset.key===mode);b.disabled=busy||!output}
     ai.hidden=!output?.chart
     const connected=companionEnabled('connection')
-    connect.hidden=!web||connected&&!!service?.available
+    picker.update(service?.models)
+    const model=generator(),name=model?.shortName||'Nano Banana'
+    picker.select.disabled=busy
+    connect.hidden=!web||connected&&!!model
     connect.disabled=busy
     connect.lastChild.textContent=connected?'Check Nano Banana':'Connect companion'
     gen.hidden=!connect.hidden
-    gen.disabled=busy||!service?.available
+    gen.disabled=busy||!model
     swap.hidden=!output?.generated
     swap.disabled=busy
     swap.lastChild.textContent=useAI?'Use local surface':'Use generated surface'
     aiNote.textContent=!connected?'Connect Humanoit Companion for optional Nano Banana generation. The local surface is ready to use.':
-      service?.available?'One paid Google request sends only the chart shown here. Generated relief is an estimate.':
+      model?'One paid '+model.provider+' request sends only the chart shown here. Generated relief is an estimate.':
       service?.message||(web?'Check Nano Banana availability before generating.':'Checking the local image service…')
-    gen.lastChild.textContent=output?.generated?'Regenerate with Nano Banana':'Generate with Nano Banana'
+    gen.lastChild.textContent=(output?.generated?'Regenerate with ':'Generate with ')+name
   }
   function reset(){
     output=null;useAI=false;mode='fit'
@@ -190,10 +197,11 @@ export function openLipDialog(ctx,fromFront=false){
     return (await renderer(signal)).render(key==='before'?base.head:solution.head,key==='before'?{}:chosen().look,trace,solution.view,key)
   }
   function generate(){
-    if(!output?.chart||!service?.available)return
+    const model=generator()
+    if(!output?.chart||!model)return
     run(async signal=>{
       message('Generating relief… Stopping may still incur a charge.')
-      const url=await generateLipHeight(output.chart,signal)
+      const url=await generateLipHeight(output.chart,signal,model.id)
       signal.throwIfAborted()
       const look=await blendGenerated(output.local.look,url)
       const {solution,trace}=output

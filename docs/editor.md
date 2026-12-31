@@ -275,7 +275,7 @@ Open **Settings** from the project bar or press <kbd>Ctrl</kbd> + <kbd>,</kbd> (
 
 - **This browser** remembers overlays, playback, fabric colors and export defaults. Clearing site data also clears cached previews and browser saves. Keep a separate project file.
 - **This project** holds camera and body ranges. Use **Save project** to keep them in the file.
-- **This computer** holds Companion packages and provider settings. Optional Google and Tripo jobs send selected inputs to those services and can incur charges. Disabling an integration leaves the key stored and does not cancel submitted jobs.
+- **This computer** holds Companion packages and provider settings. Optional image and 3D jobs send selected inputs to the providers you select and can incur charges. Disabling an integration leaves the key stored and does not cancel submitted jobs.
 
 For more, see [voice, portrait hair and solver setup](companion.md#optional-models-and-solvers), [portrait hair usage limits](../public/licenses/SAFE-Hair.txt) and [connecting an MCP assistant](browser-and-mcp.md#try-it-locally).
 

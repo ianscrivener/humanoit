@@ -1,18 +1,19 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Box,ChevronDown,ChevronRight,Copy,Images,Link2} from 'lucide-react'
-import {getIntegrationStatus} from '../app/api-keys.js'
 import {ensureCompanion,mcpLauncher} from '../platform/companion.js'
-import {listImageModels,preferredImageModel,setPreferredImageModel} from './image-model.js'
+import {fullName,modelStatus,preferredModel,setPreferredModel,wizardModels} from '../app/provider-models.js'
 import './setup.css'
 
-function useKeys(){
-  const [keys,setKeys]=useState()
+// The service reports the models that can do the wizard jobs, and the status
+// of each key. Read it again after a change in Settings or Companion.
+function useModels(){
+  const [state,setState]=useState({})
   useEffect(()=>{
     let version=0
     async function refresh(){
       const current=++version
-      const result=await getIntegrationStatus().catch(()=>null)
-      if(current===version)setKeys(result)
+      const next=await wizardModels().catch(error=>({error:error.message}))
+      if(current===version)setState(next)
     }
     const controller=new AbortController()
     for(const name of ['humanoit-keys-changed','humanoit-companion-changed','focus'])
@@ -20,78 +21,41 @@ function useKeys(){
     refresh()
     return ()=>{version++;controller.abort()}
   },[])
-  return keys
+  return state
 }
 
-const modelStatus={ready:'Key saved',key:'Add API key',disabled:'Enable in settings',unsupported:'Not supported yet'}
-
-// Select the model for all image jobs in the wizard. The switch allows the
-// paid requests, whichever model is selected.
-function ImageModel({allowed,requesting,toggle,settings}){
-  const [models,setModels]=useState()
-  const [error,setError]=useState('')
-  const [choice,setChoice]=useState(preferredImageModel)
-  useEffect(()=>{
-    let version=0
-    async function refresh(){
-      const current=++version
-      try{
-        const list=await listImageModels()
-        if(current===version){setModels(list);setError('')}
-      }catch(e){
-        if(current===version){setModels(undefined);setError(e?.message||'Cannot read image models.')}
-      }
-    }
-    const controller=new AbortController()
-    for(const name of ['humanoit-keys-changed','humanoit-companion-changed','focus'])
-      window.addEventListener(name,refresh,{signal:controller.signal})
-    refresh()
-    return ()=>{version++;controller.abort()}
-  },[])
+// Select a provider for one type of job. The switch allows the paid requests,
+// whichever model is selected.
+function Provider({id,slot,title,label,icon:Icon,models,error,fallback,allowed,requesting,toggle,settings}){
+  const [choice,setChoice]=useState(()=>preferredModel(slot))
   const model=models?.find(m=>m.id===choice)
   const status=error?'Check Companion':!models?'Checking…':model?modelStatus[model.status]:'Choose a model'
   const ready=model?.status==='ready'
-  const label='Allow the assistant to start paid image generation for this wizard, including after reload'
+  // A switch that cannot turn on opens the page that fixes the cause.
+  const blocked=!allowed&&!ready
+  const openSettings=()=>settings(error?'companion':model?.settings??fallback)
   return <div className="hw-provider hw-model">
-    <Images size={16}/>
+    <Icon size={16}/>
     <div>
-      <button type="button" className="hw-provider-link" onClick={()=>settings(error?'companion':model?.settings??'gemini')}
+      <button type="button" className="hw-provider-link" onClick={openSettings}
         title={error||'Open Settings → Integrations to manage the API key for this model'}>
-        <strong>Image model<em data-ready={ready}>{status}<ChevronRight size={12}/></em></strong>
+        <strong>{title}<em data-ready={ready}>{status}<ChevronRight size={12}/></em></strong>
       </button>
       <span className="hw-model-select">
-        <select aria-label="Image model" value={model?choice:''} disabled={!models}
-          onChange={e=>{setChoice(e.target.value);setPreferredImageModel(e.target.value)}}>
+        <select aria-label={title} value={model?choice:''} disabled={!models}
+          onChange={e=>{setChoice(e.target.value);setPreferredModel(slot,e.target.value)}}>
           {!model&&<option value="" disabled>{models?'Choose a model':choice}</option>}
-          {models?.map(m=><option key={m.id} value={m.id} disabled={m.status==='unsupported'}>
-            {m.shortName}{m.status==='ready'?'':' ('+modelStatus[m.status].toLowerCase()+')'}
+          {models?.map(m=><option key={m.id} value={m.id}>
+            {fullName(m)}{m.status==='ready'?'':' ('+modelStatus[m.status].toLowerCase()+')'}
           </option>)}
         </select>
         <ChevronDown size={12}/>
       </span>
     </div>
     <button type="button" className="hw-allow" role="switch" aria-checked={allowed}
-      aria-label={label} title={label} disabled={!allowed&&(!ready||requesting)}
-      onClick={()=>toggle('images',!allowed)}><span/></button>
-  </div>
-}
-
-function Provider({id,name,icon:Icon,keys,allowed,requesting,toggle,settings,children}){
-  const disabled=keys?.[id+'Enabled']===false||(id==='tripo'&&keys?.tripoMulti===false)
-  const status=keys===undefined?'Checking…':!keys?'Check settings':!keys[id]?'Add API key':
-    disabled?'Enable in settings':'Key saved'
-  const ready=keys?.[id]&&!disabled
-  const label='Allow paid Tripo scans for this wizard. Approving the ten views starts a detailed head scan with the paired assistant.'
-  return <div className="hw-provider">
-    <button type="button" className="hw-provider-link" onClick={()=>settings(id)}
-      title={'Open Settings → Integrations → '+name+' to manage your API key'}>
-      <Icon size={16}/>
-      <span><strong>{name}<em data-ready={!!ready}>{status}<ChevronRight size={12}/></em></strong>
-        <small>{children}</small></span>
-    </button>
-    <button type="button" className="hw-allow" role="switch" aria-checked={allowed}
-      aria-label={label} title={label} disabled={!allowed&&(!ready||requesting)}
-      onClick={()=>toggle(id,!allowed)}><span/></button>
+      aria-label={label} title={blocked?status+'. Select to open the settings for this provider.':label}
+      data-blocked={blocked} disabled={!allowed&&(requesting||!models&&!error)}
+      onClick={()=>blocked?openSettings():toggle(id,!allowed)}><span/></button>
   </div>
 }
 
@@ -118,7 +82,7 @@ export function Setup({state,act,assistant,handoff,onSettings,notify,allowGenera
     return ()=>assistant.changes.removeEventListener('change',update)
   },[assistant])
   const pairing=!assistant.linked&&!assistant.paired
-  const keys=useKeys()
+  const {models,meshes,error}=useModels()
   const [pending,setPending]=useState(false)
   const [copying,setCopying]=useState(false)
   const manual=useRef(null)
@@ -177,11 +141,12 @@ export function Setup({state,act,assistant,handoff,onSettings,notify,allowGenera
     }finally{setCopying(false)}
   }
   return <section className="hw-setup" aria-label="Wizard integrations">
-    <ImageModel allowed={allowGeneration} toggle={toggle} requesting={pending} settings={onSettings}/>
-    <Provider id="tripo" name="Tripo" icon={Box} keys={keys} settings={onSettings}
-      allowed={state.tripo} toggle={toggle} requesting={pending}>
-      Detailed head scan on approval · Paid
-    </Provider>
+    <Provider id="images" slot="wizardImage" title="Image model" icon={Images} models={models} error={error} fallback="gemini"
+      label="Allow the assistant to start paid image generation for this wizard, including after reload"
+      allowed={allowGeneration} toggle={toggle} requesting={pending} settings={onSettings}/>
+    <Provider id="tripo" slot="wizardMesh" title="3D scan" icon={Box} models={meshes} error={error} fallback="tripo"
+      label="Allow paid 3D scans for this wizard. Approving the ten views starts a detailed head scan with the paired assistant."
+      allowed={state.tripo} toggle={toggle} requesting={pending} settings={onSettings}/>
     <Pairing assistant={assistant} settings={onSettings}/>
     <button type="button" className="hw-copy" onClick={copy} aria-label="Copy LLM instructions"
       disabled={copying} aria-busy={copying}

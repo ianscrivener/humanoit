@@ -1,9 +1,11 @@
 import {providerConfig} from './api-keys.mjs'
 import {gcloudToken} from './gcloud.mjs'
+import {geminiImage,geminiRequest,prepareImage} from './providers/images.mjs'
+import {listImageModels} from './providers/models.mjs'
 
 // Hair Studio's concept service caches paid designs and adds wig instructions.
 // This endpoint deliberately keeps no image or job files.
-const model='gemini-nano-banana-3'
+const nanoBanana='nano-banana'
 const instructions=`Convert this unwrapped lip material atlas into one registered grayscale micro-height texture.
 The top half goes from the upper rim down to contact. The bottom half goes from contact down to the lower rim.
 Keep every feature in its exact position, with both bands edge to edge. Do not mirror, crop, rotate, pad or redraw the mouth.
@@ -22,7 +24,7 @@ function chartPart(chart){
   if(data!==bytes.toString('base64')||bytes.length<57||!bytes.subarray(0,16).equals(signature)||
     bytes.readUInt32BE(16)!==512||bytes.readUInt32BE(20)!==288||
     !bytes.subarray(-12).equals(Buffer.from('0000000049454e44ae426082','hex')))throw Error(badChart)
-  return {inlineData:{mimeType:'image/png',data}}
+  return {mimeType:'image/png',data}
 }
 export function createLipService(env,fetcher=fetch){
   const project=env.FORMA_GOOGLE_PROJECT?.trim()
@@ -33,29 +35,27 @@ export function createLipService(env,fetcher=fetch){
     const options=env.integrations
     return options?.geminiEnabled!==false&&options?.geminiLips!==false
   }
-  async function height({requestId,chart},disconnect){
-    if(!enabled())throw Error(disabled)
+  async function height({requestId,chart,modelId=nanoBanana},disconnect){
+    const google=modelId===nanoBanana
+    if(google&&!enabled())throw Error(disabled)
     const key=env.GEMINI_API_KEY?.trim()
-    if(!key&&!project)throw Error(missing)
+    if(google&&!key&&!project)throw Error(missing)
     const part=chartPart(chart)
+    const options={prompt:instructions,aspectRatio:'16:9',imageSize:'1K'}
+    const job=google?null:prepareImage({env,modelId,task:'lips',...options,images:[chart]})
     if(typeof requestId!=='string'||!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId))throw Error('Invalid operation ID.')
     const signal=AbortSignal.any([AbortSignal.timeout(150000),...(disconnect?[disconnect]:[])])
     signal.throwIfAborted()
-    const token=key?null:env.FORMA_GOOGLE_TOKEN||await gcloudToken({signal})
-    const url=key?'https://generativelanguage.googleapis.com/v1beta/models/':
-      'https://aiplatform.googleapis.com/v1/projects/'+encodeURIComponent(project)+'/locations/global/publishers/google/models/'
-    const headers=key?{'x-goog-api-key':key}:{Authorization:'Bearer '+token}
-    const body=JSON.stringify({
-      contents:[{role:'user',parts:[part,{text:instructions}]}],
-      generationConfig:{responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'16:9',imageSize:'1K'}}
-    })
+    const token=!google||key?null:env.FORMA_GOOGLE_TOKEN||await gcloudToken({signal})
     const now=Date.now()
     for(const [id,ts] of seen)if(now-ts>3600000)seen.delete(id)
     if(seen.has(requestId))throw Error('This request was already submitted. Check the previous result.')
     seen.set(requestId,now)
+    if(job)return job.run({fetcher,signal})
+    const {url,...init}=geminiRequest({key,token,project,images:[part],...options})
     let response,data
     try{
-      response=await fetcher(url+model+':generateContent',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body,signal,redirect:'error'})
+      response=await fetcher(url,{method:'POST',...init,signal,redirect:'error'})
       if(response.ok)data=await response.json()
     }catch{
       if(disconnect?.aborted)throw Error('Cancelled.')
@@ -65,15 +65,16 @@ export function createLipService(env,fetcher=fetch){
     if(response.status===429)throw Error('Nano Banana quota reached. Check Gemini billing and rate limits.')
     if([401,403].includes(response.status))throw Error('Check your Gemini key and Google image generation access.')
     if(!response.ok)throw Error('Nano Banana request failed (HTTP '+response.status+').')
-    const parts=data?.candidates?.[0]?.content?.parts
-    const pic=Array.isArray(parts)&&parts.find(p=>p?.inlineData&&!p.thought)?.inlineData
+    const pic=geminiImage(data)
     if(!pic||!['image/png','image/jpeg','image/webp'].includes(pic.mimeType)||typeof pic.data!=='string'||
       !pic.data.length||pic.data.length>12e6||!/^[a-zA-Z0-9+/]+={0,2}$/.test(pic.data))throw Error('Google returned no usable height image.')
     return {image:'data:'+pic.mimeType+';base64,'+pic.data}
   }
   return {get status(){
-    if(!enabled())return {available:false,message:disabled}
-    return env.GEMINI_API_KEY?.trim()||project?{available:true}:{available:false,message:missing}
+    const ready=env.GEMINI_API_KEY?.trim()||project
+    const google=!enabled()?{available:false,message:disabled}:ready?{available:true}:{available:false,message:missing}
+    return {...google,models:listImageModels(env,'lips').map(model=>model.id!==nanoBanana?model:
+      {...model,status:!enabled()?'disabled':ready?'ready':'key'})}
   },height}
 }
 

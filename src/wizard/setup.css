@@ -70,3 +70,4 @@
   .hw-setup .hw-provider{gap:2px}
   .hw-setup button.hw-copy{padding:4px 6px}
 }
+.hw-setup button.hw-allow[data-blocked=true]{opacity:.6}

@@ -1,6 +1,7 @@
 import {blobImageHeader} from '../platform/image-header.js'
 import {translate} from '../app/i18n/engine.js'
 import {preference} from '../app/preferences.js'
+import {modelPicker} from '../app/provider-models.js'
 import {web} from '../platform/host.js'
 import {companionEnabled,ensureCompanion} from '../platform/companion.js'
 import {hairRequest as api} from './service.js'
@@ -133,7 +134,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     draw()
   }
   async function addDesign(src,style,valid){
-    if(!imageData(src))throw Error('Nano Banana did not return a PNG or JPEG portrait.')
+    if(!imageData(src))throw Error(imageName()+' did not return a PNG or JPEG portrait.')
     const {id}=await saveAsset(new TextEncoder().encode(src).buffer,'Hair portrait')
     if(!valid())return
     let card=book.cards.find(c=>c.id===id)
@@ -202,6 +203,15 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     if(image){e.preventDefault();e.stopPropagation();useReference(image)}
   },{signal})
 
+  const picker=modelPicker('hairImage','Image model for portraits',()=>draw())
+  const meshPicker=modelPicker('hairMesh','3D model for hair meshes',()=>draw())
+  // An older Companion returns no model lists. It supports only the defaults.
+  const imageChoice=()=>ui.services?.images?picker.current():ui.services?.concept?{id:'nano-banana',shortName:'Nano Banana'}:undefined
+  const imageName=()=>imageChoice()?.shortName||'Nano Banana'
+  const meshes=()=>ui.services?.meshes||(ui.services?.meshy?[{id:'meshy',shortName:'Meshy',provider:'Meshy',status:'ready'}]:[])
+  // A task from a provider other than Meshy starts with the model ID.
+  const meshOf=task=>meshes().find(model=>task?.replace('submitting:','').startsWith(model.id+'--'))||
+    (task?.includes('--')?{shortName:'3D',provider:'the 3D provider'}:{id:'meshy',shortName:'Meshy',provider:'Meshy',status:ui.services?.meshy?'ready':'key'})
   const single=button('Generate with Nano Banana',()=>generate(1),'Image','primary fill')
   const gen=button('Generate 4 options',()=>generate(4),'Layers','secondary fill')
   const refine=button('Vary selection',()=>generate(1,true),'RefreshCw','secondary fill')
@@ -215,12 +225,13 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   },'X','link')
   const pending=div('stack',info('An earlier SAFE-Hair job is saved here. Resume to check its result.'),div('groom-row',resume,dismiss))
   const mesh=button('Generate mesh with Meshy',startMesh,'Waypoints','secondary fill')
-  const meshHint=info('Paid cloud job. Use an image showing only the hairstyle: Meshy reconstructs the whole image.')
+  const meshHint=info('')
   const meshResume=button('Resume Meshy job',()=>pollMesh(meshyTask()),'Play','secondary fill')
   const meshDismiss=button('Dismiss Meshy job',()=>{
-    if(!window.confirm(translate('Have you checked your Meshy task history? Dismissing only stops tracking this job. It does not cancel it or refund credits.')))return
+    const {shortName,provider}=meshOf(meshyTask())
+    if(!window.confirm(translate('Have you checked your '+provider+' task history? Dismissing only stops tracking this job. It does not cancel it or refund credits.')))return
     trackMesh()
-    msg.textContent='Stopped tracking the Meshy job.'
+    msg.textContent='Stopped tracking the '+shortName+' job.'
   },'X','link')
   const meshStatus=info('')
   const meshPending=div('stack',meshStatus,div('groom-row',meshResume,meshDismiss))
@@ -240,7 +251,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     }catch(e){msg.textContent=e.message}
   },'Scan','secondary fill')
 
-  const servicesNote=info(''),description=info(''),fitHint=info(''),varyHint=info('One paid Nano Banana image request.')
+  const servicesNote=info(''),description=info(''),fitHint=info(''),varyHint=info('')
   const extras=div('groom-views')
   const savedViews=h('details','hair-angles',h('summary','','Saved references'),extras)
   savedViews.ontoggle=async()=>{
@@ -270,12 +281,13 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     if(!status?.safeHair)installed.textContent=''
     else if(previous?.safeHairSetup?.state==='installing')installed.textContent='SAFE-Hair is ready on this computer.'
     servicesNote.textContent=!status?'':[
-      !status.concept&&'To generate portraits, set up Nano Banana in Settings → Integrations.',
+      !imageChoice()&&'To generate portraits, set up Nano Banana in Settings → Integrations.',
       legacyTask()&&!status.shape&&'Enable Tripo in Settings to recover your earlier job.'
     ].filter(Boolean).join(' ')
     // Avoid rebuilding the portrait gallery on every installation progress event.
     if(previous&&status&&previous.safeHair===status.safeHair&&previous.concept===status.concept&&
-      previous.shape===status.shape&&previous.meshy===status.meshy&&hairDevice(previous)===hairDevice(status))return
+      previous.shape===status.shape&&previous.meshy===status.meshy&&
+      JSON.stringify([previous.images,previous.meshes])===JSON.stringify([status.images,status.meshes])&&hairDevice(previous)===hairDevice(status))return
     draw()
   })
   const galleryTitle=titleRow('Choose a portrait')
@@ -289,9 +301,9 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     signal?.addEventListener('abort',close,{once:true})
     modal.onclick=close;modal.showModal()
   }
-  design.append(titleRow('Start with a photo or description'),input,single,gen,
-    info('Nano Banana uses one paid request per portrait. Four options use four requests.'),choices)
-  review.append(previous,galleryTitle,gallery,zoom,description,commit,fitHint,mesh,meshHint,refine,varyHint,reuse,savedViews)
+  const costHint=info('')
+  design.append(titleRow('Start with a photo or description'),input,picker.select,single,gen,costHint,choices)
+  review.append(previous,galleryTitle,gallery,zoom,description,commit,fitHint,meshPicker.select,mesh,meshHint,refine,varyHint,reuse,savedViews)
   panel.append(progress,terms,setup)
   if(!hidden)panel.append(hair.card)
   panel.append(installed,msg,stop,pending,meshPending,warning,design,review,servicesNote,legacy,uncertain,reopen)
@@ -310,6 +322,13 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     connect.disabled=busy||checking
     connect.lastElementChild.textContent=companionEnabled('connection')?'Check services':'Connect companion'
     warning.textContent=book.warning||''
+    picker.update(ui.services?.images)
+    meshPicker.update(meshes())
+    picker.select.disabled=meshPicker.select.disabled=busy
+    const name=imageName(),meshChoice=meshPicker.current()
+    single.lastElementChild.textContent='Generate with '+name
+    costHint.textContent=name+' uses one paid request per portrait. Four options use four requests.'
+    varyHint.textContent='One paid '+name+' image request.'
     const photo=ui.review==='photo',show=!!ui.review&&!!active()
     const portrait=photo||!!meta()?.portrait
     progress.replaceChildren(steps(ui.busy&&activity==='fit'?2:show?1:0))
@@ -320,16 +339,16 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     prompt.placeholder=ui.reference?'Leave blank to match the hairstyle, or describe changes…':defaultHint
     attached.hidden=!ui.reference
     direct.hidden=hidden||!ui.reference||!!ui.referenceOnly
-    photoHint.textContent=hidden||ui.referenceOnly?'Nano Banana can turn this reference into a portrait.':
-      tooLargeForFit(ui.reference)?'For a direct fit, choose a photo up to 12 MiB. You can still use this reference with Nano Banana.':
-      'To skip Nano Banana, use a front photo with one clear face and the full hairstyle in frame.'
+    photoHint.textContent=hidden||ui.referenceOnly?name+' can turn this reference into a portrait.':
+      tooLargeForFit(ui.reference)?'For a direct fit, choose a photo up to 12 MiB. You can still use this reference with '+name+'.':
+      'To skip '+name+', use a front photo with one clear face and the full hairstyle in frame.'
     if(!ui.reference){thumb.remove();thumb.removeAttribute('src')}
     else if(thumb.src!==ui.reference){thumb.src=ui.reference;attached.prepend(thumb)}
     attach.disabled=replace.disabled=remove.disabled=busy
     direct.disabled=busy||tooLargeForFit(ui.reference)
     choices.hidden=!book.cards.length;choices.disabled=busy||book.restoring
     choices.lastElementChild.textContent='Review designs ('+book.cards.length+')'
-    gen.disabled=single.disabled=refine.disabled=busy||book.restoring||book.failed||!ui.services?.concept
+    gen.disabled=single.disabled=refine.disabled=busy||book.restoring||book.failed||!imageChoice()
     reuse.hidden=photo;reuse.disabled=busy
     gallery.hidden=photo||book.cards.length<2
     galleryTitle.querySelector('h3').textContent=!gallery.hidden?'Choose a portrait':portrait?'Review portrait':'Saved reference'
@@ -359,13 +378,19 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     resume.disabled=!ui.services?.safeHair||!onGroom
     const tracked=meshyTask()
     const uncertainMesh=tracked?.startsWith('submitting:')
-    mesh.hidden=meshHint.hidden=!ui.services?.meshy
+    const meshName=meshChoice?.shortName||'Meshy',job=meshOf(tracked)
+    mesh.hidden=meshHint.hidden=!meshChoice
+    meshPicker.select.hidden||=!meshChoice
+    mesh.lastElementChild.textContent='Generate mesh with '+meshName
+    meshHint.textContent='Paid cloud job. Use an image showing only the hairstyle: '+meshName+' reconstructs the whole image.'
+    meshResume.lastElementChild.textContent='Resume '+job.shortName+' job'
+    meshDismiss.lastElementChild.textContent='Dismiss '+job.shortName+' job'
     mesh.disabled=busy||!!book.meshStarting||!!tracked||!active()
     meshPending.hidden=busy||!!book.meshStarting||!tracked
     meshResume.hidden=uncertainMesh
-    meshResume.disabled=!ui.services?.meshy
-    meshStatus.textContent=uncertainMesh?'A Meshy request has no task ID. Check your Meshy task history before starting another.':
-      ui.services?.meshy?'A Meshy job is saved here. Resume to check its result.':'Enable Meshy in Settings to resume this job.'
+    meshResume.disabled=job.status!=='ready'
+    meshStatus.textContent=uncertainMesh?'A '+job.shortName+' request has no task ID. Check your '+job.provider+' task history before starting another.':
+      job.status==='ready'?'A '+job.shortName+' job is saved here. Resume to check its result.':'Enable '+job.provider+' in Settings to resume this job.'
     reopen.disabled=busy
     reopen.hidden=!localStorage.getItem(rawKey)
     legacy.hidden=!legacyTask()
@@ -395,13 +420,15 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     const style=(vary?(ui.review==='gallery'&&meta()?.portrait?meta().style:''):prompt.value)?.trim()||''
     if(!reference&&!style){prompt.focus();msg.textContent='Describe the cut or attach a reference.';return}
     const description=style||'Match the hairstyle in the reference, including length, silhouette, part, texture and color.'
+    const model=imageChoice()
     return run('concept',async(valid,abort)=>{
       const cloudReference=await providerImage(reference)
       if(!valid())return
       for(let variant=0;variant<count;variant++){
         if(!valid())return
-        msg.textContent='Nano Banana · generating '+(variant+1)+' of '+count+'…'
+        msg.textContent=model.shortName+' · generating '+(variant+1)+' of '+count+'…'
         const result=await api('concept',{portrait:true,reference:cloudReference,variant,requestId:crypto.randomUUID(),
+          ...(model.id==='nano-banana'?{}:{modelId:model.id}),
           prompt:vary?description+' Make a close variation with subtle changes to the layering and sweep.':description},abort)
         if(!valid())return
         await addDesign(result.image,style,valid)
@@ -463,17 +490,19 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     }
   }
   function startMesh(){
-    if(mesh.disabled||meshyTask()||!ui.services?.meshy||!current())return
-    if(!window.confirm(translate('Send this image to Meshy for a paid 3D mesh job using your Meshy account?')))return
+    const model=meshPicker.current()
+    if(mesh.disabled||meshyTask()||!model||!current())return
+    if(!window.confirm(translate('Send this image to '+model.shortName+' for a paid 3D mesh job using your '+model.provider+' account?')))return
     const image=active(),requestId=crypto.randomUUID()
-    const marker='submitting:'+requestId
+    // Name the provider, so that an uncertain request shows whose history to check.
+    const marker='submitting:'+(model.id==='meshy'?'':model.id+'--')+requestId
     return run('meshy',async(valid,abort)=>{
       const cloudImage=await providerImage(image)
       if(!valid())return
-      msg.textContent='Submitting Meshy job…'
+      msg.textContent='Submitting '+model.shortName+' job…'
       trackMesh(marker)
-      book.meshStarting=api('shape',{provider:'meshy',approved:true,image:cloudImage,requestId}).then(result=>{
-        if(!result.task)throw Error('Meshy did not return a task ID.')
+      book.meshStarting=api('shape',{provider:model.id,approved:true,image:cloudImage,requestId}).then(result=>{
+        if(!result.task)throw Error(model.shortName+' did not return a task ID.')
         return result
       }).finally(()=>{book.meshStarting=null;if(current())draw()})
       const {task,retryAfter}=await book.meshStarting
@@ -485,20 +514,21 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     return run('meshy',(valid,abort)=>waitForMesh(task,valid,abort))
   }
   async function waitForMesh(task,valid,abort,retryAfter=0){
-    msg.textContent='Checking Meshy job…'
+    const {id,shortName}=meshOf(task)
+    msg.textContent='Checking '+shortName+' job…'
     while(valid()&&meshyTask()===task){
       if(retryAfter)await new Promise(resolve=>setTimeout(resolve,retryAfter*1000))
       if(!valid()||meshyTask()!==task)return
-      const result=await api('poll',{provider:'meshy',task},abort)
+      const result=await api('poll',id==='meshy'?{provider:'meshy',task}:{task},abort)
       if(!valid()||meshyTask()!==task)return
       if(result instanceof Blob){
         stop.disabled=true
-        await load(new File([result],'Meshy.glb'))
+        await load(new File([result],shortName+'.glb'))
         if(meshyTask()===task)trackMesh()
         if(valid())msg.textContent=''
         return
       }
-      msg.textContent='Meshy job · '+result.progress+'%'
+      msg.textContent=shortName+' job · '+result.progress+'%'
       retryAfter=result.retryAfter
     }
   }
