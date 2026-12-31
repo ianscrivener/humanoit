@@ -133,6 +133,8 @@ test('dressed review keeps apparel and illustration settings, overriding diagnos
   assert.equal(source.pipelineSettings.anime.azimuth,90)
   assert.throws(()=>checkOutfit({s:{look:{clothing:true},wardrobe:{items:[{visible:false}]}}}),/Show the outfit/)
   assert.throws(()=>checkOutfit({s:{look},clothing:{baking:'id'}}),/bake/)
+  assert.throws(()=>checkOutfit({s:{look:{clothing:false},wardrobe:{items:[]}}}),/Show the outfit/)
+  assert.doesNotThrow(()=>checkOutfit({s:{look:{clothing:true},engine:'epic',wardrobe:{items:[]}}}))
 })
 
 test('private clothing stack rebuilds a synthetic head accessory on the review pose',t=>{

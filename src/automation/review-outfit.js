@@ -9,7 +9,10 @@ import {hasClothing} from '../clothing/visibility.js'
 import {CommandError} from './errors.js'
 
 export function checkOutfit({s,clothing}){
-  if(s.look.clothing===false||!hasClothing(s))
+  // An outfit with no layers shows the painted Studio base and is valid.
+  // Hidden layers are not an empty outfit.
+  const empty=!s.wardrobe?.items?.length
+  if(s.look.clothing===false||!hasClothing(s)&&!empty)
     throw new CommandError('Show the outfit before capturing Clothing.')
   if(clothing?.baking||clothing?.hasDraft?.()||clothing?.instances?.().some(({instance:g})=>
     g.pulling||g.pinCount||g.pinIndices?.().length))
