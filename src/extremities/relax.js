@@ -90,6 +90,15 @@ function turn(rotation,origin){
   return new Matrix4().makeRotationFromQuaternion(rotation).setPosition(offset)
 }
 
+// The skin matrix of a joint, rows of 3x4, with the move by m on top of it.
+function turnSkin(palette,joint,m){
+  const e=m.elements,o=12*joint
+  for(let c=0;c<4;c++){
+    const x=palette[o+c],y=palette[o+4+c],z=palette[o+8+c]
+    for(let r=0;r<3;r++)palette[o+4*r+c]=e[r]*x+e[4+r]*y+e[8+r]*z+(c===3?e[12+r]:0)
+  }
+}
+
 function bend(source,out,ray,amount,profile,record,limit=1){
   const {base,tip,ball,d,name,vertices}=ray
   const spring=profile?.spring
@@ -179,6 +188,12 @@ function bend(source,out,ray,amount,profile,record,limit=1){
       root.clone().multiply(a).normalize().toArray(out.rotations,4*base)
       root.multiply(hinge).multiply(b).normalize().toArray(out.rotations,4*tip)
       middle.applyMatrix4(m).toArray(out.joints,3*tip)
+      // A posed frame carries scale and shear in these, which garments with
+      // their own skin take along.
+      if(out.skinMatrices){
+        turnSkin(out.skinMatrices,base,m)
+        turnSkin(out.skinMatrices,tip,n)
+      }
     }
     return true
   }

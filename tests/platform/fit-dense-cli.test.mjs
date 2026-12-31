@@ -15,6 +15,7 @@ import {readDenseRegistration} from '../../src/precision/solve/dense-registratio
 import {denseInputs,runDense,savedMarks} from '../../scripts/precision/fit-dense.mjs'
 import {digest,privateProject,replayError} from '../../scripts/precision/dense-project.mjs'
 import {fixture} from '../fixtures/dense-head.mjs'
+import {validate} from '../../src/platform/project-file.js'
 
 // Keep the actual project codec and synthetic wearer, without loading the
 // private posing tables through the built-in model catalog on a clean host.
@@ -142,6 +143,31 @@ test('a native review copy retains the wardrobe, identity and non-reference asse
   assert.throws(()=>damaged.encode(wrap,{keepReferences:true}),/damaged reference/)
   assert.throws(()=>privateProject(zipSync({...original,['assets/'+digest(texture)]:photo})),/Damaged/)
   assert.throws(()=>privateProject(strToU8(JSON.stringify({...doc,rig:{version:2}}))),/unrigged/)
+})
+
+test('a native review copy retains the stored maps which its wardrobe names',async()=>{
+  // The header of a 1 × 1 PNG.
+  const map=new Uint8Array(24)
+  map.set([0x89,0x50,0x4e,0x47,13,10,26,10,0,0,0,13,73,72,68,82])
+  map[19]=map[23]=1
+  const id=digest(map),name='assets/'+id,extra=strToU8('orphan')
+  const wardrobe={version:3,items:[{regions:{whole:{material:{normalMap:'asset:'+id}}}}]}
+  const sidecar=strToU8(JSON.stringify(wardrobe))
+  const doc={...project('neutral'),wardrobeHash:digest(sidecar)}
+  const pack=(doc,files)=>zipSync({'project.json':strToU8(JSON.stringify(doc)),...files})
+  const files={'wardrobe.json':sidecar,[name]:map}
+  const candidate=privateProject(pack(doc,{...files,['assets/'+digest(extra)]:extra})).encode()
+  const output=unzipSync(candidate)
+  assert.deepEqual(Object.keys(output).sort(),[name,'project.json','wardrobe.json'])
+  assert.deepEqual(output[name],map)
+  // The projects folder accepts the copy, including its garment maps.
+  assert.equal(await validate(candidate,digest),false)
+  const inline=pack({...project('neutral'),wardrobe},{[name]:map})
+  assert.deepEqual(unzipSync(privateProject(inline).encode())[name],map)
+  assert.throws(()=>privateProject(pack(doc,{'wardrobe.json':sidecar})),/Missing/)
+  assert.throws(()=>privateProject(pack(doc,{...files,[name]:extra})),/Damaged/)
+  const photo={...doc,attachments:{faceReferenceFront:{name:'front',id,height:.3,x:0,y:0,flip:false}}}
+  assert.throws(()=>privateProject(pack(photo,files)),/reference photo/)
 })
 
 test('replay compares all head vertices in millimetres and rejects non-finite or missing data',()=>{

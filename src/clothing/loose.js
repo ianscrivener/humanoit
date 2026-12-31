@@ -1,10 +1,13 @@
+import {buttonFaces,buttonRegion} from './pattern-buttons.js'
 import {armPanel,sleeveJoints} from './pattern-sleeve.js'
 import {clearLap} from './seated-pleats.js'
+import {armClearance} from './dress-shirt.js'
 import {shoeClearance} from './trousers.js'
 import {restFit,samePose} from './rest-fit.js'
 import {BufferAttribute,BufferGeometry,DynamicDrawUsage,Group,LineBasicMaterial,LineSegments,Mesh,Vector3} from 'three'
 import {displayMesh} from './loose-surface.js'
 import {normals} from '../math/mesh.js'
+import {bodyParts} from './body-parts.js'
 import {bodyColliders} from './cloth-contact.js'
 import {cutKey,drapeKey,fitKey,readDrape} from './drape.js'
 import {garmentInput} from './nedo.js'
@@ -39,7 +42,7 @@ export function patternSurface(layout,item){
   const n=layout.positions.length/3
   const pinned=new Uint8Array(n)
   for(const i of layout.pins)pinned[i]=1
-  return {positions:layout.positions.slice(),indices:layout.indices,pinned,outward:true,
+  return {positions:layout.positions.slice(),indices:layout.indices,pinned,outward:true,waistband:item.type==='skirt'||!!item.pattern.trousers,
     thickness:item.regions.whole.physical.thickness*.001,
     strain:new Float32Array(n),damage:new Float32Array(n),contact:new Float32Array(n)}
 }
@@ -109,9 +112,9 @@ function surface(pattern,cloth,item,refresh){
     geo.setAttribute(key,new BufferAttribute(values,size).setUsage(DynamicDrawUsage))
   }
   const panels=pattern.groups
-  const materials=panels.map(({id,start,count},i)=>{
+  const materials=panels.map(({id,start,count,topstitch},i)=>{
     geo.addGroup(4*start,4*count,i)
-    return createGarmentMaterial((item.regions[id]??item.regions.whole).material,{region:id,type:item.type,refresh,pleated:!!display.grain})
+    return createGarmentMaterial((item.regions[id]??item.regions.whole).material,{region:id,type:item.type,refresh,topstitch,pleated:!!display.grain})
   })
   const mesh=new Mesh(geo,materials)
   mesh.castShadow=mesh.receiveShadow=true
@@ -131,8 +134,8 @@ function surface(pattern,cloth,item,refresh){
       updateGarmentMaterial(materials[i],entry.material,{region,type:item.type,diagnostic})
     }
   }
-  function sync(tree,layers){
-    display.sync(tree,layers)
+  function sync(tree,layers,trunk){
+    display.sync(tree,layers,trunk)
     normals(attributes.position,indices,attributes.normal)
     trim?.sync()
     for(const key of Object.keys(attributes))geo.attributes[key].needsUpdate=true
@@ -153,10 +156,10 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
   const waist=createWaistContact(body)
   const pins=new Map()
   let pattern,cloth,draw,anchors,rest,cut,physical,pose,version,disposed=false
-  let cutId,design,bands,applied,delta,awake=0,held=null,dirty=false,lastLayers=[],overlay='',highlight=null
+  let cutId,design,bands,applied,delta,awake=0,held=null,dirty=false,lastLayers=[],under=[],overlay='',highlight=null
   const posedCut=()=>item.pattern.trousers||item.pattern.panels.some(armPanel)
   const shapeKey=()=>JSON.stringify([item.pattern,item.regions.whole.fit,layer,!!frame.seated,
-    body.dynamicPreview?null:item.pattern.trousers?Array.from(frame.joints):
+    body.dynamicPreview?null:item.pattern.trousers||item.pattern.shirt?Array.from(frame.joints):
       item.pattern.panels.some(armPanel)?sleeveJoints(body,frame):null])
   function wake(){
     awake=.9
@@ -193,6 +196,8 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
     bands=contacts
     lastLayers=layers
     layer=layers.length
+    // Another piece can take the place of one underneath.
+    if(layers.some((cloth,i)=>cloth!==under[i])){under=layers.slice();dirty=true}
     const key=shapeKey()
     const nextPose=collisionPose(body,frame)
     const posed=pose!==nextPose||version!==nextPose.version
@@ -237,7 +242,7 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
         const tree=bodyColliders(body,{refinement:pose})[0]?.tree
         if(pattern.lap&&tree)clearLap(cloth.positions,tree,cloth.pinned)
         measurePattern(cloth,pattern.lap?.neutral??pattern.positions,tree)
-        draw.sync(tree,layers)
+        draw.sync(tree,layers,pattern.shirt?bodyParts(body,pose):null)
       }
       dirty=false
       awake=Math.max(0,awake-dt)
@@ -251,7 +256,8 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
     const positions=base.slice()
     for(const [i,target] of pins)positions.set(target,3*i)
     const shoe=item.pattern.trousers?.shoe
-    const collision=shoe?shoeClearance(body,frame,shoe):frame.positions
+    const collision=shoe?shoeClearance(body,frame,shoe):
+      item.pattern.shirt?armClearance(body,frame):frame.positions
     return {key,base,rotations,
       valid:()=>!disposed&&key===drapeKey(cutId,item,design,bands)&&record===item.drape&&!held&&
         extra.length===pins.size&&extra.every(i=>pins.has(i))&&
@@ -262,6 +268,9 @@ export function createLoose(body,item,frame,{refresh,layer=0,identity}={}){
   function pick(hit){
     if(!draw||hit?.object!==draw.mesh||!hit.face)return null
     const {materialIndex}=hit.face
+    const button=pattern.buttons?.[Math.floor((hit.faceIndex-4*cloth.indices.length/3)/buttonFaces)]
+    if(button)return {index:button.index,region:buttonRegion,panel:pattern.groups[pattern.panelIds[button.index]].id,
+      side:cloth.positions[3*button.index]>0?'left':'right'}
     // Four display faces for each physical triangle. Pick a real particle.
     const start=Math.floor(hit.faceIndex/4)*3
     const a=cloth.indices[start],b=cloth.indices[start+1],c=cloth.indices[start+2]

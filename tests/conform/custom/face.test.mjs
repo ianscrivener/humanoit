@@ -4,6 +4,8 @@ import {rig} from '../../../scripts/qa/shape.mjs'
 import {fitCustom,refineCustom,releaseCustomFit} from '../../../src/conform/custom/index.js'
 import {prepareFit} from '../../../src/conform/custom/config.js'
 import {pipelines} from '../../../src/conform/custom/presets.js'
+import {seatScanMouth} from '../../../src/conform/custom/dental.js'
+import {importScanFace,writeScanFace} from '../../../src/state/scan-face.js'
 import {synthetic,knownError} from '../../../scripts/conform/custom/fixture.mjs'
 
 const b=await rig(),scan=synthetic(b,{step:0.2,faceShape:1})
@@ -94,4 +96,29 @@ test('the facial PBM fits a remeshed scan with controlled changes to nose, brow 
     assert.deepEqual(r.faceDeltaCm,f.faceDeltaCm)
     assert.ok(!r.diagnostics.passes.some(p=>p.stage==='Face'))
   })
+})
+
+test('a detached scan mouth stays seated through attachment import and smiles',async()=>{
+  const head=await b.enableHead(),base=head.binding()
+  const fresh=()=>Object.fromEntries(['joints','head','teeth','eyeLeft','eyeRight'].map(k=>[k,base[k].slice()]))
+  const register=async snapshot=>{
+    const bytes=writeScanFace(snapshot,!!head.migrateDental,!!head.migrateEye)
+    return (await importScanFace(b,bytes)).head
+  }
+  const expected=await register(fresh()),s=fresh()
+  for(let i=2;i<s.teeth.length;i+=3)s.teeth[i]+=3
+  const jaw=base.jointNames.indexOf('FACIAL_C_Jaw')
+  assert.ok(jaw>=0)
+  s.joints[3*jaw+1]-=2
+  const before=await register(s)
+  const pose=(settings,expression)=>head.apply({positions:b.anchor},{...settings,expression,faceFidelity:true}).head
+  const gap=(p,q)=>p.reduce((max,x,i)=>Math.max(max,Math.abs(x-q[i])),0)
+  assert.ok(gap(pose(before,{}).teeth,pose(expected,{}).teeth)>.01)
+  assert.equal(seatScanMouth(head,base,s),true)
+  const repaired=await register(s)
+  for(const expression of [{},{smile:.5},{smile:1},'smile',{jawOpen:.6}]){
+    const control=pose(expected,expression),after=pose(repaired,expression)
+    assert.ok(gap(after.teeth,control.teeth)<.00001)
+    assert.ok(gap(after.anchor,control.anchor)<.00001)
+  }
 })

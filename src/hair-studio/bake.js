@@ -11,6 +11,7 @@ import {decodeAsset,encodeAsset,validateGroomAsset} from './import.js'
 import {lockInput} from './locks/session.js'
 import {confirmHairExport,includeHairNotice} from './export-terms.js'
 import {hairThumbnail} from './mannequin.js'
+import {attachEditorGroomIdentity} from './groom-export.js'
 
 const recipeLimit=2e6,archiveLimit=130e6
 
@@ -94,7 +95,17 @@ function abcData(data,name,out,s,tint,ids,widths){
       sample(guide,t,h).toArray(rgba,4*q);rgba[4*q+3]=1
     }
   }
-  for(const [key,v] of Object.entries({Positions:p,Offsets:offsets,Color:rgba,Radius:radius,RootUv:uv,LockId:new Int32Array(n),Count:n}))data[name+key]=v
+  for(const [key,v] of Object.entries({Positions:p,Offsets:offsets,Color:rgba,Radius:radius,RootUv:uv,LockId:new Int32Array(n),Count:n,PointCount:n*N}))data[name+key]=v
+}
+// Export the same fitted rest paths used by the editor. The intermediate
+// buffers are deliberately testable before the actual Alembic writer runs.
+export function editorGroomData(studio,groom,tint){
+  const data={},styled=studio.styled,fibers=studio.view.fibers
+  if(studio.base?.cut!==groom.cut||fibers.ids?.length!==groom.density)
+    throw Error('Invalid groom export fitted cut or follower count.')
+  abcData(data,'guide',styled.out,groom,tint)
+  abcData(data,'render',fibers.out,groom,tint,fibers.ids,fibers.widths)
+  return attachEditorGroomIdentity(data,studio.base,styled,fibers,studio.asset,groom.strandDetail===true)
 }
 export function readStyle(bytes){
   let total=0
@@ -152,9 +163,7 @@ export async function bake(ctx,type,{onProgress,signal,target='mobile',animation
   }
   if(type==='abc'){
     const {exportGroomAlembic}=await import('./alembicExport.ts')
-    const data={},tint=new T.Color(look.hairColor)
-    abcData(data,'guide',studio.styled.out,s,tint)
-    abcData(data,'render',studio.view.fibers.out,s,tint,studio.view.fibers.ids,studio.view.fibers.widths)
+    const data=editorGroomData(studio,s,new T.Color(look.hairColor))
     return save(exportGroomAlembic(data),'.abc')
   }
   const recipe={version:1,color:look.hairColor,groom:s,space:'Humanoit portrait-local meters, Y up',samples:N}

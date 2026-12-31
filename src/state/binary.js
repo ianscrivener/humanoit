@@ -15,7 +15,7 @@ export function stateType(input){
   const tag=new DataView(a.buffer,a.byteOffset,a.length).getUint32(0,true)
   return tag===bodyMagic?'body':tag===faceMagic?'face':null
 }
-class Reader{
+export class Reader{
   pos=0
   constructor(bytes){
     this.a=view(bytes);this.v=new DataView(this.a.buffer,this.a.byteOffset,this.a.length)

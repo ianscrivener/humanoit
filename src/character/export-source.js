@@ -25,6 +25,9 @@ export function characterNotice(body,state,kind,lookup=conversionPin){
   if(kind==='voice')return 'voice'
   if((kind==='project'||kind==='assembly')&&Object.keys(state?.attachments??{}).some(voiceSlot))return 'speechTake'
   if(kind==='csv'||state?.engine!=='epic')return null
+  // Package imports use the same editable formats as native scans. Keep the
+  // source on each attachment so replacing one cannot hide the rest.
+  if(Object.values(state.attachments??{}).some(file=>file?.origin==='mhpkg'))return 'metaHumanPackage'
   if(body?.fittedControls!==true)return kind||'character'
   const {body:source,face,rigBody,rigFace}=state.attachments??{}
   if(dnaAttachment('body',source)||dnaAttachment('face',face)||rigBody||rigFace||state.rig?.version===1)return 'attachedIdentity'

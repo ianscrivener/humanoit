@@ -1,3 +1,4 @@
+import {suspendSceneBackground} from './ground-projection.js'
 import * as T from 'three'
 import {materialSource,materialVariants} from './material-variants.js'
 
@@ -155,8 +156,10 @@ export function screenDiffusion(renderer,target,shader,pass){
     else{display.setSize(1,1);combined.setSize(frame.width,frame.height)}
     renderer.setRenderTarget(skin)
     capturing=true
+    // A skybox must not contribute color/coverage to the skin-only pass.
+    const restoreBackground=suspendSceneBackground(scene)
     try{renderer.render(scene,camera)}
-    finally{capturing=false;receivers.restore()}
+    finally{restoreBackground();capturing=false;receivers.restore()}
     const p=camera.projectionMatrix.elements
     u.projection.value.set(p[0],p[5],p[10],p[14])
     u.perspective.value=!!camera.isPerspectiveCamera

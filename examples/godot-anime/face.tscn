@@ -1,0 +1,19 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://face.gd" id="1"]
+[ext_resource type="Shader" path="res://face.gdshader" id="2"]
+
+[sub_resource type="SphereMesh" id="Head"]
+radius = 1.0
+height = 2.0
+radial_segments = 96
+rings = 64
+
+[sub_resource type="ShaderMaterial" id="Ink"]
+resource_local_to_scene = true
+shader = ExtResource("2")
+
+[node name="Face" type="MeshInstance3D"]
+mesh = SubResource("Head")
+material_override = SubResource("Ink")
+script = ExtResource("1")

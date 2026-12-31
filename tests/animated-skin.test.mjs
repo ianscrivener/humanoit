@@ -6,7 +6,7 @@ import {textureSlots,legacyTextureSlots,createOverrides,overrideGLSL} from '../s
 
 test('Retired expression attachments cannot request a skin library or enable other channels',async()=>{
  const dummy=createOverrides()
- assert.equal(new Set([...textureSlots,...legacyTextureSlots]).size,24)
+ assert.equal(new Set([...textureSlots,...legacyTextureSlots]).size,26)
  const attachments=Object.fromEntries(legacyTextureSlots.map(id=>[id,{id}]))
  await dummy.restore(attachments,()=>assert.fail('Unexpected texture request'))
  dummy.update({shade:'studio',textureOverrides:true})

@@ -22,7 +22,7 @@ export async function fitLight(ctx,state,pair,data,progress,lightingOnly=false){
   const sampler=await createPortraitSampler(ctx,state,data)
   try{
     const read=async s=>target.score(await sampler.render(s,{hideHair:true}))
-    const rigs=lightingOnly?Object.entries(moods).map(([light,mood])=>({
+    const rigs=lightingOnly?Object.entries(moods).filter(([light])=>light!=='none').map(([light,mood])=>({
       light,lightAngle:0,keyElevation:mood.elevation??defaultKeyElevation,
       keyPower:100,ambientPower:100,fillPower:100,edgePower:100,keyShadow:76
     })):[]

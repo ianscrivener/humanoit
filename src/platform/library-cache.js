@@ -84,5 +84,9 @@ export const readLibraryObject=createLibraryReader()
 export function directFile(key,signal){
   const item=contentFiles.get(key)?.item
   if(!item?.distributable||item.bundled)throw Error('Unknown library file.')
-  return readLibraryObject(files[key],key.endsWith('.jpg')?'':item.title,signal)
+  return readLibraryObject(files[key],key.endsWith('.jpg')?'':item.title,signal).catch(cause=>{
+    if(item.kind==='face'&&!signal?.aborted&&['127.0.0.1','localhost'].includes(globalThis.location?.hostname))
+      throw Error(item.title+' is unavailable locally. Run npm run setup:local -- --faces-only in the project folder, then retry.',{cause})
+    throw cause
+  })
 }

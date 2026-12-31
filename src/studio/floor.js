@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {garmentMeshes} from './garment-meshes.js'
+import {panoramaDefaults} from './background-settings.js'
 
 export function footwear(group,preview){
   return garmentMeshes(group,preview,'feet').map(mesh=>mesh.geometry)
@@ -57,7 +58,7 @@ export function createFloor(renderer,scene,{closeUp=false,key}={}) {
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),blur)
   const surface=new T.ShaderMaterial({
     uniforms:{nearMap:{value:tight.texture},farMap:{value:loose.texture},deep:{value:1},guides:{value:1},
-      contactMap:{value:source.texture},contactDetail:{value:0},matteFloor:{value:0},
+      contactMap:{value:source.texture},contactDetail:{value:0},matteFloor:{value:0},photoGround:{value:false},photoShadowStrength:{value:panoramaDefaults.groundShadowStrength/100},
       shoes:{value:false},keyShadow:{value:0},center:{value:new T.Vector2()},radius:{value:new T.Vector2()}},
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetUnits:1,
     // A flat receiver has zero projected area in front and side elevation.
@@ -66,13 +67,13 @@ export function createFloor(renderer,scene,{closeUp=false,key}={}) {
     vertexShader:`varying vec2 v;
       varying float sweep;
       varying float fade;
-      uniform bool shoes;
+      uniform bool shoes,photoGround;
       uniform vec2 center,radius;
       void main(){
         v=uv;
         vec4 point=modelViewMatrix*vec4(position,1.);
         float pitch=viewMatrix[1].z;
-        sweep=shoes&&isOrthographic?1.-smoothstep(0.,.17,pitch):0.;
+        sweep=shoes&&isOrthographic&&!photoGround?1.-smoothstep(0.,.17,pitch):0.;
         fade=mix(1.,smoothstep(-.035,0.,pitch),sweep);
         vec2 axis=vec2(viewMatrix[0].z,viewMatrix[2].z);
         float depth=modelViewMatrix[3].z-point.z+dot(axis,center);
@@ -88,7 +89,8 @@ export function createFloor(renderer,scene,{closeUp=false,key}={}) {
       varying float fade;
       uniform sampler2D nearMap,farMap;uniform float deep,guides,keyShadow;
       uniform sampler2D contactMap;
-      uniform float contactDetail,matteFloor;
+      uniform float contactDetail,matteFloor,photoShadowStrength;
+      uniform bool photoGround;
       void main(){
         vec2 p=(v-.5)*${side};
         float r=length(p);
@@ -115,6 +117,10 @@ export function createFloor(renderer,scene,{closeUp=false,key}={}) {
           float contact=min(.96,.75*soft.r*pressure+.28*soft.b+.63*f.g);
           float projected=mix(f.a,soft.a,.45*smoothstep(.015,.24,f.g));
           shadow=mix(shadow,contact+keyShadow*projected*(1.-contact),sweep);
+        }
+        if(photoGround){
+          gl_FragColor=vec4(0.,0.,0.,fade*clamp(shadow*photoShadowStrength,0.,.97)*smoothstep(0.,.24,${closeUp?.91:1.8}-r));
+          return;
         }
         float glow=exp(-dot(p,p)*1.65);
         vec3 dark=mix(vec3(.62,.64,.71),vec3(.024,.028,.045),deep);

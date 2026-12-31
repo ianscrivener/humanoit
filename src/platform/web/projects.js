@@ -1,4 +1,4 @@
-import {validateGlb,validAsset,valid,validate,limit,extensions,problem,conflict} from '../project-file.js'
+import {validateGlb,validAsset,valid,validate,limit,projectArchiveLimit,extensions,problem,conflict} from '../project-file.js'
 
 export async function digest(bytes){
   const hash=await crypto.subtle.digest('SHA-256',bytes)
@@ -7,7 +7,7 @@ export async function digest(bytes){
 
 async function readHandle(handle){
   const file=await handle.getFile()
-  if(file.size>limit)throw problem(413,'Choose a project under 256 MB.')
+  if(file.size>(valid(file.name)?projectArchiveLimit:limit))throw problem(413,'The file exceeds its supported size.')
   const bytes=new Uint8Array(await file.arrayBuffer())
   return {bytes,version:await digest(bytes),updated:file.lastModified}
 }
@@ -47,7 +47,7 @@ export function browserProjects(dir,id){
   }
   async function save(file,bytes,expected,signal){
     if(!valid(file)||!file.endsWith('.humanoit'))throw problem(400,'Save as a .humanoit project.')
-    if(bytes.byteLength>limit)throw problem(413,'Project exceeds the 256 MB limit.')
+    if(bytes.byteLength>projectArchiveLimit)throw problem(413,'The project exceeds its supported size.')
     await validate(bytes,digest)
     return write(file,bytes,expected,signal)
   }

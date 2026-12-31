@@ -1,3 +1,4 @@
+import {pngTexture} from '../clothing/texture-fixture.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {runEditorCommand} from '../../src/automation/editor.js'
@@ -10,7 +11,7 @@ const block=zmod().toString('base64'),fabric=zfab().toString('base64')
 
 function editor(t){
   const previous=globalThis.document
-  globalThis.document={querySelector:()=>null}
+  globalThis.document={querySelector:()=>null,createElement:()=>({getContext:()=>({drawImage(){}}),toDataURL:()=>pngTexture(2,2)})}
   t.after(()=>{globalThis.document=previous})
   const undo=[]
   const ctx={
@@ -132,7 +133,7 @@ test('permissions, limits, invalid data and blocked state fail before commit',as
   bad.pattern.panels[0].id='__proto__'
   await assert.rejects(send(version,saved(bad)),/unsupported/)
   item.regions.whole.material.colorMap='data:image/png;base64,YQ=='
-  await assert.rejects(send(version,saved(item)),/image format/)
+  await assert.rejects(send(version,encoded({version:1,items:[item]})),/unsupported|image format/)
   item.regions.whole.material.colorMap='https://invalid.example/privatemap.png'
   await assert.rejects(send(version,saved(item)),/embedded/)
   ctx.clothing.pattern=true
@@ -152,7 +153,7 @@ test('a delayed texture decode rechecks the project and releases the bitmap befo
   const previous=globalThis.createImageBitmap
   t.after(()=>{globalThis.createImageBitmap=previous})
   const item=createGarment('custom')
-  item.regions.front.material.colorMap='data:image/png;base64,iVBORw0KGgo='
+  item.regions.front.material.colorMap=pngTexture(2,2)
   const {version}=await list()
   let closed=0
   globalThis.createImageBitmap=async()=>{
@@ -267,6 +268,24 @@ test('switching an outfit is one checked undo step even for eleven layers',async
   await assert.rejects(apply(batch),/Outfit changed/)
   await apply(batch,after.version)
   assert.deepEqual(undo,[before])
+})
+
+test('a saved version 3 garment file imports with its skin and wearer unchanged',async t=>{
+  const {ctx,list,send}=editor(t)
+  const base64=array=>Buffer.from(array.buffer).toString('base64')
+  const skin={version:1,joints:['pelvis'],bindJoints:[0,.9,0],influences:1,
+    indices:base64(new Uint16Array(3)),weights:base64(new Uint16Array(3).fill(65535))}
+  // The corners of a standing box, in steps of 0.1 mm.
+  const corners=Int16Array.from([0,1,2,3,4,5,6,7].flatMap(i=>[i&1?2000:-2000,i&2?17000:0,i&4?1000:-1000]))
+  const wearer={version:1,count:8,positions:base64(corners),joints:[0,.9,0],rotations:[0,0,0,1]}
+  const parts=[{region:'cloth',positions:[0,900,120,100,900,120,0,1000,120],indices:[0,1,2]}]
+  for(const extra of [{},{wearer}]){
+    const garment=createGarment('projectGarment',{name:'Shirt',geometry:{version:3,parts,skin,...extra}})
+    const {added}=await send((await list()).version,saved(garment))
+    const imported=ctx.s.wardrobe.items.find(item=>item.id===added)
+    assert.deepEqual(imported.geometry,garment.geometry)
+    assert.deepEqual(normalizeWardrobe(JSON.parse(JSON.stringify(packWardrobe(ctx.s.wardrobe)))),ctx.s.wardrobe)
+  }
 })
 
 test('new suit imports use projectGarment while existing joint objects still reopen',async t=>{

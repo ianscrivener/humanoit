@@ -1,3 +1,4 @@
+import {translate} from '../app/i18n/engine.js'
 import {attr,button,choose,div,h,info,pressed,span,titleRow,toggle,tool} from '../app/ui.js'
 import {listLipPresets,maxLipPresets,saveLipPreset,removeLipPreset} from '../app/storage.js'
 import {captureLipPreset,applyLipPreset,checkedLipPreset,matchesLipPreset} from './recipe.js'
@@ -82,7 +83,7 @@ export function lipLibrary(ctx){
       ['Rename lip preset','FileText',()=>naming(row)],
       null,
       ['Remove lip preset','Trash2',async()=>{
-        if(!window.confirm('Remove “'+row.name+'” from '+(project?'this project':'My library')+'? The current lips and saved copies stay unchanged.'))return
+        if(!window.confirm(translate('Remove “'+row.name+'” from '+(project?'this project':'My library')+'? The current lips and saved copies stay unchanged.')))return
         try{
           if(project)changeProject(ctx.s.lipLibrary.filter(r=>r.id!==row.id))
           else{

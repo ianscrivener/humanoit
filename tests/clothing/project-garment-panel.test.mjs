@@ -48,4 +48,11 @@ test('the whole surface garment exposes Fit and a working Studio base selector',
   base.onchange()
   assert.equal(item.baseCoverage,'both')
   assert.equal(clothingPanel(ctx,null).find('Replace Studio base').value,'both')
+  // A garment with its own skin does not follow the body surface.
+  const zeros=Buffer.alloc(2*item.geometry.parts[0].positions.length/3).toString('base64')
+  item.geometry={...item.geometry,version:3,skin:{version:1,joints:['pelvis'],bindJoints:[0,1,0],influences:1,
+    indices:zeros,weights:zeros}}
+  const skinned=clothingPanel(ctx,null)
+  assert.match(skinned.textContent,/moves by its own bone weights/)
+  assert.doesNotMatch(skinned.textContent,/follows the fitted body surface/)
 })

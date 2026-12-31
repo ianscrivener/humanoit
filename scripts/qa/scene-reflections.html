@@ -1,0 +1,49 @@
+<html><body><canvas id="viewport"></canvas><script type="module">
+import * as T from 'three'
+import {reflectionWorker} from '/src/studio/reflection-map.js'
+import {reflectionKey} from '/src/studio/reflection-texture.js'
+import {reflectionCacheUsage,clearReflectionCache} from '/src/studio/reflection-cache.js'
+window.run=async()=>{
+  const width=1024,height=512,pixels=new Uint16Array(width*height*4)
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const p=4*(y*width+x)
+    pixels[p]=T.DataUtils.toHalfFloat(.1+5*Math.exp(-((x-40)**2+(y-80)**2)/200))
+    pixels[p+1]=T.DataUtils.toHalfFloat(.1+2*y/height)
+    pixels[p+2]=T.DataUtils.toHalfFloat(.2+1*x/width)
+    pixels[p+3]=T.DataUtils.toHalfFloat(1)
+  }
+  const source=new T.DataTexture(pixels,width,height,T.RGBAFormat,T.HalfFloatType)
+  source.mapping=T.EquirectangularReflectionMapping;source.colorSpace=T.LinearSRGBColorSpace;source.flipY=true;source.needsUpdate=true
+  source.minFilter=source.magFilter=T.LinearFilter
+  const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),preserveDrawingBuffer:true})
+  renderer.setSize(96,96);const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,1,.1,10);camera.position.z=4
+  const hemi=new T.HemisphereLight(0xffffff,0x222222,2);scene.add(hemi)
+  const sphere=new T.Mesh(new T.SphereGeometry(1,24,16),new T.MeshStandardMaterial({color:0xffffff,metalness:.5,roughness:.35}));scene.add(sphere)
+  renderer.render(scene,camera)
+  const progress=[],key=reflectionKey('qa-'+crypto.randomUUID(),width,width),worker=reflectionWorker()
+  let frames=0
+  const tick=setInterval(()=>{sphere.rotation.y+=.02;renderer.render(scene,camera);frames++},20)
+  const generated=await worker.generate({key,source,width,onProgress:p=>progress.push(p)})
+  clearInterval(tick);hemi.intensity=0
+  function capture(texture){
+    scene.environment=texture;renderer.render(scene,camera)
+    const gl=renderer.getContext(),out=new Uint8Array(96*96*4);gl.readPixels(0,0,96,96,gl.RGBA,gl.UNSIGNED_BYTE,out);return out
+  }
+  const workerImage=capture(generated.texture)
+  const gen=new T.PMREMGenerator(renderer),reference=gen.fromEquirectangular(source)
+  const directImage=capture(reference.texture)
+  let max=0,mean=0;for(let i=0;i<directImage.length;i++){const d=Math.abs(workerImage[i]-directImage[i]);max=Math.max(max,d);mean+=d/directImage.length}
+  worker.dispose()
+  const next=reflectionWorker(),cached=await next.generate({key,source,width})
+  const answer={frames,progress,maxPixelDifference:max,meanPixelDifference:mean,generated:generated.cache,timings:generated.timings,cacheHit:cached.cache,cacheTimings:cached.timings,atlas:[generated.texture.image.width,generated.texture.image.height]}
+  next.dispose()
+  answer.cacheBeforeClear=await reflectionCacheUsage()
+  await clearReflectionCache()
+  answer.cacheAfterClear=await reflectionCacheUsage()
+  // Verify the real worker cannot get the previous result from IndexedDB.
+  const again=reflectionWorker(),cold=await again.generate({key,source,width})
+  answer.afterClear=cold.cache
+  again.dispose();cold.texture.dispose()
+  return answer
+}
+</script></body></html>

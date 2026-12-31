@@ -4,7 +4,7 @@ import {posedSlots,validatePoseCharts} from '../skin/posed-settings.js'
 import {posedMaps,posedMapsGLSL} from './posed-maps.js'
 import {buildLayers,createLayers,layerGLSL,layerSlots} from '../skin/texture-layers.js'
 
-export const channels=['BaseColor','Normal','Roughness','Cavity','Occlusion']
+export const channels=['BaseColor','Normal','Roughness','Cavity','Occlusion','Specular']
 export const tiles=['Face','Body']
 const atlasSlots=[...layerSlots,faceChromaSlot,...posedSlots]
 const primary=tiles.flatMap(t=>channels.map(c=>'map'+t+c))
@@ -28,7 +28,8 @@ export async function bitmap(bytes){
 }
 function texture(images,kind,maxTextureSize,forceSize){
   const source=images.flat().filter(Boolean)
-  if(!source.length)return
+  // With a given size an empty sheet is still filled with the neutral values.
+  if(!source.length&&!forceSize)return
   const size=forceSize??Math.min(4096,maxTextureSize>>1,Math.max(...source.map(x=>Math.max(x.width,x.height))))
   const target=document.createElement('canvas')
   target.width=2*size;target.height=size
@@ -55,19 +56,43 @@ function texture(images,kind,maxTextureSize,forceSize){
   map.anisotropy=4
   return map
 }
+// Specular goes in the alpha of the mask layer, written straight into its bytes
+// because a canvas would drop or premultiply it. Neutral gray around and under
+// the images keeps mipmaps from drifting toward none or double.
+function packSpecular(data,offset,images,size){
+  for(let k=offset+3;k<data.length;k+=4)data[k]=128
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=size
+  const g=canvas.getContext('2d',{alpha:false})
+  g.fillStyle='#808080'
+  g.imageSmoothingQuality='high'
+  for(const [tile,image] of images.entries()){
+    if(!image)continue
+    g.fillRect(0,0,size,size)
+    g.drawImage(image,0,0,size,size)
+    const pixels=g.getImageData(0,0,size,size).data
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++)
+      data[offset+4*(2*size*y+tile*size+x)+3]=pixels[4*(size*y+x)]
+  }
+  canvas.width=canvas.height=1
+}
 function reliefMaps(groups,maxTextureSize){
   const layers=[groups.map(r=>r.slice(1,2)),groups.map(r=>r.slice(2,5))]
-  const images=layers.flat(2).filter(Boolean)
+  const specular=groups.map(r=>r[5]),hasSpecular=specular.some(Boolean)
+  const images=[...layers.flat(2),...specular].filter(Boolean)
   if(!images.length)return {}
   const size=Math.min(4096,maxTextureSize>>1,Math.max(...images.map(x=>Math.max(x.width,x.height))))
   const supported=layers.map(rows=>rows.flat().some(Boolean))
+  supported[1]||=hasSpecular
   const depth=supported.filter(Boolean).length
   const data=new Uint8Array(8*size*size*depth)
   for(const [i,rows] of layers.entries()){
     if(!supported[i])continue
     const layer=texture(rows,i+1,maxTextureSize,size)
     const canvas=layer.image
-    data.set(canvas.getContext('2d').getImageData(0,0,2*size,size).data,i&&supported[0]?8*size*size:0)
+    const offset=i&&supported[0]?8*size*size:0
+    data.set(canvas.getContext('2d').getImageData(0,0,2*size,size).data,offset)
+    if(i&&hasSpecular)packSpecular(data,offset,specular,size)
     canvas.width=canvas.height=1
     layer.dispose()
   }
@@ -85,6 +110,7 @@ export function createOverrides(nativeOnly){
   const flags=Array.from({length:2},()=>new T.Vector4(0,0,0,0))
   for(let i=0;i<2;i++)uniforms['custom'+tiles[i]]={value:new T.Vector4(0,0,0,0)}
   uniforms.customAO={value:new T.Vector2()}
+  uniforms.customSpecular={value:new T.Vector2()}
   uniforms.customGreen={value:1}
   uniforms.customFaceDetail={value:0}
   uniforms.customFaceScatter={value:0}
@@ -94,7 +120,7 @@ export function createOverrides(nativeOnly){
   const layers=createLayers(),posed=posedMaps()
   Object.assign(uniforms,layers.uniforms,posed.uniforms)
   let revision=0,pending=false
-  let key='',primaryKey='',active=false,enabled=false,ao=[0,0]
+  let key='',primaryKey='',active=false,enabled=false,ao=[0,0],specular=[0,0]
   function clearMain(){
     for(const k of names){
       const item=uniforms[k].value
@@ -159,6 +185,7 @@ export function createOverrides(nativeOnly){
         for(const [i,k] of names.entries())uniforms[k].value=maps[i]??null
         for(const [i,row] of groups.entries())flags[i].fromArray(row.map(x=>x?1:0))
         ao=groups.map(r=>r[4]?1:0)
+        specular=groups.map(r=>r[5]?1:0)
       }
       active=!!(main||pack(layerSlots));key=next;primaryKey=main
     }catch(e){
@@ -176,6 +203,7 @@ export function createOverrides(nativeOnly){
       const blend=strength(tile)
       uniforms['custom'+tile].value.copy(flags[i]).multiplyScalar(blend)
       uniforms.customAO.value.setComponent(i,blend*ao[i])
+      uniforms.customSpecular.value.setComponent(i,blend*specular[i])
     }
     layers.update(strength('Body'),footMap)
     const chroma=uniforms.customFaceChroma.value
@@ -206,7 +234,7 @@ uniform sampler2D customAlbedo;
 uniform highp sampler2DArray customRelief;
 uniform float customMaskIndex;
 uniform vec4 customFace,customBody;
-uniform vec2 customAO;
+uniform vec2 customAO,customSpecular;
 uniform float customGreen,customFaceDetail;
 #ifdef FACE_SCATTER_MAP
 uniform float customFaceScatter;
@@ -219,6 +247,7 @@ struct CustomChannels {
   vec3 ts;
   float clothNormal;
   vec3 clothDirection;
+  vec2 specular;
 };
 ${layerGLSL}
 ${faceChromaGLSL}
@@ -234,17 +263,20 @@ CustomChannels applyMaps(inout vec3 color,inout float roughness,inout float cavi
   c.clothDirection=c.ts;
   c.normalAmount=flags.y;
   c.detailOver=customFaceDetail*(1.-body);
+  // Value and weight. .5 leaves the reflectance unchanged.
+  c.specular=vec2(.5,mix(customSpecular.x,customSpecular.y,body));
   if(flags.x>0.)color=mix(color,texture2D(customAlbedo,vTileUV).rgb,flags.x);
   if(flags.y>0.){
     vec3 ts=texture(customRelief,vec3(vTileUV.x,1.-vTileUV.y,0.)).xyz*2.-1.;
     ts.y*=customGreen;
     c.ts=normalize(vec3(ts.xy,max(.001,ts.z)));
   }
-  if(flags.z+flags.w+amount>0.){
-    vec3 channels=texture(customRelief,vec3(vTileUV.x,1.-vTileUV.y,customMaskIndex)).rgb;
+  if(flags.z+flags.w+amount+c.specular.y>0.){
+    vec4 channels=texture(customRelief,vec3(vTileUV.x,1.-vTileUV.y,customMaskIndex));
     roughness=mix(roughness,channels.r,flags.z);
     cavity=mix(cavity,channels.g,flags.w);
     ao=mix(ao,channels.b,amount);
+    c.specular.x=channels.a;
   }
   return c;
 }

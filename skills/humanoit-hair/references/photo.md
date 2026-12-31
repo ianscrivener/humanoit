@@ -53,6 +53,8 @@ node scripts/fit/review-guides.mjs "$URL" "$PROJECT" "$H/front.png" "$H/profile.
 "$PY" -B scripts/fit/check-guides.py "$H/study.json" "$H/view1/settled.json" "$H/check1" Cheek Temple
 ~~~
 
+With settled named strands, `settled.json` measures the isolated figure that produced `front.png` and `profile.png`, including a saved baseline. Append `--masks` for `front-mask.png` and `profile-mask.png` when edge coverage is unclear. These use depth-tested follower centerlines and add two depth reads. An outfit can also yield `dressed.json` for the editor pose, with an unavailable reason if hidden or unsettled. Check project, head, groom and pose revisions before attributing differences to contact. Compare each camera key across like captures. If only the dressed tips rise, isolate the collar at the same pose before touching a correct fringe.
+
 Omit names to check all named strokes. The checker projects the settled centerlines in cyan and input marks in orange. It ranks paired tracks by equal projected arc fractions and partial fits by nearest path distance. It cannot see occlusion or diagnose actual scalp coverage. Inspect the rendered sheet as well. Large source shifts below the jaw suggest checking shoulder routing and clothing. Small shifts with the wrong contour suggest correcting the input marks, part, thickness or calibration. Reject scalp holes, floating bangs, synchronized bends, collapsed rolls and collar intersections. Recheck both views after every head, outfit or hair change. In an active Wizard use its own fit-preview and review-sheet for approval.
 
 ## First draft
@@ -80,15 +82,35 @@ node scripts/fit/preview-hair.mjs "$H/v1/style.hair" "$H/v1/views.png" http://12
 
 Preview needs the trusted local Humanoit dev:backend URL, Chrome and installed character package. Supply the actual port. It opens a temporary isolated QA editor on a standard character, imports the archive and captures the settled front, oblique and profile. Never use a paired user tab for this script. For a running wizard use the advertised MCP tools below on the correct project. Review the actual target after any head or outfit changes.
 
+## Correct one lock without moving the root
+
+For a dry run, save this synthetic **partial** fringe as `$H/fringe.json`. This tests a route only. Use a complete design to dress the wearer.
+
+~~~json
+{"family":"reference","seed":17,"front":[[10,-85,85]],"cheek":7,
+ "locks":[{"name":"Fringe","weight":18,"width":18,"depth":6,
+ "points":[[14,103,36],[63,54,72],[67,-23,72],[72,-110,96]],
+ "sections":[[0.22,18,6,0],[0.45,12,6,0],[0.68,18,6,0]]}]}
+~~~
+
+~~~sh
+node scripts/fit/design-hair.mjs "$H/fringe.json" "$H/draft1" --draft
+~~~
+
+1. Open `draft.svg` to inspect centerlines, approximate envelopes and measured edge targets (orange) from front and left profile. Hover a lock for its name. Green indicates explicit paths, blue generated paths. The dashed ellipse approximates the scalp. This diagram includes hidden paths. It skips strand expansion, contact, visibility and archive creation. Keep `design.json`, `paths.locks.json` and `report.json` together. Use the same design without `--draft` in a **new** directory to build `style.hair`.
+2. Read `controls.cheek.affected`, `controls.front.affected`, `controls.profile.affected` and `controls.curl.affected` in that order. Each lists names moved during that step. `controls.explicit` lists the paths protected from row and cheek fitting. In this example the front and cheek steps report `explicit-paths`. More cheek clearance will leave Fringe unchanged. `uncovered` means check row heights and visible ends. `no-improvement` means no step reduced edge loss. `outside-region` means the generated locks missed the cheek adjustment area. `zero` and `not-requested` indicate no active adjustment.
+3. Register the approved front and side separately. Record the wearer, pose, layer revision, camera, lock name and both visible edges. For an ear opening 4 mm too narrow on the front, record gap error −4 mm (observed minus target) and protect the eyebrow gap and profile. Try the middle row above against a baseline with width 18 there. Each section is [arc fraction, width mm, depth mm, roll degrees] measured along the path, including reversals. This narrows the lock at 45% arc without changing the root or guide allocation. Edit the centerline if both edges miss in the same direction. Keep the [section controls](author.md#adjust-one-thing-at-a-time) and measured path turns separate. Mark hidden spans as inferred. A section edit may affect both views.
+4. Compare the settled pair at the same scale. Revert the trial if the protected gap closes or the other view regresses. Check a fresh oblique and the dressed collar, then reopen and test motion. Use the standard Wizard review sheet for a decision.
+
 ## Design controls
 
 - Choose **bob** for a turned-in jaw cut, **straight** for a long fall, **layers** for staggered tips, **waves** or **curls** for periodic variation, **crop** for a short sweep. **ponytail**, **bun** and **braid** are gathered starting structures. Inspect the tie, back and nape independently. A braid suggests woven bundles. Check crossings closely.
 - Millimetres from the scalp center. In an upright front photo estimate pixels/mm from the outer eye corners divided by 92. Set the origin at their midpoint about 9 mm above eye level. Positive X goes to viewer right, Y up, Z toward the nose. Independently scale a side image. Use ear position as an approximate depth origin. Align on the target head for precision.
-- **part** X −48…48. **fringe** open, wispy, blunt or curtain. **tuck** none, left, right or both, by visible ear in front. **ends** [left Y,right Y] and **backEnd** are signed heights for hanging locks. Use below −75 for loose hair. **lift** 0…40, **spread** −12…40, **forward** −40…50. **wave** amplitude 0…32 and **period** 55…300. All in mm. Gathered and crop cuts have their own routing. **seed** fixes variation.
-- **front** rows [Y,left X,right X], **profile** [Y,back Z,front Z], at most 32 per view. Include temples, ears, jaw and lower waves. The fitter moves existing cross sections independently. The report gives signed edge errors in mm, candidate minus target. A missing row costs 50 mm per edge. Zero without rows means unmeasured. These are pre-contact estimates. Check both actual images before accepting. A good outline can hide the wrong direction, an exposed scalp or a closed ear gap.
+- **part** X −48…48. **fringe** open, wispy, blunt or curtain. **tuck** none, left, right or both, by visible ear in front. **ends** [left Y,right Y] and **backEnd** are signed heights for hanging locks. Use below −75 for loose hair. **lift** 0…40, **spread** −12…40, **forward** −40…50. **wave** amplitude 0…32 and **period** 55…300. All in mm. Gathered cuts have their own routing. On a **crop**, **ends** set the hairline above each ear (default 14, kept within −40…45) and **backEnd** the nape (default −56, kept within −75…20). Temples, sideburns and three clipped layers follow from them. **seed** fixes variation.
+- **front** rows [Y,left X,right X], **profile** [Y,back Z,front Z], at most 32 per view. Include temples, ears, jaw and lower waves. The fitter moves existing cross sections independently. The report gives signed edge errors in mm, candidate minus target. A missing row costs 50 mm per edge. A null mean means unmeasured. These are pre-contact estimates. Check both actual images before accepting. A good outline can hide the wrong direction, an exposed scalp or a closed ear gap.
 - Read report.json for exact names. Add **locks** entries with name, width, depth, points and optional pin. Use an existing name to replace one route, or a new name for a tendril. Explicit paths are protected from the outline fit. Use **omit** with exact names to remove unwanted paths. See [path coordinates](author.md). For a crossing supply independent depth changes. For major variation work on paths.locks.json and regenerate using author-hair.mjs. Keep the original design and finished archive. Rebuilding the base changes guide ownership and resets brush work.
 - **color**, **rootColor**, **accent** use #RRGGBB. Set **rootLength** 0…100 mm to show regrowth. **gloss** 0…100. Differentiate a shadow from pigment. A material pass cannot fix missing waves.
-- Inspect reference and render at the same face scale. Compare center opening, outer contours, individual turns, contact and lengths. Correct one structural cause, rerender, retain the better pair. Keep the final archive private. Current uncatalogued strand-only outputs carry the editor's research-only restriction. Do not override it.
+- Inspect reference and render at the same face scale. Compare center opening, outer contours, individual turns, contact and lengths. Correct one structural cause, rerender, retain the better pair. Keep the final archive private. Check provenance and the editor’s research flag. Original lock recipes produce authored cuts. Preserve restrictions on sampled strands and all source inputs.
 
 ## Paired editor
 

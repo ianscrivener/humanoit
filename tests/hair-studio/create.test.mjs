@@ -10,7 +10,7 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     entryPoints:['src/hair-studio/create.js'],external:['*/storage.js'],
     format:'esm',bundle:true,write:false,loader:{'.css':'empty'}
   })
-  const browser=await chromium.launch({channel:'chrome',headless:true})
+  const browser=await chromium.launch({...(process.env.HAIR_BROWSER_EXECUTABLE?{executablePath:process.env.HAIR_BROWSER_EXECUTABLE}:{channel:'chrome'}),headless:true})
   t.after(()=>browser.close())
   const page=await browser.newPage(),errors=[]
   page.setDefaultTimeout(5000)
@@ -61,9 +61,10 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
         (buffer,edge)=>grooms.push([[...new Uint8Array(buffer)],edge]))
       document.body.replaceChildren(root)
     }
-    window.attach=type=>{
+    window.attach=(type,src=images[0])=>{
       const data=new DataTransfer()
-      data.items.add(new File([Uint8Array.from(atob(images[0].split(',')[1]),x=>x.charCodeAt(0))],'reference.png',{type:'image/png'}))
+      const mime=src.slice(5,src.indexOf(';'))
+      data.items.add(new File([Uint8Array.from(atob(src.split(',')[1]),x=>x.charCodeAt(0))],'reference.'+mime.split('/')[1],{type:mime}))
       if(type==='paste')document.body.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,clipboardData:data}))
       else document.querySelector('.hair-input').dispatchEvent(new DragEvent('drop',{dataTransfer:data}))
     }
@@ -375,6 +376,113 @@ if(process.env.HAIR_BROWSER==='1')test('hair creation panel',async t=>{
     assert.deepEqual(poll,{route:'poll',body:{provider:'meshy',task:'meshy-task'}})
     assert.deepEqual(await page.evaluate(()=>loaded),[['Meshy.glb',undefined]])
     assert.equal(await page.evaluate(()=>localStorage.getItem(key+'.meshy')),null)
+  })
+  await t.test('cloud references lose synthetic EXIF while preserving original JPEG pixels and rotated portrait framing',async()=>{
+    await page.evaluate(()=>{
+      window.metadataPhoto=orientation=>{
+        const canvas=document.createElement('canvas'),g=canvas.getContext('2d')
+        canvas.width=16;canvas.height=8
+        g.fillStyle='red';g.fillRect(0,0,8,8)
+        g.fillStyle='blue';g.fillRect(8,0,8,8)
+        const base=canvas.toDataURL('image/jpeg',1)
+        const bytes=Uint8Array.from(atob(base.split(',')[1]),x=>x.charCodeAt(0))
+        const text=new TextEncoder().encode('SYNTHETIC-PRIVATE-EXIF\0')
+        const tiff=new Uint8Array(38+text.length),v=new DataView(tiff.buffer)
+        tiff.set([73,73]);v.setUint16(2,42,true);v.setUint32(4,8,true)
+        v.setUint16(8,2,true)
+        v.setUint16(10,0x112,true);v.setUint16(12,3,true);v.setUint32(14,1,true);v.setUint16(18,orientation,true)
+        v.setUint16(22,0x10e,true);v.setUint16(24,2,true);v.setUint32(26,text.length,true);v.setUint32(30,38,true)
+        tiff.set(text,38)
+        const app=new Uint8Array(10+tiff.length),length=app.length-2
+        app.set([255,225,length>>8,length&255,69,120,105,102,0,0]);app.set(tiff,10)
+        const out=new Uint8Array(bytes.length+app.length)
+        out.set(bytes.subarray(0,2));out.set(app,2);out.set(bytes.subarray(2),2+app.length)
+        return {base,withExif:'data:image/jpeg;base64,'+btoa(String.fromCharCode(...out))}
+      }
+      window.pixels=async src=>{
+        const image=new Image();image.src=src;await image.decode()
+        const c=document.createElement('canvas');c.width=image.naturalWidth;c.height=image.naturalHeight
+        const g=c.getContext('2d');g.drawImage(image,0,0)
+        return {width:c.width,height:c.height,rgba:[...g.getImageData(0,0,c.width,c.height).data]}
+      }
+    })
+    for(const orientation of [1,6,2]){
+      const photo=await page.evaluate(orientation=>{
+        calls.length=0;services.concept=true;mount()
+        const photo=metadataPhoto(orientation);attach('paste',photo.withExif);return photo
+      },orientation)
+      await button('Use photo directly').waitFor()
+      await click('Generate with Nano Banana')
+      await page.waitForFunction(()=>calls.length===1)
+      const sent=(await calls())[0].body.reference
+      assert.ok(!atob(sent.split(',')[1]).includes('SYNTHETIC-PRIVATE-EXIF'))
+      const comparison=await page.evaluate(async ({src,sent})=>[await pixels(src),await pixels(sent)],{src:photo.withExif,sent})
+      assert.deepEqual(comparison[1],comparison[0])
+      assert.equal(comparison[1].width,orientation===6?8:16)
+      assert.equal(comparison[1].height,orientation===6?16:8)
+      if(orientation===1)assert.equal(sent,photo.base,'upright JPEG keeps its exact compressed bytes')
+      else assert.ok(sent.startsWith('data:image/png;base64,'))
+      await waitForButton('Generate 3D Hair')
+    }
+    const png=await page.evaluate(()=>{
+      calls.length=0;services.concept=true;mount()
+      const base=images[0],bytes=Uint8Array.from(atob(base.split(',')[1]),x=>x.charCodeAt(0))
+      const text=new TextEncoder().encode('tEXtComment\0SYNTHETIC-PRIVATE-PNG'),chunk=new Uint8Array(text.length+8)
+      const v=new DataView(chunk.buffer)
+      v.setUint32(0,text.length-4);chunk.set(text,4)
+      let crc=0xffffffff
+      for(const value of text){
+        crc^=value
+        for(let bit=0;bit<8;bit++)crc=(crc>>>1)^(crc&1?0xedb88320:0)
+      }
+      v.setUint32(chunk.length-4,(crc^0xffffffff)>>>0)
+      const out=new Uint8Array(bytes.length+chunk.length)
+      out.set(bytes.subarray(0,bytes.length-12));out.set(chunk,bytes.length-12);out.set(bytes.subarray(bytes.length-12),bytes.length-12+chunk.length)
+      attach('paste','data:image/png;base64,'+btoa(String.fromCharCode(...out)))
+      return base
+    })
+    await button('Use photo directly').waitFor();await click('Generate with Nano Banana')
+    await page.waitForFunction(()=>calls.length===1)
+    assert.equal((await calls())[0].body.reference,png,'metadata removal must not re-encode PNG pixel data')
+    await waitForButton('Generate 3D Hair')
+    const photo=await page.evaluate(()=>{
+      calls.length=0;services.meshy=true;services.concept=true;mount()
+      const photo=metadataPhoto(6);attach('paste',photo.withExif)
+      window.meshResponse=()=>Response.json({task:'metadata-mesh'})
+      return photo
+    })
+    await click('Use photo directly')
+    await click('Generate mesh with Meshy')
+    await page.waitForFunction(()=>calls.length>=1)
+    const sent=(await calls())[0].body.image
+    assert.ok(!atob(sent.split(',')[1]).includes('SYNTHETIC-PRIVATE-EXIF'))
+    const compare=await page.evaluate(async ({a,b})=>[await pixels(a),await pixels(b)],{a:photo.withExif,b:sent})
+    assert.deepEqual(compare[1],compare[0])
+    await page.waitForFunction(()=>!localStorage.getItem(key+'.meshy'))
+    // SAFE-Hair is local and retains its existing byte-for-byte input contract.
+    await page.evaluate(()=>{calls.length=0;window.pollResponse=()=>ready();mount();attach('paste',metadataPhoto(6).withExif)})
+    await click('Use photo directly');await click('Generate 3D Hair')
+    await page.waitForFunction(()=>calls.length>=1)
+    assert.equal((await calls())[0].body.image,photo.withExif)
+  })
+  await t.test('oversized attached reference never reaches FileReader, Image.decode or provider',async()=>{
+    await page.evaluate(()=>{
+      calls.length=0;mount()
+      const originalReader=FileReader.prototype.readAsDataURL,originalDecode=Image.prototype.decode
+      window.preflightCalls={reader:0,decode:0}
+      FileReader.prototype.readAsDataURL=function(...args){preflightCalls.reader++;return originalReader.apply(this,args)}
+      Image.prototype.decode=function(...args){preflightCalls.decode++;return originalDecode.apply(this,args)}
+      window.restoreReferenceSpies=()=>{FileReader.prototype.readAsDataURL=originalReader;Image.prototype.decode=originalDecode}
+      const header=new Uint8Array(33),v=new DataView(header.buffer)
+      header.set([137,80,78,71,13,10,26,10]);v.setUint32(8,13);header.set([73,72,68,82],12)
+      v.setUint32(16,7000);v.setUint32(20,7000);header[24]=8;header[25]=2
+      attach('paste','data:image/png;base64,'+btoa(String.fromCharCode(...header)))
+    })
+    try{
+      await page.getByText('Could not load this image. Try a different PNG or JPEG.').waitFor()
+      assert.deepEqual(await page.evaluate(()=>preflightCalls),{reader:0,decode:0})
+      assert.deepEqual(await calls(),[])
+    }finally{await page.evaluate(()=>restoreReferenceSpies())}
   })
   assert.deepEqual(errors,[])
 })

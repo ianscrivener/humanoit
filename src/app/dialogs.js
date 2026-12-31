@@ -3,6 +3,7 @@ import {showAbout} from './about.js'
 import {settingsDialog} from './settings/dialog.js'
 import {legacyDraft,assemblyIncludesProject,projectTypes} from './storage.js'
 import {applyStyle,readHairFile} from '../hair-studio/library.js'
+import {projectInputLimit} from '../platform/project-file.js'
 import {hairstyleLimit} from '../platform/hairstyles.js'
 import {isRigged,rigSupport,animationOptions} from '../rig/schema.js'
 import {textureSupport} from '../studio/face-capabilities.js'
@@ -78,7 +79,7 @@ export function bindDialogs(ctx){
   ctx.modal=modal
   ctx.importAny=async file=>{
     const state=ctx.s
-    file??=await readFile(projectTypes+',.json,.dna,.body,.face,.bin,.zip,.glb,.obj,.hair')
+    file??=await readFile(projectTypes+',.json,.dna,.body,.face,.bin,.zip,.glb,.obj,.hair,.mhpkg')
     if(!file)return
     if(/\.hair$/i.test(file.name)){
       if(ctx.loading||state!==ctx.s)return
@@ -90,7 +91,11 @@ export function bindDialogs(ctx){
       return applyStyle(ctx,{load:()=>readHairFile(file)})
     }
     if(/\.glb$/i.test(file.name)&&file.size>128e6&&ctx.s.engine==='epic')return ctx.customMesh(file)
-    if(file.size>256e6)return ctx.notify('Choose a file under 256 MB',true)
+    if(/\.mhpkg$/i.test(file.name)){
+      const {importMetaHuman}=await import('./metahuman-import.js')
+      return importMetaHuman(ctx,modal,file)
+    }
+    if(file.size>projectInputLimit(file.name))return ctx.notify('The file exceeds its supported size.',true)
     if(/\.obj$/i.test(file.name)){
       if(!profileOnly)return ctx.conformMesh(file)
       const record=templateFittingRecord(ctx.runtime.root)

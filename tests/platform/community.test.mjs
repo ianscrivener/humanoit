@@ -91,6 +91,15 @@ test('a character cannot carry imported files or a publisher preset',()=>{
   reject(s=>s.detail.big=Array(200000).fill(1),/320 KB/)
 })
 
+test('a character cannot carry a garment with its own skin or the shape of a wearer',()=>{
+  for(const [geometry,message] of [[{skin:{}},/own skin weights/],[{skin:{},wearer:{}},/shape of its wearer/]]){
+    const state=character()
+    state.wardrobe.items.push({name:'Shirt',type:'projectGarment',geometry})
+    assert.throws(()=>communityFile('characters',{name:'Mei',author:'Ana',data:state}),message)
+    assert.throws(()=>communityFile('characters',{name:'Mei',author:'Ana',data:state}),/garment “Shirt”/)
+  }
+})
+
 test('community accessories join the library until a local copy replaces them',()=>{
   const rows=new Map()
   const storage={get length(){return rows.size},key:i=>[...rows.keys()][i],getItem:key=>rows.get(key)??null,

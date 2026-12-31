@@ -6,7 +6,8 @@ import {nightDesigns} from '../clothing/night.js'
 import {surfaceProfile} from '../clothing/night-surface.js'
 import {textileMaps} from '../clothing/project-textile.js'
 import {CommandError} from './errors.js'
-import {collect,discardUpload,decodeMap,ready} from './garment-import.js'
+import {collect,discardUpload,ready} from './garment-import.js'
+import {decodeMap,GarmentFileError} from '../clothing/garment-file.js'
 import {versionOf} from './outfit.js'
 
 const shaders=shaderOptions.map(([id])=>id)
@@ -148,18 +149,16 @@ export async function run(ctx,name,args,{guard,signal,transfer=ctx}){
     }
     const upload=collect(transfer,ctx,args,key)
     if(upload.nextOffset)return upload
-    const {width,height,mime}=await decodeMap(upload.binary)
+    const {uri}=await decodeMap(upload.encoded,undefined,{maxSide:512,maxEncoded:1_500_000,resize:false})
     guard()
     if(ctx.s!==s||ctx.origin!==origin)throw new CommandError('The project changed during garment map import.')
     ready(ctx,version)
-    const uri='data:image/'+mime+';base64,'+upload.encoded
-    if(Math.max(width,height)>512||uri.length>1_500_000)
-      throw new CommandError('Use a map up to 512 px per side and 1.5 million encoded characters.')
     return commit(ctx,target(ctx,args),args,{[key]:uri})
   }catch(error){
     discardUpload(transfer)
     signal.throwIfAborted()
     if(error instanceof CommandError)throw error
+    if(error instanceof GarmentFileError)throw new CommandError(error.message)
     throw new CommandError('Could not set garment maps. Check the layer and image data and start again at offset 0.')
   }
 }

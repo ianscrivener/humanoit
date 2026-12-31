@@ -105,8 +105,10 @@ export async function chooseFolder(){
   if(window.showDirectoryPicker){
     const dir=await directoryPicker('humanoit-import-read',()=>window.showDirectoryPicker({id:'humanoit-import',mode:'read'}))
     for await(const handle of dir.values()){
-      if(handle.kind==='file'&&/\.(humanoit|ultrahuman|forma)$/i.test(handle.name))
-        files.push({path:dir.name+'/'+handle.name,external:await handle.getFile()})
+      if(handle.kind!=='file'||!/\.(humanoit|ultrahuman|forma)$/i.test(handle.name))continue
+      // A file can disappear between directory enumeration and getFile().
+      try{files.push({path:dir.name+'/'+handle.name,external:await handle.getFile()})}
+      catch(e){if(!['NotFoundError','NotReadableError','TypeMismatchError'].includes(e.name))throw e}
     }
   }else{
     const picked=await directoryPicker('humanoit-import-read',()=>new Promise(resolve=>{

@@ -113,6 +113,7 @@ The editor and agent check the loaded profile, character attachments and relevan
 The browser preview needs a current desktop browser and access to the preview server. The following requirements apply to Companion pack conversion.
 
 - The install command uses a compatible Node.js if available. Otherwise it downloads and verifies a private runtime under `~/Humanoit/Tools`. If character files are missing, Companion sets up its own Python 3.12 environment with NumPy and SciPy. The shading bake runs in JavaScript without a compiler.
+- If the Python installer download fails, [save the pinned uv archive locally](companion.md#if-the-python-installer-download-fails) and retry setup. Companion verifies its size and SHA-256 before use.
 - Automatic character tool setup targets macOS 14 or newer on Apple silicon and Intel, Windows 10 or newer on x64, and Linux on x64 or ARM64. The Linux Python wheels require glibc 2.27 or newer. The Node runtime has its own system requirements.
 - To check the conversion tools offline, use Companion’s Node executable and run `node services/character-tools/setup.mjs --check` from the installed release directory. Developers can set `HUMANOIT_CHARACTER_PYTHON` to the absolute path of a compatible interpreter before starting Companion.
 - `HUMANOIT_EPIC_ROOT` is an explicit developer override to mount a prepared pack directly for testing. The normal Companion launch uses its own folders.
@@ -124,6 +125,10 @@ After `npm ci`, run `npm run packages:check` to verify the active Companion inst
 Use `npm run packages:import -- "/path/to/pack"` for a complete source pack or `npm run packages:import-parts -- "/path/to/pack"` for an authorized subset. Both copy verified files into a **new** Epic source directory. An optional second argument selects another new destination. They reject linked files and existing destinations. Preserve the original files and notices.
 
 Companion installs to `~/Humanoit/PrivateAssets/Companion/Imported` and `~/Humanoit/PrivateAssets/Companion/Packages`. `HUMANOIT_HOME` moves both, along with everything else Companion installs. See [where Companion keeps files](companion.md#where-companion-keeps-files). The latter can be overridden with `HUMANOIT_PACKAGES_ROOT`. The verified input cache is `character-5.9/sources`. Each converter writes to private staging and verifies its results before replacing a group. Close the editor and Companion before moving installed data. The separate portrait hair folder is described in the [Companion guide](companion.md#optional-models-and-solvers).
+
+## Editable MetaHuman files
+
+Use **Import file** with an authorized, uncompressed [MetaHuman character package](metahuman-import.md) up to 256 MB. The editor reads your file locally. It does not install a package or a decoder. Keep the original and converted project outside the checkout.
 
 ## File inventory
 
@@ -258,7 +263,7 @@ Each design supplies a name, default side, optional digit (omitting it means ank
 
 Local packages need no site or Companion change. For a reviewed catalog release, run `npm run library:accessories -- /path/to/collection.accessories.json`. This validates the file and prints the inventory and catalog entries without installing or uploading anything. Use the exact file bytes at the indicated private pack key. Add the inventory entry to [pack-files.json](../services/pack-files.json) and the catalog entry to [accessory-catalog.json](../services/accessory-catalog.json). Fill in the publisher, license and terms, check ID uniqueness and approve distribution before enabling downloads. Follow the import, verification and release steps below with that package ID. The included silver recipes use the compact normalized export as their pinned file and are excluded from remote publication.
 
-To preview the public library locally, put verified objects under `$HUMANOIT_HOME/PrivateAssets/Library`, each named by its SHA-256. Use the same `HUMANOIT_HOME` for the Petite development server. To check a staged release without uploading, set `HUMANOIT_LIBRARY_ROOT` to that Library directory and run `npm run library:publish -- lexi --dry-run`. The publisher derives the separately pinned JPEG preview from the verified Lexi recipe.
+For local Sora 05 and Lexi, see [Optional face presets](local-setup.md#optional-face-presets). To preview the public library locally, put verified objects under `$HUMANOIT_HOME/PrivateAssets/Library`, each named by its SHA-256. Use the same `HUMANOIT_HOME` for the Petite development server. To check a staged release without uploading, set `HUMANOIT_LIBRARY_ROOT` to that Library directory and run `npm run library:publish -- lexi --dry-run`. The publisher derives the separately pinned JPEG preview from the verified Lexi recipe.
 
 ### Maintaining a release
 

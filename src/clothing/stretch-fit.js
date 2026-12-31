@@ -3,7 +3,7 @@ import {jacketBuilder} from './jacket-builder.js'
 import {foldClearance,foldDepth} from './fold-clearance.js'
 import {bodyColliders} from './cloth-contact.js'
 import {nightDesigns} from './night.js'
-import {cutProjectGeometry} from './project-geometry.js'
+import {cutProjectGeometry,preservesProjectShape} from './project-geometry.js'
 import {sandTop} from './sand-top.js'
 import {sandShorts} from './sand-shorts.js'
 
@@ -67,6 +67,6 @@ export function project(tree,p,contacts,clearance=.002){
 export function refitStretch(body,ref,item){
   const {positions,uv,occlusion}=cutPanels(body,ref,item)
   const base=positions.slice(),contacts=new Float32Array(base.length)
-  project(bodyColliders(body,ref)[0].tree,base,contacts,nightDesigns[item.type]?.clearance)
+  if(!preservesProjectShape(item))project(bodyColliders(body,ref)[0].tree,base,contacts,nightDesigns[item.type]?.clearance)
   return {positions,uv,occlusion,base,contacts}
 }

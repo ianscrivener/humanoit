@@ -1,0 +1,14 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://face.tscn" id="1"]
+
+[node name="Demo" type="Node3D"]
+
+[node name="Face" parent="." instance=ExtResource("1")]
+demo = true
+
+[node name="Camera" type="Camera3D" parent="."]
+position = Vector3(0, 0, 4)
+projection = 1
+size = 2.52
+current = true

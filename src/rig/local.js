@@ -1,3 +1,4 @@
+import {requireFullRig} from '../accessories/assets.js'
 import {performanceSettings} from '../head/performance.js'
 import {writeDNA} from '../epic/package-writer.js'
 import {loadRoutine} from '../motion/routines.js'
@@ -62,6 +63,7 @@ export async function removeRig(ctx){
 // Fit the face directly for a game export without creating DNA files,
 // locking the editor or replacing the user's existing animation rig.
 export async function exportGame(ctx,name,onGarments,options){
+  requireFullRig(ctx.s)
   const support=rigSupport(ctx.runtime.root,ctx.model,'game')
   if(support.status!=='available')throw Error(support.reason)
   const project=ctx.snapshot(),state=neutralState(project),step=progress(ctx)

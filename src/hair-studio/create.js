@@ -1,7 +1,10 @@
+import {blobImageHeader} from '../platform/image-header.js'
+import {translate} from '../app/i18n/engine.js'
 import {preference} from '../app/preferences.js'
 import {web} from '../platform/host.js'
 import {companionEnabled,ensureCompanion} from '../platform/companion.js'
 import {hairRequest as api} from './service.js'
+import {providerImage} from './provider-image.js'
 import {hairDevice,hairSetup} from './setup.js'
 import {saveAsset,getAsset} from '../app/storage.js'
 import {h,div,button,info,readFile,titleRow,attr} from '../app/ui.js'
@@ -168,6 +171,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     }
     reading=true;draw()
     try{
+      await blobImageHeader(file,{type:file.type,maxBytes:19e6,maxPixels:48e6})
       const src=await new Promise((resolve,reject)=>{
         const reader=new FileReader()
         reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error)
@@ -176,6 +180,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
       const image=new Image()
       image.src=src
       await image.decode()
+      if(!image.naturalWidth||!image.naturalHeight||image.naturalWidth>16384||image.naturalHeight>16384||image.naturalWidth>48e6/image.naturalHeight)throw Error('Choose a cloud reference up to 48 megapixels.')
       if(current())setReference(src)
     }catch{msg.textContent='Could not load this image. Try a different PNG or JPEG.'}
     finally{reading=false;if(current())draw()}
@@ -213,7 +218,7 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   const meshHint=info('Paid cloud job. Use an image showing only the hairstyle: Meshy reconstructs the whole image.')
   const meshResume=button('Resume Meshy job',()=>pollMesh(meshyTask()),'Play','secondary fill')
   const meshDismiss=button('Dismiss Meshy job',()=>{
-    if(!window.confirm('Have you checked your Meshy task history? Dismissing only stops tracking this job. It does not cancel it or refund credits.'))return
+    if(!window.confirm(translate('Have you checked your Meshy task history? Dismissing only stops tracking this job. It does not cancel it or refund credits.')))return
     trackMesh()
     msg.textContent='Stopped tracking the Meshy job.'
   },'X','link')
@@ -391,10 +396,12 @@ export function createPanel(ctx,ui,load,signal,onGroom){
     if(!reference&&!style){prompt.focus();msg.textContent='Describe the cut or attach a reference.';return}
     const description=style||'Match the hairstyle in the reference, including length, silhouette, part, texture and color.'
     return run('concept',async(valid,abort)=>{
+      const cloudReference=await providerImage(reference)
+      if(!valid())return
       for(let variant=0;variant<count;variant++){
         if(!valid())return
         msg.textContent='Nano Banana · generating '+(variant+1)+' of '+count+'…'
-        const result=await api('concept',{portrait:true,reference,variant,requestId:crypto.randomUUID(),
+        const result=await api('concept',{portrait:true,reference:cloudReference,variant,requestId:crypto.randomUUID(),
           prompt:vary?description+' Make a close variation with subtle changes to the layering and sweep.':description},abort)
         if(!valid())return
         await addDesign(result.image,style,valid)
@@ -457,13 +464,15 @@ export function createPanel(ctx,ui,load,signal,onGroom){
   }
   function startMesh(){
     if(mesh.disabled||meshyTask()||!ui.services?.meshy||!current())return
-    if(!window.confirm('Send this image to Meshy for a paid 3D mesh job using your Meshy account?'))return
+    if(!window.confirm(translate('Send this image to Meshy for a paid 3D mesh job using your Meshy account?')))return
     const image=active(),requestId=crypto.randomUUID()
     const marker='submitting:'+requestId
     return run('meshy',async(valid,abort)=>{
+      const cloudImage=await providerImage(image)
+      if(!valid())return
       msg.textContent='Submitting Meshy job…'
       trackMesh(marker)
-      book.meshStarting=api('shape',{provider:'meshy',approved:true,image,requestId}).then(result=>{
+      book.meshStarting=api('shape',{provider:'meshy',approved:true,image:cloudImage,requestId}).then(result=>{
         if(!result.task)throw Error('Meshy did not return a task ID.')
         return result
       }).finally(()=>{book.meshStarting=null;if(current())draw()})

@@ -1,9 +1,11 @@
 import {Color} from 'three'
-import {div,h,span,button,tool,toggle,row,slider,section,pressed,attr,info} from './ui.js'
+import {div,h,span,button,tool,toggle,row,slider,component,section,pressed,attr,info} from './ui.js'
+import {accents} from '../portrait/accents.js'
 import {makeupTypes,makeupFor,checkedMakeup,namedMakeup,skinLinear,shiftFoundation,hasMakeup,concealerColor,concealerEnabled} from '../portrait/makeup.js'
 import {prepareMakeup,masksReady} from '../portrait/makeup-material.js'
 import './makeup-panel.css'
 
+const liners=accents.filter(c=>c.id==='liner'||c.id==='linerWing')
 const hex=value=>'#'+new Color(...value).getHexString()
 const title=name=>name.replace(/[A-Z]/g,(c,i)=>(i?' ':'')+c)
 export function makeupPanel(ctx){
@@ -12,7 +14,7 @@ export function makeupPanel(ctx){
   const layer=g=>get()[g]
   const named=namedMakeup(ctx.s.preset)
   const fidelity=ctx.s.look.faceFidelity===true
-  async function set(next,phase='commit',refresh=false){
+  async function set(next,phase='commit',refresh=false,resetLiner=false){
     if(ctx.loading)return
     const before=ctx.s
     if(!masksReady(next))await ctx.task('Preparing makeup…',async()=>{await prepareMakeup(next);return true})
@@ -20,6 +22,7 @@ export function makeupPanel(ctx){
     const live=phase==='drag'&&before.look.shade==='studio'&&!ctx.comparing&&hasMakeup(before.look.creatorMakeup,fidelity)
     ctx.edit(s=>{
       s.look.creatorMakeup=next;s.look.makeupBase=s.look.skin
+      if(resetLiner)for(const {id} of liners)delete s.look[id]
       s.look.shade='studio'
       if(live){
         ctx.stage.figure.surface.update(s.look)
@@ -77,15 +80,15 @@ export function makeupPanel(ctx){
     box.dataset.layer=group
     return box
   }
-  const restore=button(named?'Character makeup':'Default makeup',()=>set(named||checkedMakeup(),'commit',true),'RotateCcw','link')
+  const restore=button(named?'Character makeup':'Default makeup',()=>set(named||checkedMakeup(),'commit',true,true),'RotateCcw','link')
   const clear=button('Remove all',()=>{
     const next=checkedMakeup(get())
     next.Foundation.bApplyFoundation=false
     next.Foundation.bApplyConcealer=null
     for(const key of Object.keys(makeupTypes))next[key].Type='None'
-    set(next,'commit',true)
+    set(next,'commit',true,true)
   },'Trash2','link')
-  clear.disabled=!hasMakeup(get(),fidelity)
+  ctx.watch(()=>{clear.disabled=!hasMakeup(get(),fidelity)&&!liners.some(({id})=>ctx.s.look[id]>0)})
   const foundation=layer('Foundation')
   panel.append(div('mk-head',restore,clear))
   if(ctx.s.look.shade!=='studio')panel.append(div('pad',button('View materials',()=>set(get(),'commit',true),'Eye','secondary fill')))
@@ -120,6 +123,8 @@ export function makeupPanel(ctx){
       single?info('Panda Smudge uses one pigment. Other patterns keep your second color.'):color('Eyes','SecondaryColor','Secondary color'),
       number('Eyes','Roughness'),number('Eyes','Opacity'),number('Eyes','Edge','Edge definition'),
       ...(single?[]:[number('Eyes','SecondaryStrength','Secondary strength')]),number('Eyes','Metalness')]),
+    section(ctx,'Eyeliner',liners.map(c=>component(ctx,{...c,min:0,max:100,step:1,unit:'%'},s=>s.look,
+      {onSet:s=>{s.look.shade='studio'}})),true),
     area('Blush',[color('Blush'),number('Blush','Intensity'),number('Blush','Roughness')]),
     area('Lips',[color('Lips'),number('Lips','Roughness'),number('Lips','Opacity'),number('Lips','Metalness')]))
   return panel

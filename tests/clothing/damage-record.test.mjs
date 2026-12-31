@@ -1,3 +1,4 @@
+import {pngTexture} from './texture-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {strFromU8} from 'fflate'
@@ -103,7 +104,7 @@ test('local projects, wardrobe files, saved outfits and portable archives agree'
   const w=state.wardrobe=classic()
   w.items[0].damageBake=bake()
   const {leg,heel}=w.items[0].regions
-  const image='data:image/png;base64,AAAB'
+  const image=pngTexture(1,1)
   leg.material.normalMap=heel.material.normalMap=image
   const {bytes}=checkWardrobeSize(w)
   const file=JSON.parse(strFromU8(bytes))

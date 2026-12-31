@@ -6,8 +6,9 @@ import labels from '../../src/app/i18n/zh-CN.json' with {type:'json'}
 import indonesian from '../../src/app/i18n/id.json' with {type:'json'}
 import turkish from '../../src/app/i18n/tr.json' with {type:'json'}
 import german from '../../src/app/i18n/de.json' with {type:'json'}
+import vietnamese from '../../src/app/i18n/vi.json' with {type:'json'}
 
-test('English is the default and a language is used only when it is chosen',()=>{
+test('startup priority is ?lang, saved choice, then English',()=>{
   assert.equal(base,'en')
   assert.equal(preferredLocale(),'en')
   assert.equal(preferredLocale(null,undefined,''),'en')
@@ -18,6 +19,8 @@ test('English is the default and a language is used only when it is chosen',()=>
   assert.equal(preferredLocale('ZH-cn'),'zh-CN')
   assert.equal(preferredLocale('unknown','zh-CN'),'zh-CN')
   assert.equal(preferredLocale('unknown','de'),'de')
+  assert.equal(preferredLocale(null,'vi'),'vi')
+  assert.equal(preferredLocale('vi-VN','de'),'vi')
   assert.equal(findLocale('de').label,'Deutsch')
   assert.equal(findLocale('zh-CN').label,'简体中文')
   assert.equal(findLocale('xx'),null)
@@ -40,6 +43,7 @@ test('navigation and translated phrases preserve values, units and shortcuts',as
   assert.equal(translate('Frame 3 / 25'),'第 3 帧，共 25 帧')
   assert.equal(translate('With sculpt 168.49 cm'),'雕刻后 168.49 cm')
   assert.equal(translate('Export Body · Test'),'导出 Body · Test')
+  assert.equal(translate('Send this image to Meshy for a paid 3D mesh job using your Meshy account?'),'要用你的 Meshy 账户把这张图提交为付费 3D 网格任务吗？')
 })
 
 test('German navigation and translated phrases preserve values, units and shortcuts',async()=>{
@@ -80,6 +84,7 @@ test('German navigation and translated phrases preserve values, units and shortc
   assert.equal(translate('Frame 3 / 25'),'Bild 3 / 25')
   assert.equal(translate('With sculpt 168.49 cm'),'Mit Sculpt 168.49 cm')
   assert.equal(translate('Export Body · Test'),'Body · Test exportieren')
+  assert.equal(translate('Send this image to Meshy for a paid 3D mesh job using your Meshy account?'),'Dieses Bild mit deinem Meshy-Konto als kostenpflichtigen 3D-Mesh-Auftrag an Meshy senden?')
 })
 
 test('unknown phrases and translated text survive repeated rendering',async()=>{
@@ -152,6 +157,29 @@ test('Indonesian has no stale phrases and puts the head noun first',async()=>{
     'Remove front reference':'Hapus referensi depan',
     'Focus distance value':'Nilai jarak fokus',
     'Loaded Body.glb':'Dimuat Body.glb'
+  })){
+    assert.equal(translate(key),value)
+    assert.equal(translate(value),value)
+  }
+  for(const text of ['Example.model.glb','pose_01','constructor','Remove My take','123.4 cm'])assert.equal(translate(text),text)
+})
+
+test('Vietnamese has no stale phrases and puts the head noun first',async()=>{
+  assert.equal(preferredLocale('VI'),'vi')
+  assert.equal(findLocale('vi').label,'Tiếng Việt')
+  useLocale(await loadLocale('vi'))
+  for(const [key,value] of Object.entries(vietnamese)){
+    assert.ok(Object.hasOwn(labels,key),key)
+    assert.ok(value.trim(),key)
+    assert.equal(translate(key),value)
+    assert.equal(translate(value),value)
+  }
+  for(const [key,value] of Object.entries({
+    '12 guides':'12 đường dẫn',
+    'Lock group':'Nhóm lọn tóc',
+    'Frame 3 / 25':'Khung hình 3 / 25',
+    'With sculpt 168.49 cm':'Với điêu khắc 168.49 cm',
+    'Export Body · Test':'Xuất Body · Test'
   })){
     assert.equal(translate(key),value)
     assert.equal(translate(value),value)

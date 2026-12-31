@@ -23,7 +23,7 @@ test('bindings track actual surfaces, illumination, occlusion, fit, references a
   const both=await read(piece,['shirt','skirt'])
   assert.deepEqual(await read(piece,['skirt','shirt']),both,'MCP list order cannot fake an edit')
   for(const [obj,key,val] of [
-    [shirt.regions.whole.material,'color','#112233'],[skirt.regions.whole.material,'normalMap','data:image/png;base64,eA=='],
+    [shirt.regions.whole.material,'color','#112233'],[skirt.regions.whole.material,'normalMap','data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='],
     [s,'pose','rest'],[s,'targets',{waist:1}],[s,'head',{scale:1.1}],[s.look,'groom',{cut:'new'}],
     [s.look,'lightAngle',20],[s.look,'fillPower',60],[s.look,'keyFlag',true],[s.look,'point1Power',20],
     [s.look,'backdrop','#112233'],[nodes.previews.outputs,'dressed-side','replacement']

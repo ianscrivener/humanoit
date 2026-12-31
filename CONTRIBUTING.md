@@ -16,6 +16,10 @@ Include the steps, expected result, actual result, browser and operating system.
 2. Run `npm run test:public` for the checks that work without character packages. Tests that need optional files can skip. Run `npm test` with the local packs for the full suite. For a focused check, run a single file such as `node --test tests/app/licenses.test.mjs`.
 3. Describe what changed, how you tested it and any checks you couldn't run. For visible changes, include a screenshot if you have permission to share everything in it.
 
+## Triage labels
+
+Use the existing issue type labels and link the repair PR to its issue. The optional [triage guide](docs/triage.md) describes a consistent label and status vocabulary for maintainers without replacing review or tests.
+
 ## Run and test the editor
 
 - `npm run dev` starts the browser editor. The separate `npm run dev:backend` profile gives the editor direct access to local packages and provider settings. Keep it on loopback.

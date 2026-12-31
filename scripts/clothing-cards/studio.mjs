@@ -5,6 +5,10 @@ import {createGarmentMaterial} from '../../src/clothing/shader.js'
 import {cutPanels} from '../../src/clothing/stretch-fit.js'
 import {addGarmentPreset,makeLook} from '../../src/clothing/atelier.js'
 import {nightLooks,nightPresets} from '../../src/content/night.js'
+import {starter} from '../../src/content/starter.js'
+import {garmentInput} from '../../src/clothing/nedo.js'
+import {displayMesh} from '../../src/clothing/loose-surface.js'
+import {meshPattern} from '../../src/clothing/pattern-mesh.js'
 import {softboxRadius} from '../../src/studio/softbox.js'
 const {body,frame}=dressForm()
 const {sin,cos,abs,max,min,PI}=Math
@@ -63,6 +67,61 @@ function pose(type,p,look){
     p[i+2]=z+band*max(0,x-.452)*(fine?.23:.29)
   }
 }
+// Sewn presets are drafted on the stand itself. Turn its arms about the
+// shoulders first, so their sleeves hang before the cloth is settled.
+function lowerArms(angle){
+  const posed={...frame,positions:frame.positions.slice(),joints:frame.joints.slice(),
+    restPositions:frame.positions,restJoints:frame.joints}
+  const axis=new T.Vector3(0,0,1),v=new T.Vector3(),c=new T.Vector3(),joint=name=>body.jointNames.indexOf(name)
+  for(const side of [1,-1]){
+    const suffix=side>0?'_l':'_r'
+    c.fromArray(frame.joints,3*joint('upperarm'+suffix))
+    const turn=(a,i,weight)=>v.fromArray(a,i).sub(c).applyAxisAngle(axis,-side*angle*weight).add(c).toArray(a,i)
+    for(let i=0;i<posed.positions.length;i+=3){
+      const x=side*posed.positions[i],y=posed.positions[i+1]
+      if(x>.176&&y>1.2)turn(posed.positions,i,smooth(x,.176,.23))
+    }
+    for(const name of ['lowerarm','hand'])turn(posed.joints,3*joint(name+suffix),1)
+  }
+  return posed
+}
+const stand={...body,anchor:frame.positions},hanging=lowerArms(58*rad),drapes=new Map()
+const sewnLayer=id=>{
+  const item=addGarmentPreset({look:{}},id,{body:stand,frame:hanging})
+  return {item,pattern:meshPattern(item.pattern,{body:stand,frame:hanging,item})}
+}
+// Node settles this input with the local solver and returns the result.
+window.sewn=starter.garments.filter(p=>p.sewn).map(p=>p.id)
+window.drapeInput=id=>{
+  const {item,pattern}=sewnLayer(id)
+  return garmentInput(stand,[hanging.positions],[{pattern,item,poses:[pattern.positions]}]).input
+}
+window.setDrape=(id,positions)=>drapes.set(id,positions)
+function sew(id){
+  const {item,pattern}=sewnLayer(id),n=pattern.positions.length/3
+  const cloth={positions:pattern.positions,indices:pattern.indices,thickness:item.regions.whole.physical.thickness*.001,
+    strain:new Float32Array(n),damage:new Float32Array(n),contact:new Float32Array(n)}
+  if(drapes.has(id)){
+    const {maps}=garmentInput(stand,[hanging.positions],[{pattern,item,poses:[pattern.positions]}]),settled=drapes.get(id)
+    maps[0].forEach((j,i)=>{for(let k=0;k<3;k++)cloth.positions[3*i+k]=settled[3*j+k]})
+  }
+  const view=displayMesh(cloth,pattern),g=new T.BufferGeometry()
+  view.sync(null,[])
+  g.setAttribute('position',new T.BufferAttribute(view.attrs.position,3))
+  g.setAttribute('uv',new T.BufferAttribute(view.uv,2))
+  for(const key of ['strain','damage','contact'])g.setAttribute(key,new T.BufferAttribute(view.attrs[key],1))
+  if(view.attrs.edgeDistance)g.setAttribute('edgeDistance',new T.BufferAttribute(view.attrs.edgeDistance,1))
+  g.setIndex(new T.BufferAttribute(view.indices,1))
+  g.computeVertexNormals()
+  const materials=pattern.groups.map(({id:region,start,count,topstitch},i)=>{
+    g.addGroup(4*start,4*count,i)
+    return createGarmentMaterial(item.regions[region].material,{type:item.type,region,topstitch})
+  })
+  const mesh=new T.Mesh(g,materials)
+  mesh.userData.type=item.type
+  mesh.castShadow=mesh.receiveShadow=true
+  return mesh
+}
 function build(item,look){
   const cut=cutPanels(body,frame,item)
   pose(item.type,cut.positions,look)
@@ -104,6 +163,13 @@ function lights(scene,r,id){
   scene.add(key,rim,fill,new T.HemisphereLight(0xfffeff,0xf0e7e0,.44))
   scene.environment=jewelry?silver:studio
   scene.environmentIntensity=jewelry?.28:.78
+  if(id==='dressShirt'){
+    key.position.set(-3.1,3.5,2.9)
+    key.shadow.normalBias=.004*r
+    key.shadow.bias=-.00026*r
+    key.intensity=2.62;rim.intensity=2.1;fill.intensity=.61
+    scene.environmentIntensity=.60
+  }
   if(jewelry){
     key.intensity=1.4;rim.intensity=.8;fill.intensity=.27
   }
@@ -148,19 +214,20 @@ function footprint(c,mesh,w,h,r){
 // Azimuth and elevation in degrees. Preserve toe lift and the visible
 // turn of each sole. Show the openings and the inside of hems from above.
 const photo={
-  motoJacket:[-24,7],
+  motoJacket:[-24,7],dressShirt:[-24,6],
   glasses:[-40,16],beanie:[-42,7],boots:[-54,10],buckles:[-54,10],strider:[-54,10],highTops:[-54,10],
   crossChain:[-8,8],pendant:[-7,8],lockChain:[-9,8],hipChain:[-22,16],eyeletBelt:[-28,11],
   choker:[-25,24],velvetBand:[-27,25],checkShirt:[-27,6],plaidMini:[-35,12],plaidInk:[-35,12],
   cargo:[-32,6],meshTop:[-23,9],tourTee:[-22,5],laceTie:[-22,8],knitCrew:[-37,9],hoodie:[-34,7]
 }
 const looks=new Map(nightLooks.map(v=>['look-'+v.ref,v]))
-window.all=[...nightPresets.map(p=>p.id),...looks.keys()]
+window.all=[...window.sewn,...nightPresets.map(p=>p.id),...looks.keys()]
 window.capture=({id,side})=>{
   const w=528,scale=3
   const look=looks.get(id),scene=new T.Scene(),group=new T.Group()
-  const items=look?makeLook({ids:look.ids.filter(s=>s!=='tights')},null).items:[addGarmentPreset({look:{}},id)]
+  const items=window.sewn.includes(id)?[]:look?makeLook({ids:look.ids.filter(s=>s!=='tights')},null).items:[addGarmentPreset({look:{}},id)]
   if(look?.ids.includes('tights'))group.add(hosiery(frame,body,look.ref))
+  if(window.sewn.includes(id))group.add(sew(id))
   for(const item of items)group.add(build(item,look))
   const front=photo[id]??(look?[-21,3]:[-32,9])
   const profile=look?[-77,3]:shoes.includes(id)?[-84,5]:

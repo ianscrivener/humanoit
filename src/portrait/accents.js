@@ -12,7 +12,8 @@ export const accents=[
   {group:'Lips',id:'lipDepth',label:'Inner lip shading'},
   {group:'Skin',id:'jawContour',label:'Jaw contour'},
   {group:'Skin',id:'cheekWarmth',label:'Cheek tint'},
-  {group:'Lips',id:'lowerLipShade',label:'Below lip shadow'}
+  {group:'Lips',id:'lowerLipShade',label:'Below lip shadow'},
+  {group:'Eyes',id:'linerWing',label:'Liner wing'}
 ]
 export function createAccents(anchor,pigment){
   const masks=[],arches=[]
@@ -27,6 +28,11 @@ export function createAccents(anchor,pigment){
     }
     return best
   }
+  // The wing leaves the upper lash line at the outer corner and rises
+  // toward the temple, fading as it thins. The tint is stored per vertex, so
+  // the stroke stays wide enough to span the mesh there without steps.
+  const outer=3*lashTop.reduce((a,b)=>Math.abs(anchor[3*a])>Math.abs(anchor[3*b])?a:b)
+  const cornerX=Math.abs(anchor[outer]*1000),cornerY=anchor[outer+1]*1000-1600+.57
   for(let i=0;i<24049*3;i+=3){
     const x=Math.abs(anchor[i]*1000),y=anchor[i+1]*1000-1600,z=anchor[i+2]*1000
     if(z>45&&x<69&&x>4&&y>8&&y<43)arches.push([i,x,y,Math.sign(anchor[i])])
@@ -38,7 +44,7 @@ export function createAccents(anchor,pigment){
     const warmth=spot(x,y,41,-22,23,16)*smooth(64,100,z)
     const chin=spot(x,y,1,-78,15,5)*smooth(101,117,z)
     if(z<76||x>63||y< -80){
-      if(Math.max(jaw,warmth,chin)>.001)masks.push([i,0,0,0,0,0,jaw,warmth,chin])
+      if(Math.max(jaw,warmth,chin)>.001)masks.push([i,0,0,0,0,0,jaw,warmth,chin,0])
       continue
     }
     const eye=x>12&&x<54&&y> -4&&y<20
@@ -48,19 +54,21 @@ export function createAccents(anchor,pigment){
     const brow=bell((y-23.5-4.2*Math.sin(3*t)+3.4*t**5)/3.2)*smooth(-.08,.1,t)*smooth(1.1,.78,t)
     const crease=spot(x,y,29,-60,3.3,6.3)+.68*spot(x+.56*(y+54),y,26,-54,2.65,7)
     const lip=bell((y+63.7+.026*x)/4.2)*smooth(26,20,x)*smooth(108,116,z)
-    if(Math.max(liner,shadow,brow,crease,lip,jaw,warmth,chin)>.001)masks.push([i,liner,shadow,brow,crease,lip,jaw,warmth,chin])
+    const along=sat((x-cornerX)/12)
+    const wing=(1-.6*along)*bell((y-cornerY-.5*(x-cornerX))/(2.2-.6*along))*smooth(cornerX-2.5,cornerX,x)*smooth(cornerX+12.5,cornerX+4.8,x)
+    if(Math.max(liner,shadow,brow,crease,lip,jaw,warmth,chin,wing)>.001)masks.push([i,liner,shadow,brow,crease,lip,jaw,warmth,chin,wing])
   }
   const tint=pigment.tint.slice()
   let last
   function update(options,dirty,style){
     const values=accents.map(k=>sat((options[k.id]||0)*.01))
-    const [a,b,c,d,e,f,g,h]=values
+    const [a,b,c,d,e,f,g,h,flick]=values
     const key=values.join('/')+'/'+style.key
     if(key===last&&!dirty)return false
     last=key
     tint.set(pigment.tint)
-    for(const [i,line,shadow,brow,crease,lip,jaw,warmth,chin] of masks){
-      const ink=Math.exp(-6.8*a*line-2.35*c*brow*(1-style.strength))
+    for(const [i,line,shadow,brow,crease,lip,jaw,warmth,chin,wing] of masks){
+      const ink=Math.exp(-6.8*a*line-5*flick*wing-2.35*c*brow*(1-style.strength))
       const contour=b*shadow+d*crease+.53*chin*h
       const sculpt=jaw*f
       tint[i]*=Math.exp(-.55*sculpt)

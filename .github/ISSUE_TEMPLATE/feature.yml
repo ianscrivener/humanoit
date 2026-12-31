@@ -1,5 +1,6 @@
 name: Feature request
 description: Suggest a change to a character editing workflow.
+labels: ["enhancement"]
 body:
   - type: textarea
     id: goal

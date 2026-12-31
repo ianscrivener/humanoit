@@ -74,7 +74,7 @@ function placeStrip(plane,look,active){
 export function enamelLight({fingers=false}={}){
   const lighting=fingers
     ?'if(polishCards[0].w>0.){'+response('max(.0525,material.roughness-geometryRoughness)','max(.0525,material.clearcoatRoughness-geometryRoughness)','(1.-foldWeight)*')+'}'
-    :response('material.roughness','material.clearcoatRoughness')
+    :'if(polishCards[0].w>0.){'+response('material.roughness','material.clearcoatRoughness')+'}'
   const cards={value:Array.from({length:fingers?18:12},()=>new Vector4())}
   const plane={value:new Vector4(0,0,0,0)}
   const basePrograms=new WeakMap()
@@ -92,10 +92,10 @@ export function enamelLight({fingers=false}={}){
     // A tall window catches the steeper forward-facing nails on a heel
     // lift. Share the existing reflection cards, with no extra samples.
     const portrait=look.realisticShading?.nailWindow??0
-    const power=(valid(look.polishPower,0,200,0)+.4*portrait)*.01*2**valid(look.exposure,-8,8,0)
+    const power=look.light==='none'?0:(valid(look.polishPower,0,200,0)+.4*portrait)*.01*2**valid(look.exposure,-8,8,0)
     // A finger already uses the film program. Keep its uniform set stable
     // at zero power, or a cached variant can restore a stale lamp array.
-    const needed=fingers||power>0
+    const needed=fingers||power>0||look.light==='none'&&enabled
     if(enabled!==needed){
       enabled=needed
       for(const {enamel,film} of plates){

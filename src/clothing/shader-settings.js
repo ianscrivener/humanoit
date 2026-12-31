@@ -1,5 +1,7 @@
 // These are preview materials. Their controls have no effect on the mechanical
 // fabric, its rest length, or its contacts.
+import {storedMap} from './stored-maps.js'
+
 const presets={
   hosiery:['Sheer knit','#241f2b',.78,.64],
   silk:['Silk hosiery','#4d414a',.7,.53],
@@ -24,6 +26,8 @@ const textiles={
   washedTwill:{pitch:.62,relief:.56,contrast:.31,variation:.53,sheen:.16,nap:.21}
 }
 export const isTextile=shader=>Object.hasOwn(textiles,shader)
+// Fabrics drawn so that light passes, whatever their opacity says.
+export const isSheer=shader=>['hosiery','silk','lace'].includes(shader)
 export const shaderOptions=Object.entries(presets).map(([key,[label]])=>[key,label])
 const num=(key,label,value,max=1,step=.001,min=0,unit='')=>({key,label,default:value,min,max,step,type:'number',unit})
 const color=(key,label,value)=>({key,label,type:'color',default:value})
@@ -151,11 +155,12 @@ export function materialControls(shader,knitVersion){
 }
 export function shaderDefaults(shader){return {...(defaults.get(shader)||defaults.get('woven'))}}
 function valid(field,value){
+  if(field.type==='texture'&&storedMap(field.key,value))return true
   switch(field.type){
     case 'color':return typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value)
     case 'number':return Number.isFinite(value)
     case 'boolean':return typeof value==='boolean'
-    case 'texture':return typeof value==='string'&&(value===''||(value.length<=1500000&&/^data:image\/(?:png|webp|jpeg);base64,[a-zA-Z0-9+/]+={0,2}$/.test(value)))
+    case 'texture':return typeof value==='string'&&(value===''||(value.length<=24e6&&/^data:image\/(?:png|webp|jpeg);base64,[a-zA-Z0-9+/]+={0,2}$/.test(value)))
   }
 }
 export function normalizeMaterial(input,fallback='woven'){

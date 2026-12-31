@@ -1,12 +1,27 @@
 import assert from 'node:assert/strict'
-import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises'
+import {createHash} from 'node:crypto'
+import {readFileSync,readdirSync} from 'node:fs'
+import {mkdir,mkdtemp,readFile,readdir,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import test from 'node:test'
+import {installManagedPython,pythonTargets,version} from '../../services/managed-python.mjs'
 import {
   hairPython,hairPythonDownloadBytes,hairPythonSupported,hairPythonUnsupportedReason,
   installHairPython,supportsHairCuda
 } from '../../services/safe-hair-python.mjs'
+
+async function sandbox(t){
+  const home=await mkdtemp(join(tmpdir(),'hair bootstrap '))
+  const previous=process.env.HUMANOIT_HOME
+  process.env.HUMANOIT_HOME=home
+  t.after(()=>{
+    if(previous===undefined)delete process.env.HUMANOIT_HOME
+    else process.env.HUMANOIT_HOME=previous
+    return rm(home,{recursive:true,force:true})
+  })
+  return home
+}
 
 test('Hair setup uses only the private environment and supported OS and CPU combinations',()=>{
   const home=join(tmpdir(),'Application Support','Humanoit Hair')
@@ -62,22 +77,27 @@ test('per-target wheels use exact SHA-256 pins and source URLs and contain every
 test('hair setup distinguishes blocked downloads from storage failures without exposing private details',{
   skip:!hairPythonSupported()
 },async t=>{
-  const home=await mkdtemp(join(tmpdir(),'hair bootstrap '))
-  t.after(()=>rm(home,{recursive:true,force:true}))
+  const home=await sandbox(t)
   const request=t.mock.method(globalThis,'fetch',async()=>{throw new TypeError('private proxy address')})
   await assert.rejects(installHairPython(home),error=>{
     assert.match(error.message,/github\.com and release-assets\.githubusercontent\.com/)
     assert.doesNotMatch(error.message,/private proxy|disk space/)
+    assert.ok(!error.message.includes(home))
+    assert.ok(error.message.includes(join('HUMANOIT_HOME','Tools','uv-'+version)))
+    assert.ok(error.message.includes('https://github.com/astral-sh/uv/releases/download/'+version+'/'))
     return true
   })
   request.mock.mockImplementation(async()=>new Response(null,{status:403}))
-  await assert.rejects(installHairPython(home),/HTTP 403/)
+  await assert.rejects(installHairPython(home),error=>{
+    assert.match(error.message,/HTTP 403/)
+    assert.ok(error.message.includes(request.mock.calls[0].arguments[0]))
+    return true
+  })
   assert.deepEqual(await readdir(join(home,'env')),[])
 })
 
 test('a truncated installer is rejected before execution and leaves existing data intact',async t=>{
-  const home=await mkdtemp(join(tmpdir(),'hair bootstrap '))
-  t.after(()=>rm(home,{recursive:true,force:true}))
+  const home=await sandbox(t)
   const fixture=join(home,'original')
   await writeFile(fixture,'keep')
   const calls=[]
@@ -92,4 +112,51 @@ test('a truncated installer is rejected before execution and leaves existing dat
     assert.match(calls[0],/^https:\/\/github.com\/astral-sh\/uv\/releases\/download\//)
     assert.deepEqual(await readdir(join(home,'env')),[])
   }
+})
+
+const platform=process.platform+'-'+process.arch
+test('manual installer rejects wrong bytes and links, then stages only the verified copy without a download',{
+  skip:!pythonTargets[platform]
+},async t=>{
+  const home=await sandbox(t)
+  const target=pythonTargets[platform],bytes=Buffer.from('synthetic archive')
+  // Only replace pins in this test process. Stop before running tar.
+  pythonTargets[platform]={...target,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}
+  t.after(()=>{pythonTargets[platform]=target})
+  const folder=join(home,'Tools','uv-'+version),file=join(folder,target.archive)
+  await mkdir(folder,{recursive:true})
+  const request=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected download')})
+  const stages=[]
+  const setup=()=>installManagedPython(home,{progress({message}){
+    stages.push(message)
+    if(message==='Unpacking the Python installer'){
+      const env=join(home,'env'),[work]=readdirSync(env)
+      assert.deepEqual(readFileSync(join(env,work,target.archive)),bytes)
+      throw Error('verified test copy')
+    }
+  }})
+  await writeFile(file,'short')
+  await assert.rejects(setup(),/Unexpected Python installer size/)
+  const corrupt=Buffer.alloc(bytes.length)
+  await writeFile(file,corrupt)
+  await assert.rejects(setup(),error=>{
+    assert.match(error.message,/integrity check/)
+    assert.ok(!error.message.includes(home))
+    return true
+  })
+  assert.deepEqual(await readFile(file),corrupt)
+  await rm(file)
+  if(process.platform!=='win32'){
+    const elsewhere=join(home,'outside')
+    await writeFile(elsewhere,bytes)
+    await symlink(elsewhere,file)
+    await assert.rejects(setup(),/regular file/)
+    await rm(file)
+  }
+  assert.ok(stages.every(message=>message==='Checking the local Python installer'))
+  await writeFile(file,bytes)
+  await assert.rejects(setup(),/verified test copy/)
+  assert.deepEqual(await readFile(file),bytes)
+  assert.deepEqual(await readdir(join(home,'env')),[])
+  assert.equal(request.mock.callCount(),0)
 })

@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto'
 import {lstatSync,mkdirSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs'
 import {dirname} from 'node:path'
+import zhCN from '../src/app/i18n/companion-approval.zh-CN.json' with {type:'json'}
 
 const secret=()=>randomBytes(32).toString('base64url')
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
@@ -127,16 +128,27 @@ export function connectPage(res,query,origins,grants,projects=false){
   // restricted to UUID/base64url characters. The URL never carries a grant.
   page(res,`<h1>Allow this editor to connect?</h1>
 <code>${origin}</code>
-<p>This site can bake cloth and voice, process hair locally, send prompts to a motion provider on this computer and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google, Meshy or Tripo and incur charges.${projects?' It can also list, read and save projects and exports in the Projects folder set for Companion.':''}</p>
+<p id="capabilities">This site can bake cloth and voice, process hair locally, send prompts to a motion provider on this computer and change your provider settings. It can read verified character packages and install models or hair software. AI tools can send images to Google, Meshy or Tripo and incur charges.${projects?' It can also list, read and save projects and exports in the Projects folder set for Companion.':''}</p>
 <p role="status">Only allow a site you trust. ${remember?'This browser can reconnect after Companion restarts until you choose Disconnect in Humanoit.':'Access ends when you disconnect, quit Companion or the temporary session expires.'}</p>
 <footer><button id="cancel">Cancel</button><button id="allow">Allow connection</button></footer>`,`
 const allow=document.querySelector('#allow')
+const cancel=document.querySelector('#cancel')
 const statusText=document.querySelector('[role=status]')
 const editor=window.opener
-document.querySelector('#cancel').onclick=()=>window.close()
+const copy=new URLSearchParams(location.hash.slice(1)).get('lang')==='zh-CN'
+  ? ${JSON.stringify(zhCN).replaceAll('<','\\u003c')} : null
+if(copy){
+  document.documentElement.lang='zh-CN'
+  document.querySelector('h1').textContent=copy.title
+  document.querySelector('#capabilities').textContent=copy.capabilities+(${projects}?copy.projects:'')
+  statusText.textContent=copy.trust+(${remember}?copy.remember:copy.temporary)
+  cancel.textContent=copy.cancel
+  allow.textContent=copy.allow
+}
+cancel.onclick=()=>window.close()
 function retry(){
   allow.disabled=true
-  statusText.textContent='Return to the editor and choose Connect again.'
+  statusText.textContent=copy?.retry??'Return to the editor and choose Connect again.'
 }
 if(!editor||editor.closed)retry()
 allow.onclick=async event=>{

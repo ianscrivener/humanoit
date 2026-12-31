@@ -541,7 +541,7 @@ export function hairPanel(ctx,colors){
       ['game','Game pack · ZIP',gameDescription()],
       ['live','Runtime data','Fitted fibers, motion rig, cards, texture maps and bindings in a ZIP.'],
       ['glb','Hair cards · GLB','Static cards with fitted tips, coverage and color in portrait space.'],
-      ['abc','Unreal groom · ABC','Guides and fibers in centimeters. Bind to the target head in Unreal.'],
+      ['abc','Unreal groom · ABC','Fitted guides and fibers in centimeters; detailed fibers retain 47 samples, source and guide IDs. Bind to the target head in Unreal.'],
       ['motion','Bake shake · 3 sec','90 frames of guide positions at 30 fps, with the current wind.']
     ]){
       const hint=info(desc)

@@ -1,3 +1,4 @@
+import {translate} from './i18n/engine.js'
 import {directLibrary,readLibraryObject} from '../platform/library-cache.js'
 import {attr,button,choose,div,h,icon,info,pressed,span,titleRow,toggle,tool} from './ui.js'
 import {stateFor} from './runtime.js'
@@ -148,7 +149,7 @@ export function faceLibrary(ctx){
       ['Update from current face'+suffix,'Save',()=>update(row,local,scope)],
       ['Rename face'+suffix,'FileText',()=>nameFace(null,row.name,row,local)],
       ['Remove face'+suffix,'Trash2',async()=>{
-        if(!window.confirm('Remove “'+row.name+'” from '+scope+'? The active face and saved copies will stay unchanged.'))return
+        if(!window.confirm(translate('Remove “'+row.name+'” from '+scope+'? The active face and saved copies will stay unchanged.')))return
         try{
           if(local)projectEdit(rows.filter(x=>x.id!==row.id))
           else{await removeFace(row.id);if(list.isConnected)ctx.panel(true)}

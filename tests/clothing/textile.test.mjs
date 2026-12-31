@@ -1,3 +1,4 @@
+import {pngTexture} from './texture-fixture.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
@@ -12,7 +13,7 @@ hooks.deregister()
 
 test('optical textile changes preserve local maps, dye, cut and mechanical settings across saves',()=>{
   const w=createWardrobe()
-  const map='data:image/png;base64,AA=='
+  const map=pngTexture(1,1)
   for(const type of ['dress','skirt','custom']){
     const item=addGarment(w,type)
     const defaults=structuredClone(item.regions),pattern=structuredClone(item.pattern)

@@ -193,16 +193,21 @@ test('VRM offsets straighten each fitted limb, flatten nails and turn feet forwa
   }
 })
 
-function checkSpeech(binds){
-  for(const emotion of ['surprised','happy','relaxed','angry','sad']){
-    for(const vowel of ['aa','ih','ou','ee','oh']){
-      const weights=new Map()
-      for(const {target,weight} of [...binds(emotion),...binds(vowel)]){
-        weights.set(target,(weights.get(target)??0)+weight)
-        assert.ok(weights.get(target)<=1,emotion+' + '+vowel+' overdrives '+target)
-      }
+function checkExpressions(json,groups,fullWeight){
+  const used=new Set()
+  assert.equal(groups.length,51+17)
+  for(const [name,binds] of groups){
+    assert.equal(binds.length,2,name)
+    for(const {node,mesh,index,weight} of binds){
+      const id=mesh??json.nodes[node].mesh
+      const key=id+'/'+index
+      assert.ok(!used.has(key),name+' shares '+key)
+      used.add(key)
+      assert.equal(json.meshes[id].extras.targetNames[index],name)
+      assert.equal(weight,fullWeight)
     }
   }
+  for(const name of expressionNames)assert.ok(groups.some(([key])=>key===name),name)
 }
 
 async function avatar(t,version,scale){
@@ -218,12 +223,20 @@ async function avatar(t,version,scale){
     const attribute=skin.attributes[key]
     skin.setAttribute(key,new attribute.constructor(Array(3).fill([...attribute.array]).flat(),4))
   }
+  const shapes={
+    mouthStretchLeft:[0,0,0,1,0,0,0,0,0],
+    mouthStretchRight:[0,0,0,0,0,0,-1,0,0],
+    mouthPucker:[0,0,1,0,1,0,0,0,1],
+    mouthFunnel:[0,0,0,0,0,0,0,1,0]
+  }
   skin.morphAttributes.position=expressionNames.map(name=>Object.assign(
-    new Float32BufferAttribute([.25,.125,.5,0,0,0,0,0,0],3),{name}))
+    new Float32BufferAttribute(shapes[name]??[.25,.125,.5,0,0,0,0,0,0],3),{name}))
+  skin.morphAttributes.normal=skin.morphAttributes.position.map(a=>a.clone())
   mesh.updateMorphTargets()
   const eye=mesh.clone()
   eye.geometry=skin.clone()
   eye.geometry.morphAttributes.position.reverse()
+  eye.geometry.morphAttributes.normal.reverse()
   eye.updateMorphTargets()
   out.add(eye)
   out.attach(stud)
@@ -240,6 +253,7 @@ async function avatar(t,version,scale){
   const bytes=new Uint8Array(await new GLTFExporter().parseAsync(out,{binary:true,trs:true}))
   const {json,bin}=chunks(finish(compactGlb(bytes)))
   assert.equal(json.animations,undefined)
+  assert.equal(json.buffers[0].byteLength,bin.byteLength)
   assert.equal(json.nodes.find(node=>node.extras?.ultrahuman).extras.ultrahuman.bind,'T')
   const {joints,inverseBindMatrices}=json.skins[0]
   assert.equal(joints.length,52)
@@ -260,10 +274,35 @@ async function avatar(t,version,scale){
     assert.equal('TANGENT' in p.attributes,version==='0.0')
     assert.ok(p.targets.every(target=>!('TANGENT' in target)))
     assert.equal(data(p.attributes.NORMAL)[2],sign)
-    const id=p.targets[0].POSITION
+    const names=mesh.extras.targetNames
+    assert.equal(p.targets.length,names.length)
+    assert.equal(mesh.weights.length,names.length)
+    assert.ok(mesh.weights.every(w=>w===0))
+    const target=name=>p.targets[names.indexOf(name)]
+    const id=target('jawOpen').POSITION
     assert.equal(json.accessors[id].sparse.count,1)
     assert.deepEqual([...data(id)],[x/4,scale/8,x/2])
     assert.equal(Math.abs(json.accessors[id][sign<0?'min':'max'][0]),scale/4)
+    // The stretched vowels combine three sparse inputs into a dense target.
+    // The two meshes have opposite capture channel order.
+    for(const [name,jaw,left,right] of [
+      ['aa',.85,[0,0,0],[0,0,0]],['ih',.15,[.55,0,0],[-.55,0,0]],
+      ['ee',.32,[.75,0,0],[-.75,0,0]],['ou',.12,[0,.9,0],[0,0,.9]],
+      ['oh',.45,[0,0,0],[0,.85,0]]
+    ])for(const attr of ['POSITION','NORMAL']){
+      const index=target(name)[attr],a=json.accessors[index],s=a.sparse
+      const actual=new Float32Array(9)
+      if(s){
+        const ids=json.bufferViews[s.indices.bufferView]
+        const rows=new Uint16Array(bin.buffer,bin.byteOffset+ids.byteOffset,s.count)
+        rows.forEach((r,i)=>actual.set(data(index).subarray(3*i,3*i+3),3*r))
+      }else actual.set(data(index))
+      const expected=[jaw/4,jaw/8,jaw/2+(name==='ou'?.9:0),...left,...right]
+      expected.forEach((v,i)=>{
+        const factor=(attr==='POSITION'?scale:1)*(i%3===1?1:sign)
+        assert.ok(Math.abs(v*factor-actual[i])<1e-6,name+' '+attr+' '+i)
+      })
+    }
   }
   return json
 }
@@ -278,13 +317,8 @@ test('VRM 1.0 maps the normalized game rig and per-node capture channels',async 
   assert.equal(json.nodes[humanoid.humanBones.leftThumbMetacarpal.node].name,'LeftThumbMetacarpal')
   assert.equal(lookAt.type,'expression')
   assert.equal(Object.keys(expressions.custom).length,51)
-  checkSpeech(name=>expressions.preset[name].morphTargetBinds.map(({node,index,weight})=>({target:[node,index].join('/'),weight})))
-  const blink=expressions.preset.blinkLeft.morphTargetBinds
-  assert.equal(blink.length,2)
-  for(const {node,index,weight} of blink){
-    assert.equal(json.meshes[json.nodes[node].mesh].extras.targetNames[index],'eyeBlinkLeft')
-    assert.equal(weight,1)
-  }
+  checkExpressions(json,Object.entries({...expressions.preset,...expressions.custom})
+    .map(([name,e])=>[name,e.morphTargetBinds]),1)
 })
 
 test('VRM 0.0 rotates base and sparse targets, remaps thumbs and uses per-mesh weights',async t=>{
@@ -294,13 +328,9 @@ test('VRM 0.0 rotates base and sparse targets, remaps thumbs and uses per-mesh w
   assert.equal(meta.licenseName,'Redistribution_Prohibited')
   assert.equal(humanoid.humanBones.length,52)
   assert.equal(json.nodes[humanoid.humanBones.find(x=>x.bone==='rightThumbIntermediate').node].name,'RightThumbProximal')
-  checkSpeech(name=>blendShapeMaster.blendShapeGroups.find(g=>g.name===name).binds.map(
-    ({mesh,index,weight})=>({target:[mesh,index].join('/'),weight:weight/100})))
-  const aa=blendShapeMaster.blendShapeGroups.find(g=>g.presetName==='a')
-  assert.equal(aa.binds.length,2)
-  for(const {mesh,index,weight} of aa.binds){
-    assert.equal(json.meshes[mesh].extras.targetNames[index],'jawOpen')
-    assert.equal(weight,85)
+  checkExpressions(json,blendShapeMaster.blendShapeGroups.map(g=>[g.name,g.binds]),100)
+  for(const [name,preset] of Object.entries({aa:'a',ih:'i',ou:'u',ee:'e',oh:'o'})){
+    assert.equal(blendShapeMaster.blendShapeGroups.find(g=>g.name===name).presetName,preset)
   }
   assert.equal(materialProperties.length,json.materials.length)
   assert.ok(materialProperties.every(m=>m.shader==='VRM_USE_GLTFSHADER'))

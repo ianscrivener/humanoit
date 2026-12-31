@@ -7,6 +7,7 @@ import {lipProfiles,lipSection,limitLipProfiles} from './lip-shape.js'
 import {supportControls} from './support.js'
 import {structure} from './jaw.js'
 import {ocularControls} from './ocular.js'
+import {proportionControls} from './proportions.js'
 import {HEAD,JOINTS} from './archive.js'
 
 const shapes={
@@ -124,6 +125,8 @@ for(const [region,rows] of Object.entries(supportControls)){
   anatomy[region]=rows.map(([id,label])=>({id,label,frame:region==='Skeleton',
     paired:['archCant','archYaw','archAdvance','maxillaAdvance','maxillaLift','maxillaPitch','mandibleAdvance','chinShift','pivotHeight','pivotDepth','openingGlide','sideGlide'].includes(id)}))
 }
+// Whole-head proportions are set by hand. The reference solver leaves them alone.
+anatomy['Head shape']=proportionControls.map(([id,label])=>({id,label,structural:true,manual:true}))
 anatomy.Brows.unshift(...[
   ['browInnerY','Inner lift'],['browOuterY','Outer lift'],['browPeakY','Brow lift / lower'],['browSpan','Lateral movement']
 ].map(([id,label])=>({id,label})))

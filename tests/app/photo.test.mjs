@@ -113,3 +113,35 @@ test('transparent output skips the backdrop and ordinary moods keep their gradie
   photo(ctx)
   assert.deepEqual(calls.map(c=>c[0]),['image','gradient','image','gradient','image'])
 })
+
+test('native imported background appears once and is hidden and restored for transparent captures',t=>{
+  const {ctx,calls}=scene(t),sky={isTexture:true}
+  ctx.stage.scene={background:sky,environment:sky}
+  let expected=sky
+  ctx.stage.render=()=>assert.equal(ctx.stage.scene.background,expected)
+  photo(ctx)
+  assert.deepEqual(calls,[['image',0,0,360,640]])
+  expected=null
+  photo(ctx,Infinity,false,true)
+  assert.equal(ctx.stage.scene.background,sky)
+  assert.equal(ctx.stage.scene.environment,sky)
+  ctx.stage.render=()=>{throw Error('failed')}
+  assert.throws(()=>photo(ctx,Infinity,false,true),/failed/)
+  assert.equal(ctx.stage.scene.background,sky)
+})
+
+test('graphics recovery uses the ordinary backdrop for opaque stills and retains the imported scene',t=>{
+  const {ctx,calls}=scene(t),sky={isTexture:true}
+  ctx.stage.scene={background:sky,environment:sky}
+  ctx.stage.safeGraphics=true
+  ctx.stage.render=()=>{
+    assert.equal(ctx.stage.scene.background,null)
+    assert.equal(ctx.stage.scene.environment,sky)
+  }
+  photo(ctx)
+  assert.deepEqual(calls.map(c=>c[0]),['#123AbC','image'])
+  assert.equal(ctx.stage.scene.background,sky)
+  ctx.stage.render=()=>{throw Error('failed')}
+  assert.throws(()=>photo(ctx),/failed/)
+  assert.equal(ctx.stage.scene.background,sky)
+})

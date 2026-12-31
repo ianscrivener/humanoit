@@ -30,7 +30,7 @@ export function pages(ctx){
     Hair:['Hairstyle','Brows & lashes'],
     Hands:['Shape','Pose','Measure'],Feet:['Shape','Pose','Measure'],
     Style:epic?['Skin','Makeup','Materials','Textures','Scene']:['Skin','Scene'],
-    Clothing:epic?['Outfit','Library']:['Outfit'],
+    Clothing:epic?['Outfit','Accessories','Library']:['Outfit'],
     Dynamics:['Load','Ring','Probe','Material'],Animation:['Library','Voice','Contacts','Bake'],
     Pose:epic?['Preview','Posture','Motion','Skeleton','Rigging']:['Preview','Skeleton']
   }
@@ -99,8 +99,9 @@ export function shell(ctx){
   const quick=div('quick-pose')
   const status=div('stage-status')
   const toast=attr(div('toast'),{role:'status','aria-live':'polite'})
-  const busy=div('busy');busy.hidden=true
-  const viewport=div('viewport',host,gizmo.root,comparison,quick,status,diagnostics.panel,toast,busy)
+  const busy=attr(div('busy'),{role:'status','aria-live':'polite'});busy.hidden=true
+  const reflections=attr(div('reflection-status'),{role:'status','aria-live':'polite'});reflections.hidden=true
+  const viewport=div('viewport',host,gizmo.root,comparison,quick,status,diagnostics.panel,toast,busy,reflections)
   stage.append(top,viewport)
   const preview=previewToolbar(ctx,stage,viewport,host,rack)
   const {finder,references,bar}=preview
@@ -162,7 +163,7 @@ export function shell(ctx){
     const switcher=list.length>1&&choose(ctx.tab+' tools',list,ctx.sub,key=>ctx.switchSub(key),'subtabs'+(list.length>5?' dense':''))
     const fields=div('fields')
     const bodyTools={Params:bodyParams,Blend:bodyBlend,Measure:surveyPanel,Sculpt:customBody}
-    const fn={Dynamics:()=>ctx.dynamics.panel(),Animation:()=>ctx.motion.panel(),Body:bodyTools[ctx.sub],Face:headPanel,Eyes:eyePanel,Hair:stylePanel,Hands:partsPanel,Feet:partsPanel,Pose:posePanel,Style:stylePanel,Clothing:stylePanel}[ctx.tab]
+    const fn={Dynamics:()=>ctx.dynamics.panel(),Animation:()=>ctx.motion.panel(),Body:bodyTools[ctx.sub],Face:headPanel,Eyes:eyePanel,Hair:stylePanel,Hands:partsPanel,Feet:partsPanel,Pose:posePanel,Style:stylePanel,Clothing:ctx.sub==='Accessories'?()=>ctx.workshop.panel():stylePanel}[ctx.tab]
     const rigPage=ctx.tab==='Pose'&&ctx.sub==='Rigging'
     const locked=blocksRigEdit(ctx.s,ctx.tab,ctx.sub)
     reset.hidden=ctx.tab==='Animation'||rigPage||isRigged(ctx.s)&&['Body','Eyes','Face','Hands','Feet'].includes(ctx.tab)
@@ -290,5 +291,5 @@ export function shell(ctx){
     preview.update()
     pressed(fullscreen,root.classList.contains('maximized'))
   }
-  return {root,preview,diagnostics,finder,references,stage,host,layout,nav,editor,gallery,showTool,bar,header,toast,busy,tabsUI,panel,library,update,updateView}
+  return {root,preview,diagnostics,finder,references,stage,host,layout,nav,editor,gallery,showTool,bar,header,toast,busy,reflections,tabsUI,panel,library,update,updateView}
 }

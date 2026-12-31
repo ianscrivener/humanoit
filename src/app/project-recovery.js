@@ -1,4 +1,5 @@
 import {unzipSync,strFromU8} from 'fflate'
+import {projectArchiveBudget,projectArchiveLimit} from '../platform/project-file.js'
 import {recoverSources} from './legacy-project.js'
 import {fingerprint} from '../state/source.js'
 import {button,div,h,info,readFile} from './ui.js'
@@ -6,11 +7,11 @@ import {button,div,h,info,readFile} from './ui.js'
 // Only read a sibling explicitly selected by the user. Validate the original
 // rig signature, neutral settings and every attachment before using its data.
 export async function recoverBundle(project,files,bytes){
-  let total=0
+  const budget=projectArchiveBudget(bytes)
   const parts=unzipSync(bytes,{filter:f=>{
     if(f.name!=='project.json'&&!/^assets\/[0-9a-f]{64}$/.test(f.name))return false
-    total+=f.originalSize
-    if(total>350e6||f.name==='project.json'&&f.originalSize>2700000)throw Error('Rigged copy exceeds the project size limit.')
+    budget(f)
+    if(f.name==='project.json'&&f.originalSize>2700000)throw Error('Rigged copy exceeds the project size limit.')
     return true
   }})
   if(!parts['project.json'])throw Error('Choose a bundled rigged project.')
@@ -36,7 +37,7 @@ export function recoverWithCopy(project,files){
       if(!file||!dialog.open)return
       pick.disabled=true
       try{
-        if(file.size>256e6)throw Error('Choose a copy under 256 MB.')
+        if(file.size>projectArchiveLimit)throw Error('Choose a copy within the supported project archive limit.')
         const state=await recoverBundle(project,files,new Uint8Array(await file.arrayBuffer()))
         if(dialog.open){resolve(state);dialog.close()}
       }catch(error){message.textContent=error.message}

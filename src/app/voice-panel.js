@@ -5,6 +5,7 @@ import {readVoice,voiceSlot,voiceRate,voiceFps,maxVoiceBytes,maxVoiceSeconds,wav
 import {performanceFps,performanceSlot,readPerformance} from '../motion/performance-take.js'
 import {faceCapture} from './face-capture.js'
 import {characterNotice} from '../character/export-source.js'
+import {skinExportBlock} from '../clothing/own-skin.js'
 import './voice.css'
 
 const accept='audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac,.webm'
@@ -63,6 +64,8 @@ export function voiceLibrary(ctx){
     })
   }
   async function exportTake(){
+    const blocked=skinExportBlock(ctx.s.wardrobe?.items,'voice')
+    if(blocked)return ctx.error(Error(blocked))
     const studio=ctx.stage.figure.studio
     const {confirmHairExport,exportGroom,includeHairNotice}=await import('../hair-studio/export-terms.js')
     const groom=exportGroom(ctx.s.look,studio,'voice')

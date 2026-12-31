@@ -143,8 +143,12 @@ export function createDynamics(body,model){
       }
       source={...source,positions:p}
     }
+    // Skinned garments read the source matrices from `posed`. Baked motion
+    // keeps only joints and rotations, so it loses their scale, and soft-body
+    // lag applied after skinning is not followed.
+    const posed=source.skinMatrices?source:source.posed
     if(relax)source=relax(source)
-    const frame={...source,...out,localTRS:null,skinMatrices:null}
+    const frame={...source,...out,localTRS:null,skinMatrices:null,posed}
     const src=source.positions,j=source.joints
     const softness=k=>s.softness*s[k]*.0001
     pressure.fill(0)

@@ -153,8 +153,7 @@ test('reject malformed, unbounded and unsupported mesh recipes before changing a
   assert.deepEqual(createGarment('projectProp',{geometry:extra}).geometry,prop())
 })
 
-test('a project garment binds independently to two moving surfaces after reopening',async()=>{
-  const {createTailored}=await import('../../src/clothing/tailored.js')
+async function syntheticRig(){
   const {body,frame}=synthetic()
   body.jointNames.push('hand_l','upperarm_l')
   frame.joints=Float32Array.from([...frame.joints,.7,1,0,.2,1,0])
@@ -172,6 +171,33 @@ test('a project garment binds independently to two moving surfaces after reopeni
   frame.rotations=Float32Array.from(body.jointNames.flatMap(()=>[0,0,0,1]))
   frame.rest={positions:frame.positions,joints,rotations:frame.rotations}
   frame.skin={offsets:[0,1,2,3,4,5,6,7,8],jointIds:[7,7,7,7,8,8,8,8],weights:Array(8).fill(1)}
+  return {body,frame}
+}
+
+test('a rigid project prop keeps its joint rotation when reopened in a spread-arm pose',async()=>{
+  const {createTailored}=await import('../../src/clothing/tailored.js')
+  const {body,frame}=await syntheticRig()
+  const geometry={...prop(),rigid:{offset:[2,4,-3],rotation:[12,-20,30]}}
+  const item=createGarment('projectProp',{geometry})
+  const layer=createTailored(body,item)
+  layer.update(frame,item,0)
+  const before=layer.positions.slice()
+  const posed={...frame,rotations:frame.rotations.slice()}
+  new Quaternion().setFromAxisAngle(new Vector3(0,0,1),.9).toArray(posed.rotations,4*body.jointNames.indexOf('head'))
+  layer.update(posed,item,0)
+  assert.notDeepEqual(layer.positions,before)
+  const [saved]=roundtrip({items:[item],selected:item.id}).items
+  const reopened=createTailored(body,saved)
+  reopened.update(posed,saved,0)
+  assert.deepEqual(reopened.positions,layer.positions)
+  reopened.dispose()
+  layer.dispose()
+})
+
+test('a project garment binds independently to two moving surfaces after reopening',async()=>{
+  const {createTailored}=await import('../../src/clothing/tailored.js')
+  const {body,frame}=await syntheticRig()
+  const {joints}=frame
   const geometry={version:1,parts:[{region:'fabric',positions:[125,70,0,-125,70,0,125,80,15],indices:[0,1,2]}]}
   assert.throws(()=>createGarment('projectGarment',{geometry:{...geometry,anchor:'head'}}),/anchor/)
   const original=createGarment('projectGarment',{geometry,baseCoverage:'both'})

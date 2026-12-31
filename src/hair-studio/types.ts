@@ -137,7 +137,19 @@ export interface GpuPrepacked {
   xpbdSkinBinds: Float32Array;
 }
 
+/** Authored identity for static editor exports, independent of draw order. */
+export interface GroomExportIdentity {
+  guideIds: Int32Array;
+  renderGuideIds: Int32Array;
+  renderSourceIds: Uint32Array;
+  renderFollicleIds?: Uint32Array;
+  locked: boolean;
+  guideStations: number;
+  renderStations: number;
+}
+
 export interface GroomBuffers {
+  identity?: GroomExportIdentity;
   /** Total curves = guideCount + renderCount */
   guideCount: number;
   renderCount: number;

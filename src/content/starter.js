@@ -12,7 +12,7 @@ export const footsiePreset={
 }
 
 export const starter={
-  id:'humanoit-starter',revision:7,title:'Humanoit Starter',publisher:'Humanoit',
+  id:'humanoit-starter',revision:8,title:'Humanoit Starter',publisher:'Humanoit',
   dependencies:['character'],
   bodies:builtInBodies,
   hands:builtInHands,
@@ -28,6 +28,8 @@ export const starter={
     {id:'pleats',type:'skirt',name:'Knife-pleated skirt'},
     {id:'tights',type:'stocking',name:'Sheer tights'},
     {id:'garter',type:'ribbon',name:'Satin garter'},
+    // Drafted from the wearer. It takes the place of a fitted top.
+    {id:'dressShirt',type:'custom',name:'Dress shirt',slot:'top',sewn:'laceTie'},
     ...nightPresets
   ]
 }

@@ -1,3 +1,4 @@
+import {translate} from '../i18n/engine.js'
 import {includedAccessories} from '../../clothing/definitions.js'
 import {maxAccessoryBytes,parseAccessories} from '../../content/accessories.js'
 import {browserAccessories} from '../../content/accessory-library.js'
@@ -22,7 +23,7 @@ export function accessorySettings(signal){
       const pack=parseAccessories(await file.text())
       if(signal.aborted)return
       const old=library.list().find(row=>row.id===pack.id)?.pack
-      if(old&&old.version<pack.version&&!confirm('Update '+old.title+' v'+old.version+' to '+pack.title+' v'+pack.version+'?'))return
+      if(old&&old.version<pack.version&&!confirm(translate('Update '+old.title+' v'+old.version+' to '+pack.title+' v'+pack.version+'?')))return
       change(()=>{
         library.install(pack)
         return pack.title+' v'+pack.version+' installed. Open Clothing → Library.'
@@ -33,7 +34,7 @@ export function accessorySettings(signal){
     const enabled=!bundled||library.included()
     const label=bundled?(enabled?'Included':'Hidden'):'Local'
     const toggle=button(bundled?(enabled?'Hide':'Show'):'Remove',()=>{
-      if(!bundled&&!confirm('Remove '+(pack?.title||id)+' from this browser? Saved projects keep their copies.'))return
+      if(!bundled&&!confirm(translate('Remove '+(pack?.title||id)+' from this browser? Saved projects keep their copies.')))return
       change(()=>{
         if(bundled)library.showIncluded(!enabled)
         else library.remove(id)

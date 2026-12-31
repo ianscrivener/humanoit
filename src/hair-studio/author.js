@@ -1,6 +1,7 @@
 // Expand original hand-drawn paths into the same editable strand format the
 // studio uses for imported grooms. No model, source wig or project is read.
-import {CatmullRomCurve3,Vector3} from 'three'
+import {lockFrames,validSections} from './design/sections.js'
+import {Quaternion,Vector3} from 'three'
 import {random,smooth,TAU} from '../portrait/surface.js'
 import {guides,N,stride,settings,validateGroom,validLockGroupName} from './curves.js'
 import {fitDefaults,validateGroomAsset} from './import.js'
@@ -17,7 +18,7 @@ function fields(obj,keys){
 }
 const between=(v,a,b)=>Number.isFinite(v)&&v>=a&&v<=b
 
-function parse(recipe){
+export function parseLockRecipe(recipe){
   fields(recipe,['version','name','seed','color','rootColor','accent','locks'])
   const {version,name,seed=1,color='#714d38',rootColor='#322620',accent='#c39464',locks}=recipe
   check(version===1&&validLockGroupName(name),'use version 1 and a name of 1–64 characters.')
@@ -31,10 +32,11 @@ function parse(recipe){
     rows.push(lock)
   }
   for(const item of locks){
-    fields(item,['name','mirror','points','width','depth','weight','stagger','rootLength','tint','pin','variation','curled'])
-    const {points,width=18,depth=7,weight=width,stagger=8,variation=0,rootLength=0,tint=0,pin=0}=item
+    fields(item,['name','mirror','points','width','depth','weight','stagger','rootLength','tint','pin','variation','curled','scatter','sections'])
+    const {points,width=18,depth=7,weight=width,stagger=8,variation=0,rootLength=0,tint=0,pin=0,scatter=0}=item
     check(between(width,1,100)&&between(depth,1,60)&&between(weight,.01,1000),'invalid lock width, depth or weight.')
     check(between(variation,0,1),'variation must be between 0 and 1.')
+    check(between(scatter,0,40),'scatter must be 0–40 mm.')
     check(between(stagger,0,40)&&between(rootLength,0,120)&&between(tint,0,1)&&between(pin,0,1),'invalid stagger, root length, tint or pin.')
     check(Array.isArray(points)&&between(points.length,2,64),'use 2–64 points per lock.')
     const path=points.map(p=>{
@@ -45,35 +47,15 @@ function parse(recipe){
     check(between(root.length(),50,150)&&root.y>=-90,'start each path near the scalp, relative to its center in mm.')
     for(let i=1;i<path.length;i++)check(path[i].distanceTo(path[i-1])>=1,'consecutive points must be at least 1 mm apart.')
     check(item.curled===undefined||typeof item.curled==='boolean','invalid curl contact option.')
-    const lock={name:item.name,curled:item.curled,path,width,depth,weight,stagger,variation,rootLength,tint,pin}
+    const {sections}=item
+    check(sections===undefined||validSections(sections),'use increasing arc fractions in (0,1] and valid width, depth and roll.')
+    const lock={sections,name:item.name,curled:item.curled,path,width,depth,weight,stagger,variation,rootLength,tint,pin,scatter}
     add(lock)
-    if(item.mirror!==undefined)add({...lock,name:item.mirror,path:path.map(p=>new Vector3(-p.x,p.y,p.z))})
+    if(item.mirror!==undefined)add({...lock,name:item.mirror,path:path.map(p=>new Vector3(-p.x,p.y,p.z)),
+      sections:sections?.map(([u,w,d,r])=>[u,w,d,-r])})
   }
   check(rows.length<=128,'at most 128 locks including mirrors.')
   return {name,seed,color,rootColor,accent,rows}
-}
-
-// More samples near the root. Carry the previous transverse axis along
-// the curve to avoid flipping the bundle at inflection points.
-function frames(path){
-  const curve=new CatmullRomCurve3(path),length=curve.getLength()
-  check(between(length,10,3000),'path length must be 10–3000 mm.')
-  let axis
-  return Array.from({length:N},(_,j)=>{
-    const t=j/(N-1),u=t*(.6+.4*t)
-    const center=curve.getPointAt(u),tangent=curve.getTangentAt(u)
-    check(tangent.lengthSq()>.99,'degenerate path tangent.')
-    if(!axis)axis=new Vector3().crossVectors(tangent,center)
-    axis=axis.clone().addScaledVector(tangent,-axis.dot(tangent))
-    if(axis.lengthSq()<1e-8){
-      axis.set(1,0,0)
-      if(Math.abs(tangent.x)>.9)axis.set(0,0,1)
-      axis.addScaledVector(tangent,-axis.dot(tangent))
-    }
-    axis.normalize()
-    const normal=new Vector3().crossVectors(tangent,axis)
-    return {center,tangent,axis,normal,u,length}
-  })
 }
 
 // Place each follicle on a generic head ellipsoid. The editor binds the
@@ -85,14 +67,22 @@ function writeFiber(out,start,lock,stations,a,b,phase,rng){
   const v=lock.variation,frequency=5+micro*1.55
   const loose=Math.max(0,(Math.sin(micro*17+phase)-.98)*50)
   const p=new Vector3(),shift=new Vector3()
+  // Clipped hair grows from an area. Slide each fiber along its own direction
+  // around the skull, so a short lock has no common root row or cut line.
+  let turn
+  if(lock.scatter){
+    const {center}=stations[0],ahead=stations[4].center
+    turn=new Quaternion().setFromAxisAngle(new Vector3().crossVectors(center,ahead).normalize(),
+      (rng()+rng()-1)*lock.scatter/center.length())
+    a=a*1.25+(rng()-.5)*.5
+  }
   for(let j=0;j<N;j++){
-    const {center,tangent,axis,normal,u,length}=stations[j]
-    const taper=1-(.78-.47*v)*smooth(.60,1,u)
+    const {center,tangent,axis,normal,u,length,width,depth,taper}=stations[j]
     const free=smooth(0,.25,u)*Math.min(1,length/150)
     const drift=.08*free*Math.sin(9*u+phase)
     const noise=.02*free*Math.sin(21*u+micro)
-    p.copy(center).addScaledVector(axis,lock.width*(a*taper+drift+noise))
-      .addScaledVector(normal,lock.depth*(b*taper+.1*free*Math.cos(12*u+phase)-noise))
+    p.copy(center).addScaledVector(axis,width*(a*taper+drift+noise))
+      .addScaledVector(normal,depth*(b*taper+.1*free*Math.cos(12*u+phase)-noise))
       .addScaledVector(tangent,tip*smooth(.55,1,u))
     if(v&&j){
       const strength=v*smooth(0,.12,u)*Math.min(1,length/140)
@@ -101,6 +91,7 @@ function writeFiber(out,start,lock,stations,a,b,phase,rng){
         .addScaledVector(normal,lift*Math.sin(phase+micro*4+u*8))
         .addScaledVector(normal,strength*2.1*Math.cos(13*u+phase))
     }
+    if(turn)p.applyQuaternion(turn)
     if(!j){
       const r=Math.hypot(p.x/84,p.y/111,p.z/105)
       check(r>.1,'root spread crosses the center of the scalp.')
@@ -115,7 +106,7 @@ function writeFiber(out,start,lock,stations,a,b,phase,rng){
 }
 
 export function authorHair(recipe){
-  const {name,seed,color,rootColor,accent,rows}=parse(recipe)
+  const {name,seed,color,rootColor,accent,rows}=parseLockRecipe(recipe)
   const rng=random(seed)
   const src=new Float32Array(guides*stride),fibers=new Float32Array(count*stride)
   const guideLockId=new Int32Array(guides),renderLockId=new Int32Array(count)
@@ -127,7 +118,7 @@ export function authorHair(recipe){
   const total=rows.reduce((sum,l)=>sum+l.weight,0)
   let weight=0,id=0,index=0
   for(const [label,lock] of rows.entries()){
-    const stations=frames(lock.path),group={name:lock.name,guides:[]}
+    const stations=lockFrames(lock),group={name:lock.name,guides:[]}
     lockGroups.push(group)
     weight+=lock.weight
     const end=label+1+Math.round((guides-rows.length)*weight/total)

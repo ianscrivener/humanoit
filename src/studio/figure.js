@@ -30,6 +30,8 @@ import {createSurface,studioLook} from './fabric.js'
 import {inheritSource} from './material-slots.js'
 import {eyeKeys} from '../portrait/eye-settings.js'
 import {lashDefaults} from '../portrait/head-properties.js'
+import {hiddenSkin} from './hidden-skin.js'
+import {HEAD} from '../head/archive.js'
 
 // The source switch gates the whole material pass, independently of
 // slot assignment. Keep clothes, pose, camera and authored values unchanged.
@@ -84,6 +86,8 @@ export async function createFigure(body) {
   group.add(mesh)
   const portrait=body.engine==='epic'?createPortrait(body,surface.uniforms.eyeClosure.value,surface.uniforms.lashShadow):null
   const studio=portrait?hairStudio(body,portrait.group):null
+  // Before fiberShadows, which chains the earlier onBeforeRender.
+  const underCloth=hiddenSkin(mesh,HEAD)
   if(portrait)fiberShadows(mesh,portrait)
   const strandShadows=studio&&createStrandShadows(group,studio,surface)
   const skirt=body.engine==='epic'?createSkirt(body):null
@@ -97,6 +101,7 @@ export async function createFigure(body) {
   let anime,illustratedHair,eyewear
   let first=true,preview,current,split,patch,mapped=geometry,slotUVs=false
   function show(source){
+    underCloth.restore()
     mapped=contact.update(source,patch)
     mesh.geometry=neck.update(mapped,anime)
   }
@@ -201,6 +206,7 @@ export async function createFigure(body) {
   let detail,detailKey,detailRest,detailPositions,detailNormals
   let hands,handKey,handRest
   function update(m,look=studioLook,contactOnly=false){
+    underCloth.set(look.hiddenSkin,m.positions.length/3)
     surface.uniforms.shinDefinition.value=m.shinDefinition??0
     updateCalfRelief(surface.uniforms,m)
     const settings=body.engine==='epic'&&coveredFootDetail(look.footDetail,m.digits)

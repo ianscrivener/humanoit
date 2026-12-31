@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {basename,dirname,join} from 'node:path'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
-import {confirmTerms,defaultHome,insideCheckout,install,parseArgs,plan,realHome,setEnvValue} from '../../scripts/local-setup.mjs'
+import {confirmTerms,defaultHome,facePins,installFaces,insideCheckout,install,parseArgs,plan,realHome,setEnvValue} from '../../scripts/local-setup.mjs'
 import {loadIsolated} from '../../scripts/character-runtime/isolated.mjs'
 import {mountMaterials} from '../../scripts/character-runtime/material-routes.mjs'
 import {maskNames} from '../../src/portrait/mask-source.js'
@@ -181,4 +181,49 @@ test('setup refuses the checkout under another name',async t=>{
     assert.equal(run.status,1)
     assert.match(run.stderr,/outside the checkout/)
   }
+})
+
+test('face setup is opt-in and requires the library terms even with --yes',async()=>{
+  assert.equal(parseArgs([]).facesOnly,undefined)
+  const options=parseArgs(['--faces-only','--yes'])
+  assert.equal(options.facesOnly,true)
+  const seen=[]
+  await assert.rejects(confirmTerms({...options,log:text=>seen.push(text)}),/--accept-terms/)
+  assert.match(seen[0],/licenses\/index.html#library/)
+  const {webObjects}=await import('../../services/feature-objects.mjs')
+  assert.equal(facePins.length,5) // Two manifests, two recipes and Lexi's portrait.
+  for(const pin of facePins)assert.equal(webObjects.get('library/'+pin.sha256)?.bytes,pin.bytes)
+})
+
+test('face setup supplies the local reader, reuses verified objects and rejects corrupt transfers',async t=>{
+  const {webObjects}=await import('../../services/feature-objects.mjs')
+  const {localObjects}=await import('../../services/library-preview.mjs')
+  const home=await mkdtemp(join(await realpath(tmpdir()),'humanoit-faces-'))
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const dir=join(home,'PrivateAssets','Library')
+  const data=Buffer.from('synthetic face'),pin={bytes:data.length,sha256:sha(data)}
+  const key='library/'+pin.sha256
+  webObjects.set(key,pin)
+  t.after(()=>webObjects.delete(key))
+  const read=()=>localObjects(home)(key,'GET').response
+  const setup=()=>installFaces({home,pins:[pin]})
+  await assert.rejects(setup(),/Run npm run setup:local/)
+  await mkdir(dir,{recursive:true})
+  await assert.rejects(read(),{code:'ENOENT'})
+  let corrupt=true
+  const request=t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(String(url),'https://humanoit.dev/'+key)
+    return new Response(corrupt?Buffer.alloc(pin.bytes):data)
+  })
+  await assert.rejects(setup(),/verification failed/)
+  assert.deepEqual(await readdir(dir),[])
+  corrupt=false
+  await setup()
+  await setup()
+  assert.equal(request.mock.callCount(),2)
+  assert.deepEqual(Buffer.from(await (await read()).arrayBuffer()),data)
+  await writeFile(join(dir,pin.sha256),'broken')
+  await setup()
+  assert.equal(request.mock.callCount(),3)
+  assert.deepEqual(Buffer.from(await (await read()).arrayBuffer()),data)
 })

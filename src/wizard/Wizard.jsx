@@ -1,3 +1,4 @@
+import {translate} from '../app/i18n/engine.js'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
 import {Activity,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react'
@@ -70,7 +71,7 @@ function Wizard({ctx,close}){
   }
   const submit=event=>act(event).catch(()=>{})
   function replace(){
-    if(confirm('Clear this wizard and its private attachments? Saved editor projects and exported files stay on disk.'))
+    if(confirm(translate('Clear this wizard and its private attachments? Saved editor projects and exported files stay on disk.')))
       submit({type:'new'})
   }
   const props={state,busy,act,imageUrl,downloadScan,notify}

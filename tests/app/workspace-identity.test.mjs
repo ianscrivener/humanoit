@@ -43,6 +43,21 @@ test('history state wins for this tab and folder identity never follows a moved 
   assert.equal(workspaceFileTarget({file:projectB.file},undefined),null)
 })
 
+test('a local server record without a folder ID reopens after a reload',()=>{
+  const tab=storage(),file='Local.humanoit'
+  const expected={file,folderId:undefined}
+  rememberTabWorkspace({file,folderId:undefined},tab)
+
+  const stored=readTabWorkspace(null,tab)
+  assert.deepEqual(workspaceFileTarget(stored,undefined,{source:'local'}),expected)
+  const fromHistory=readTabWorkspace({workspace:{file,folderId:undefined}},storage())
+  assert.deepEqual(workspaceFileTarget(fromHistory,undefined,{source:'local'}),expected)
+
+  for(const source of [null,'browser','companion'])
+    assert.equal(workspaceFileTarget(stored,undefined,{source}),null)
+  assert.equal(workspaceFileTarget({file,folderId:'folder-a'},undefined,{source:'local'}),null)
+})
+
 test('a browser-wide saved project is not automatic startup state',()=>{
   const records=[{id:'global-last-save'},{id:'tab-owned-save'}]
   assert.equal(tabSavedProject(null,records),null)

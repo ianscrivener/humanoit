@@ -154,6 +154,7 @@ export default {
     qualifiers:['Proportions','Brows','Brow muscles','Eye shape','Nose','Cheeks','Mouth','Jaw and chin','Ears'],
     restore:{pattern:/^Restore (.+) to starting point$/,render:label=>'将'+label+'恢复到初始状态'},
     templates:[
+      [/^Local connection · Port (\d+)$/, '本地连接 · 端口 $1'],
       [/^Mode (\d+)$/, '模式 $1'],
       [/^Export (.+)$/, '导出 $1'],
       [/^Save changes to “(.+)” before continuing\?$/, '继续之前是否保存对“$1”的更改？'],

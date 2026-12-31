@@ -21,6 +21,8 @@ For a layered style, trace the fringe, side sweeps and ends separately in both v
 3. Set opacity near 50%. Hide and show the photo to check the hairline. Check where each crest sits relative to the eyes, then the angle at which the hair turns toward the temple. A matching outline can still hide a different comb direction.
 4. Choose **Save front**. Turn to the other view, align its photo and choose **Save profile**. Click **Front** or **Profile** to recall that camera and overlay. The refresh icon updates a slot and × clears it. The photo stays in the current editor session. It does not enter the project, thumbnail, export or generation service.
 
+Hair Studio removes photo metadata such as EXIF, XMP and comments from references before explicit cloud generation with Nano Banana or Meshy. It preserves compressed pixels and color information where possible, and applies EXIF rotations or mirroring to a lossless PNG when needed. The preview and direct, local SAFE-Hair fitting continue to use the original image; no file on disk is edited. References are checked before reading the full payload or starting a browser decoder: PNG or JPEG, at most 19 MB, 48 megapixels and 16,384 px per side, with readable dimensions in the first MiB. A rotated reference that exceeds the provider's size limit after normalization needs a smaller image.
+
 When generating from a portrait, **Use portrait colors** appears during review if the solver has enough color information. It starts off. Toggle it to compare the suggested hair and root colors before applying. Some results also include an accent. Strong colored lighting can resemble a dye or root transition. Review the result under your character’s lights. See [Companion setup](companion.md#optional-models-and-solvers) for the local solver.
 
 To reuse an existing look, apply a library hairstyle with **Detailed strands** before opening **Generate**. In the new portrait’s review, enable **Use current finish**. This copies global strand thickness, gloss, shading, tip fullness, hairline softness and colors. Combine it with **Use portrait colors** to prefer the new photo’s pigment and root pattern. The new cut keeps its own curves, trim and motion. Hand-painted locks and group selections belong to the original curves.
@@ -85,6 +87,14 @@ The local editor reads **Projects/Hairstyles**. Reopen the library after adding 
 A standalone `.hair` also works. Its optional JPEG must be at most 512,000 bytes. The editor loads each archive when you select it. Editing the character or saving a browser copy leaves the workspace file untouched. Styles carry the hair settings. The receiving project retains its own lights and camera.
 
 Use a current editor for files with saved groups and newer brush operations. Keep private or restricted hairstyles and thumbnails in your own workspace and follow the terms of the source assets.
+
+## Export scalp groom curves
+
+The editor's static **Alembic** export uses the fitted and trimmed hairstyle, not the original imported guide file. Guides keep their 24 editable knots. With **Detailed strands** enabled, every rendered follower has 47 samples: the 24 original knots and one Hermite midpoint on each of the 23 chords, using the same rest-curve formula as the editor viewport. This is a deterministic export sampling of that curve; the adaptive viewport may use a different draw subdivision count. Non-detailed exports retain 24 follower knots. The `.hair` source, guide motion, trim and contact data retain their original knot layout.
+
+The editor exports all scalp guides and render strands in one engine groom group (`groom_group_id` = 0). When the source supplies lock IDs, `humanoit_lock_id` preserves their signed values, including negative labels. These labels identify authored locks and do not split the groom into groups. The generic Alembic writer still uses lock IDs for grouping when editor identity is absent, mapping negative values to group 0.
+
+The Alembic file keeps `groom_guide`, `groom_id`, root UV, widths and colors. It also records the original correspondence in uniform curve properties. `humanoit_guide_id` links each follower to its exported guide, `humanoit_source_id` identifies its source row, and `humanoit_follicle_id` preserves the authored follicle ID where one exists (IDs may repeat). These are static data, not a replacement for groom simulation or a new character-specific binding. If a receiving importer drops custom attributes, preserve the original source and correspondence separately before converting or regrouping. The editor refuses mismatched curve counts, station lengths or fitted source identities rather than downloading a groom that has silently lost its linkage.
 
 ## Export facial hair
 

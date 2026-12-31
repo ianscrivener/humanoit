@@ -1,3 +1,4 @@
+import {pngTexture} from '../clothing/texture-fixture.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {runEditorCommand} from '../../src/automation/editor.js'
@@ -288,4 +289,35 @@ test('invalid sewing requests fail before editor changes or costly meshing',asyn
   await assert.rejects(call('set_pattern',{version,kind:'dress',regions:[{region:'invalid',fabric:'woven'}]}),/region/)
   assert.equal(history.length,0)
   assert.equal(ctx.s.wardrobe,undefined)
+})
+
+test('a sampler role change over budget rejects the whole edit and leaves the outfit usable',async t=>{
+  const {ctx,list,call,history}=editor(t)
+  const {added:id}=await call('wear_garment',{version:(await list()).version,preset:'sandTop'})
+  const {jersey,sleeves}=ctx.s.wardrobe.items[0].regions
+  const map=n=>pngTexture(4096,4096,n)
+  // Five mip chains plus one cutout and a small map fit. Six mip chains
+  // plus that same small map would exceed the cap without adding a URI.
+  Object.assign(jersey.material,{colorMap:map(1),normalMap:map(2),roughnessMap:map(3),
+    occlusionMap:map(4),opacityMap:map(5),opacity:1,opacityCutout:true})
+  Object.assign(sleeves.material,{normalMap:pngTexture(512,512),colorMap:map(6)})
+  const {version}=await list(),before=structuredClone(ctx.s)
+  for(const change of [
+    {region:'jersey',changes:[{group:'material',key:'color',value:'#123456'},{group:'material',key:'opacity',value:.5}]},
+    {region:'whole',changes:[{group:'material',key:'opacityCutout',value:false}]},
+    {region:'jersey',shader:'fineWoven'}
+  ]){
+    await assert.rejects(call('adjust_garment',{version,id,visible:false,...change}),/budget/)
+    assert.equal(history.length,1)
+    assert.deepEqual(ctx.s,before)
+    assert.equal((await list()).version,version)
+    assert.deepEqual(normalizeWardrobe(packWardrobe(ctx.s.wardrobe)),ctx.s.wardrobe)
+  }
+  // A valid edit must still commit once after rejection.
+  const next=await call('adjust_garment',{version,id,region:'jersey',changes:[
+    {group:'material',key:'opacityCutout',value:true},{group:'material',key:'color',value:'#123456'}
+  ]})
+  assert.notEqual(next.version,version)
+  assert.equal(history.length,2)
+  assert.equal(jersey.material.color,'#123456')
 })

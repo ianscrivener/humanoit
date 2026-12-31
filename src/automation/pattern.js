@@ -29,6 +29,7 @@ export function patternBudget(p,seamSamples){
   })
   for(const pin of p.pins)byId.get(pin.panel).stats.pins++
   // Interior tack endpoints use the same insertion search as point pins.
+  for(const b of p.buttons??[])byId.get(b.panel).stats.pins++
   for(const {a,b} of p.tacks??[]){
     byId.get(a.panel).stats.pins++
     byId.get(b.panel).stats.pins++

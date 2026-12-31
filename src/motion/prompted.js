@@ -25,7 +25,8 @@ async function read(response){
 // Never opens a dialog or a new connection.
 export async function promptStatus(){
   try{
-    if(own??=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)){
+    own??=/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
+    if(own){
       const response=await fetch(route+'status')
       // A static copy of the editor answers with a 404 or a page.
       own=response.status!==404&&/json/.test(response.headers.get('content-type'))

@@ -80,6 +80,26 @@ test('a temporary window catchlight restores the original nail program on dismis
   assert.equal(enamel.customProgramCacheKey(),initial)
 })
 
+test('None zeroes authored nail reflection cards without replacing the active program',t=>{
+  const enamel=new MeshPhysicalMaterial(),update=enamelLight(),plates=[{enamel}]
+  t.after(()=>enamel.dispose())
+  const look={light:'softbox',polishPower:80}
+  update(look,plates)
+  const compile=enamel.onBeforeCompile,version=enamel.version
+  const shader={uniforms:{},fragmentShader:ShaderLib.physical.fragmentShader}
+  compile(shader)
+  const cards=shader.uniforms.polishCards.value
+  assert.ok(cards[0].w>0)
+  const before=cards.map(card=>card.toArray())
+  update({...look,light:'none'},plates)
+  assert.equal(enamel.onBeforeCompile,compile)
+  assert.equal(enamel.version,version)
+  assert.ok(cards.every((card,index)=>index%3!==0||card.w===0))
+  update(look,plates)
+  assert.equal(enamel.version,version)
+  assert.deepEqual(cards.map(card=>card.toArray()),before)
+})
+
 test('ground detail shares the existing projection and enhanced effects are opt-in',t=>{
   const floor=createFloor(null,new Scene())
   t.after(()=>floor.destroy())

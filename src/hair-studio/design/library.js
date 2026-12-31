@@ -4,22 +4,36 @@ import {smooth,lerp} from '../../portrait/surface.js'
 const {sin,cos,PI,abs,max,min}=Math
 const defaults={
   bob:[-142,1,165],straight:[-365,1,210],layers:[-290,7,190],
-  waves:[-305,15,142],curls:[-245,18,92],crop:[-25,0,140],
+  waves:[-305,15,142],curls:[-245,18,92],crop:[14,0,140],
   ponytail:[-320,10,170],bun:[-65,0,150],braid:[-348,0,100]
 }
 
 export function library(spec){
   const {family,tuck,fringe='open',part=family==='crop'?24:0,lift=10,spread=0,forward=0}=spec
   const [end,amp,cycle]=defaults[family]
-  const {ends=[end,end],backEnd=Math.min(...ends),wave=amp,period=cycle}=spec
+  const {ends=[end,end],backEnd=family==='crop'?-56:Math.min(...ends),wave=amp,period=cycle}=spec
   const bob=family==='bob',short=family==='crop'
   const cap=bob||family==='straight'
   const locks=[]
-  function add(name,points,width,depth,weight=width,pin=.48,stagger=14){
+  function add(name,points,width,depth,weight=width,pin=.48,stagger=14,scatter){
     const index=locks.length
     locks.push({name,points,width,depth,weight,pin,stagger,variation:spec.variation??(bob ? .75 : 0),
       tint:index%5===2?.24:index%7===1?.13:0,
-      rootLength:(spec.rootLength??0)*(.83+.16*sin(index*1.37))})
+      rootLength:(spec.rootLength??0)*(.83+.16*sin(index*1.37)),...scatter&&{scatter}})
+  }
+  // Generic scalp used for clipped hair: signed side, azimuth from the face,
+  // height and clearance. The skull tucks in below the occiput.
+  const shell=(s,az,y,out)=>{
+    const k=Math.sqrt(max(.12,1-(y/111)**2)),tuckIn=(max(0,34-y)*.26+max(0,-14-y)*.5)*smooth(1.5,2.4,az)
+    return [s*sin(az)*(84*k+out),y,cos(az)*(105*k+out-tuckIn)]
+  }
+  const volumeOf=v=>max(-4,min(10,v*.4)),roofOf=v=>max(0,v*.45)
+  // Hairline: temple, sideburn, above the ear, behind it, then the nape.
+  const cut=(s,az)=>{
+    const tip=max(-40,min(45,ends[s<0?0:1])),nape=max(-75,min(20,backEnd))
+    const temple=lerp(34,tip-36,smooth(.84,1.24,az))
+    const ear=lerp(temple,tip,smooth(1.34,1.50,az))
+    return lerp(ear,nape,smooth(1.74,2.32,az))
   }
   const opening=spec.opening??(family==='bob'?15:3)
   const turnIn=spec.turnIn??(family==='bob'?23:0)
@@ -30,22 +44,22 @@ export function library(spec){
     const bottom=ends[s<0?0:1]
     // A fan from the part to the temple, behind the ear and around the
     // occiput. Adjacent arcs overlap so the forehead doesn't end in a shelf.
-    for(let i=0;i<23;i++){
-      const u=i/22,theta=.62+u*2.49
+    const arcs=short?18:23
+    for(let i=0;i<arcs;i++){
+      const u=i/(arcs-1),theta=.62+u*2.49
       const a=sin(theta),b=cos(theta),phase=i*.91+s
       const front=i<8,ear=i>=5&&i<=10
       const tucked=expose&&i>=2&&i<=10
       const z0=79-153*u,x0=part*(1-u)+s*(1.2+1.6*sin(i))
       const y0=111*Math.sqrt(max(.12,1-(z0/105)**2-(x0/84)**2))
-      const top=lift+2*sin(phase),volume=spread+(short?-8:0)
+      const top=lift+2*sin(phase),volume=spread
       const points=[[x0,y0,z0]]
       for(const t of [.18,.39,.62,.81,1]){
         const k=sin(t*PI/2),h=cos(t*PI/2)
         const gap=(1-smooth(0,7,i))*opening
         const x=x0*(1-k)+s*(a*(98+volume)+2*sin(phase)+5*b+gap*k*k)*k
         const z=lerp(z0,b*(116+volume*.6),k*k)+b*8*sin(t*PI)-gap*k*k*.85
-        const y=(y0+top*smooth(0,.28,t))*h+sin(PI*t)*(9+11*abs(b))+
-          (front?10:0)*k+(short?16:0)*k
+        const y=(y0+top*smooth(0,.28,t))*h+sin(PI*t)*(9+11*abs(b))+(front?10:0)*k
         // Pull the upper arc in gradually so side smoothing leaves a rounded crown.
         const flatten=cap?sin(t*PI)*(1-smooth(.28,.7,t))*(front?7:3):0
         points.push([x*(cap?1-.15*smooth(33,95,y):1),y-flatten,z])
@@ -69,23 +83,14 @@ export function library(spec){
         continue
       }
       if(short){
-        const split=part*(1-u)
-        const roof=lift*.6
-        const sideHeight=front?45-4*i:ear?14:-40-12*u
-        const x=a*83*s
-        const z=b*104
-        const arc=[[x0,y0,z0],[lerp(x0,x,.30),y0+roof+10,z0*1.08],
-          [lerp(x0,x,.68),lerp(y0,65,.45)+roof,z0*.85+z*.24],
-          [x*.97+split*.09,62+roof*.4,z*.81],[x*1.05,lerp(54,sideHeight,.5),z*.96],
-          [x,sideHeight,z]]
-        if(i<6){
-          arc[1]=[lerp(x0,x,.28),88+roof+2*i,88-i*5]
-          arc[2]=[lerp(x0,x,.65),81+roof,87-i*5]
-          arc[3]=[s*66,63,65-i*4]
-          arc[4]=[s*75,47,53-i*3]
-          arc[5]=[s*78,sideHeight-8,36-i*3]
-        }
-        add(name,arc,24,11,21,.88,5)
+        // The long top only covers the upper sides. Its ends step between
+        // three levels so the layers below show through instead of one shelf.
+        const az=front?.62+.13*i:1.62+(i-8)*.172
+        const step=i%3,end=shell(s,az,front?46-4*i-7*step:cut(s,az)+(30-11*step)*(1+.9*smooth(1.9,2.8,az)),4+volumeOf(spread))
+        const over=shell(s,az*.96,72+roofOf(lift),7+roofOf(lift)*.5+volumeOf(spread))
+        const rise=5+roofOf(lift)
+        add(name,[[x0,y0,z0],[lerp(x0,over[0],.32),y0+rise*.75,lerp(z0,over[2],.22)+(front?5+forward*.35:0)],
+          [lerp(x0,over[0],.72),lerp(y0,over[1],.56)+rise*.7,lerp(z0,over[2],.62)+(front?6+forward*.5:0)],over,end],26,11,24,.88,16,9)
         continue
       }
       if(tucked){
@@ -126,15 +131,26 @@ export function library(spec){
           [s*94,y*.45,z*.88],[s*97,y*.68,z],[s*89,y*.85,z+3],[s*(95-turnIn+3*sin(j)),y,z+9]],24,13,13,.45,8)
       }
     }
+    // Clipped sides and nape. Three overlapping rows get shorter and closer to
+    // the scalp toward a hairline that rises over the ear.
+    if(short)for(let row=0;row<3;row++){
+      const n=8,label=['upper','lower','fade'][row]
+      for(let i=0;i<n;i++){
+        const az=.80+(i+.5*(row%2))*(2.30/(n-1)),line=cut(s,az)
+        const [from,to]=[[44,17],[27,7],[12,-3]][row],jag=3*sin(i*2.3+row*1.7+s)
+        const tall=1+.8*smooth(1.9,2.7,az),top=line+from*tall+jag,length=1.35*(from-to)*(1+.3*(tall-1)),out=[10,7.5,5.5][row]+volumeOf(spread)*.6
+        const back=.22*(1-smooth(1.9,2.7,az))
+        const path=[0,.35,.7,1].map((k,j)=>shell(s,az+back*k,top-length*k,j?out*(1-.2*k*k):0))
+        add(side+' '+label+' '+(i+1),path,26,[4,3,2][row],[34,32,30][row]*(.85+.6*smooth(1.8,2.6,az)),.9,3,[17,14,11][row])
+      }
+    }
     // Support under the visible sweep. Root at the parietal ridge.
-    for(let i=0;i<11;i++){
+    for(let i=0;i<(short?0:11);i++){
       const t=.92+i*.21,a=sin(t),b=cos(t)
       const x=s*a,z=b
       const path=[[x*65,62,z*84],[x*84,38,z*107],[x*88,8,z*110]]
       if(gathered){
         path.push([x*75,-31,min(-48,z*110)],[x*39,-21+tie[1]*.38,-105],[...tie])
-      }else if(short){
-        path.push([x*82,i<5?-1:-45,z*103])
       }else{
         if(expose&&i<5)path.splice(1,2,[s*81,32,9],[s*85,-13,-42])
         const tail=path.at(-1),limit=min(-68,backEnd+(bob?4:34+18*sin(i)))
@@ -167,6 +183,11 @@ export function library(spec){
           thin?7:14,5,thin?5:12,.57,6)
       }
     }
+  }
+  // A few locks run over the part so the two halves do not meet in a notch.
+  if(short)for(let j=0;j<5;j++){
+    const z=58-26*j,y=z=>111*Math.sqrt(max(.2,1-(z/105)**2)),x=part*(.9-.18*j)+5*sin(j*2.1)
+    add('Crown '+(j+1),[[x,y(z),z],[x+3,y(z+14)+5+lift*.35,z+14],[x+6*sin(j),y(min(92,z+32))+3+lift*.25,z+32]],26,8,14,.88,12,14)
   }
   if(family==='bun'||family==='braid'){
     for(let j=0;j<9;j++){

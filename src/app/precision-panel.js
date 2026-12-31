@@ -9,7 +9,7 @@ import {gazePad,setGaze} from './gaze.js'
 import './precision-panel.css'
 
 const sides=['left','right']
-const regions=['Skeleton','Tissue','Brows','Eyes','Nose','Lips','Cheeks','Chin','Outline','Upper jaw','Lower jaw']
+const regions=['Skeleton','Tissue','Brows','Eyes','Nose','Lips','Cheeks','Chin','Outline','Upper jaw','Lower jaw','Head shape']
 export function precisionState(ctx){
   return ctx.precision??={mode:'Regions',region:'Eyes',side:'Both',group:'Eyes',vertex:3896,mirror:true,photoOpacity:48,angle:'Front'}
 }
@@ -81,7 +81,8 @@ function regionPanel(ctx,ui,shapeEdit,shapeRow){
     result.push(section(ctx,'Brow shape and thickness',anatomyRows(ctx,controls.filter(c=>c.groom),shapeEdit,side),true))
     result.push(div('pad',button('Color, density and softness',()=>{ctx.tabs.Hair='Brows & lashes';ctx.switchTab('Hair')},'','secondary fill')))
   }
-  result.push(section(ctx,region==='Brows'?'Brow movement and support':regionLabel+' adjustments',anatomyRows(ctx,controls.filter(c=>!c.structural&&!c.groom),shapeEdit,side),true))
+  const adjustments=controls.filter(c=>!c.structural&&!c.groom)
+  if(adjustments.length)result.push(section(ctx,region==='Brows'?'Brow movement and support':regionLabel+' adjustments',anatomyRows(ctx,adjustments,shapeEdit,side),true))
   if(region==='Eyes'){
     const pad=gazePad(()=>ctx.s.head.expression,(x,y,p)=>ctx.edit(s=>setGaze(s.head,x,y),p))
     ctx.watch(pad.refresh)

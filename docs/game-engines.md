@@ -17,7 +17,7 @@ Exports made before 22 December 2026 store iris height in the alpha of the eye b
 
 Use **Export → VRM avatar** on a character that supports **Game-ready GLB**. The editor fits a neutral T-pose with 52 humanoid bones. The avatar keeps your character’s proportions and fitted outfit. You can keep editing after export. The current pose and motion clips stay in the project.
 
-Choose **VRM 1.0** unless your viewer requires **VRM 0.0**. Both formats include the 51 individual facial shapes along with controls for blinking, gaze, vowels and emotions. Vowels and emotions combine the fitted shapes. Try a blink and a smile in your viewer to check the result. The avatar uses glTF materials, so the notes on skin, eyes and hair above also apply.
+Choose **VRM 1.0** unless your viewer requires **VRM 0.0**. Both formats include the 51 individual facial shapes along with controls for blinking, gaze, vowels and emotions. Each preset has its own morph target on each affected mesh, so resetting one vowel leaves the others and the capture channels alone. Try a blink and a smile in your viewer to check the result. The avatar uses glTF materials, so the notes on skin, eyes and hair above also apply.
 
 The file includes the author name you enter. Its permissions specify noncommercial use by the author only and prohibit redistribution. Source asset terms still apply. Review the [component terms](../LICENSES.md) before exporting.
 
@@ -38,6 +38,10 @@ func _post_import(scene):
 ```
 
 Choose **Godot Humanoid** under **Game bone names** and the bones carry the names of Godot's humanoid profile.
+
+## Illustrated face in Godot
+
+The Anime viewport replaces the standard head, eyes and mouth. Rigged GLBs keep the standard geometry. Run the [Godot 4 example](../examples/godot-anime/README.md) to try cel shading on the native mesh or drive a separate illustrated face from the GLB's facial expressions.
 
 ## Skin in Unreal Engine
 

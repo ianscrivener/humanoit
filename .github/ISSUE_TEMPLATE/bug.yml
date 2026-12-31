@@ -1,5 +1,6 @@
 name: Bug report
 description: Report a problem with the editor, a package, an export or Companion.
+labels: ["bug"]
 body:
   - type: markdown
     attributes:

@@ -78,5 +78,13 @@ export const regionalPresets={
     Soft:{bow:-43,upperArc:25,lowerPadLip:19,lipPeak:-24,sealArc:12},
     Wide:{cornerSpan:72,cornerRise:9,cornerInset:12,upperArc:18,lowerPadLip:25},
     Lifted:{cornerRise:53,cornerInset:24,sealArc:-33,upperRoll:17,lowerEdge:13}
+  },
+  'Head shape':{
+    'Tall crown':{crownHeight:45,crownWidth:20},
+    'Low crown':{crownHeight:-40},
+    'Short lower face':{lowerFaceLength:-40},
+    'Long lower face':{lowerFaceLength:40},
+    'Ears out':{earFlare:50},
+    'Ears close':{earFlare:-50}
   }
 }

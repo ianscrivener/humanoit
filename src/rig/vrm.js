@@ -2,7 +2,7 @@ import {Matrix4,Quaternion,Vector3} from 'three'
 import {poseChannel} from '../posing/ik.js'
 import {expressionNames} from '../character/expressions.js'
 import {gameRigProfiles} from './game.js'
-import {chunks,writeGlb} from './sparse.js'
+import {chunks,sparseRows,writeGlb} from './sparse.js'
 
 // The editor's T-pose still has relaxed fingers and turned-out feet.
 // Solve in the fitted character's world frame, then let the normal skin
@@ -90,12 +90,13 @@ export function prepareVrm(out,{skeleton},{name,author,version='1.0',scale=1}){
   return file=>{
     const {json,bin}=chunks(file)
     if(legacy||scale!==1)transformGeometry(json,bin,sign,scale)
-    const bones=humanBones(json,legacy),channels=morphs(json)
+    const extra=[]
+    const bones=humanBones(json,legacy),channels=morphs(json,bin,extra,legacy)
     const avatar={name,author:author.trim(),bones,channels,scale}
     const extension=legacy?'VRM':'VRMC_vrm'
     ;(json.extensionsUsed??=[]).push(extension)
     ;(json.extensions??={})[extension]=legacy?vrm0(avatar,json.materials??[]):vrm1(avatar)
-    return writeGlb(json,bin)
+    return writeGlb(json,bin,extra)
   }
 }
 
@@ -147,7 +148,8 @@ function humanBones(json,legacy){
 // Keep all individual capture channels alongside the standard VRM presets.
 // Vowels and emotions are approximations composed from the fitted shapes.
 // Reserve 85% of jaw opening for speech and keep the stretched vowel
-// independent of the smile. VRM 0.x and 1.0 both sum overlapping binds.
+// independent of the smile. Bake the mix so viewers that overwrite shared
+// targets when another expression resets cannot clear an active vowel.
 const presets={
   happy:{mouthSmileLeft:1,mouthSmileRight:1,cheekSquintLeft:.5,cheekSquintRight:.5},
   angry:{browDownLeft:1,browDownRight:1,mouthPressLeft:.6,mouthPressRight:.6},
@@ -165,18 +167,90 @@ const legacyPresets={happy:'joy',sad:'sorrow',relaxed:'fun',angry:'angry',
   aa:'a',ih:'i',ou:'u',ee:'e',oh:'o',blink:'blink',blinkLeft:'blink_l',blinkRight:'blink_r',
   lookLeft:'lookleft',lookRight:'lookright',lookUp:'lookup',lookDown:'lookdown'}
 
-function morphs(json){
-  const targets=new Map(expressionNames.map(name=>[name,[]]))
-  for(const [node,{mesh}] of json.nodes.entries()){
-    if(mesh==null)continue
-    const names=json.meshes[mesh].extras?.targetNames
-    names?.forEach((name,index)=>targets.get(name)?.push({node,mesh,index}))
+// The compact exporter emits float VEC3 deltas, either contiguous or
+// sparse over a zero base. Only expand one combined attribute at a time.
+function presetWriter(json,bin,extra){
+  let byteOffset=bin.byteLength
+  const append=array=>{
+    const byteLength=array.byteLength
+    const id=json.bufferViews.push({buffer:0,byteOffset,byteLength})-1
+    extra.push(new Uint8Array(array.buffer,array.byteOffset,byteLength))
+    byteOffset+=Math.ceil(byteLength/4)*4
+    return id
   }
-  for(const [name,binds] of targets)if(!binds.length)throw Error('Missing VRM expression: '+name)
-  const preset=Object.entries(presets).map(([name,shape])=>[name,Object.entries(shape).flatMap(
-    ([key,weight])=>targets.get(key).map(bind=>({...bind,weight})))])
-  const custom=Array.from(targets,([name,binds])=>[name,binds.map(bind=>({...bind,weight:1}))])
-  return {preset,custom}
+  const read=(a,Type,length)=>{
+    const view=json.bufferViews[a.bufferView]
+    return new Type(bin.buffer,bin.byteOffset+(view.byteOffset||0)+(a.byteOffset||0),length)
+  }
+  const cache=new Map()
+  return sources=>{
+    // Material groups can share the same set of morph accessors.
+    const key=JSON.stringify(sources)
+    if(cache.has(key))return cache.get(key)
+    const count=json.accessors[sources[0][0]].count
+    const data=new Float32Array(3*count)
+    for(const [id,weight] of sources){
+      const a=json.accessors[id],s=a.sparse,n=s?.count??count
+      const indices=s&&read(s.indices,s.indices.componentType===5125?Uint32Array:Uint16Array,n)
+      const values=read(s?.values??a,Float32Array,3*n)
+      for(let i=0;i<n;i++){
+        const k=3*(indices?indices[i]:i)
+        for(let c=0;c<3;c++)data[k+c]+=weight*values[3*i+c]
+      }
+    }
+    const rows=sparseRows(data),values=rows?.values??data
+    const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity]
+    if(rows){min.fill(0);max.fill(0)}
+    for(let i=0;i<values.length;i++){
+      const c=i%3
+      min[c]=Math.min(min[c],values[i])
+      max[c]=Math.max(max[c],values[i])
+    }
+    const a={count,componentType:5126,type:'VEC3',min,max}
+    if(rows)a.sparse={count:rows.indices.length,indices:{bufferView:append(rows.indices),
+      componentType:rows.componentType},values:{bufferView:append(values)}}
+    else a.bufferView=append(values)
+    const id=json.accessors.push(a)-1
+    cache.set(key,id)
+    return id
+  }
+}
+
+function morphs(json,bin,extra,legacy){
+  const bake=presetWriter(json,bin,extra)
+  const custom=new Map(expressionNames.map(name=>[name,[]]))
+  const preset=new Map(Object.keys(presets).map(name=>[name,[]]))
+  for(const [mesh,definition] of json.meshes.entries()){
+    const names=definition.extras?.targetNames
+    if(!names?.some(name=>custom.has(name)))continue
+    const nodes=[]
+    json.nodes.forEach((n,i)=>{if(n.mesh===mesh)nodes.push(i)})
+    if(!nodes.length)continue
+    const bind=(array,index)=>{
+      // 0.x addresses the mesh once, 1.0 addresses each instance.
+      for(const node of legacy?nodes.slice(0,1):nodes)array.push({node,mesh,index,weight:1})
+    }
+    names.forEach((name,index)=>{if(custom.has(name))bind(custom.get(name),index)})
+    for(const [name,shape] of Object.entries(presets)){
+      const mix=Object.entries(shape).map(([key,w])=>[names.indexOf(key),w]).filter(([i])=>i>=0)
+      if(!mix.length)continue
+      for(const {targets} of definition.primitives){
+        const attributes=new Set(mix.flatMap(([i])=>Object.keys(targets[i])))
+        const target={}
+        for(const attr of attributes){
+          const sources=mix.map(([i,w])=>[targets[i][attr],w]).filter(([id])=>id!=null)
+          target[attr]=bake(sources)
+        }
+        targets.push(target)
+      }
+      bind(preset.get(name),names.length)
+      names.push(name)
+      definition.weights?.push(0)
+      for(const node of nodes)json.nodes[node].weights?.push(0)
+    }
+  }
+  for(const [name,binds] of custom)if(!binds.length)throw Error('Missing VRM expression: '+name)
+  return {preset:[...preset],custom:[...custom]}
 }
 
 function vrm1({name,author,bones,channels,scale}){

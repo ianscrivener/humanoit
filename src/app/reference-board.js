@@ -1,3 +1,4 @@
+import {projectArchiveLimit} from '../platform/project-file.js'
 import {fitPhoto} from '../lips/panel.js'
 import {drawMatches} from './auto-align/overlay.js'
 import {referenceOutline} from './reference-outline.js'
@@ -244,7 +245,7 @@ export function referenceBoard(ctx,stage,viewport,mount){
     const state=ctx.s,file=await readFile(projectTypes+',.zip')
     if(!file||state!==ctx.s)return
     const items=await ctx.task('Reading references…',async()=>{
-      if(file.size>256e6)throw Error('Choose a project under 256 MB.')
+      if(file.size>projectArchiveLimit)throw Error('The project exceeds its supported size.')
       const data=await readProject(new Uint8Array(await file.arrayBuffer()),ctx.library,{referencesOnly:true})
       const refs=pairs.map(p=>p.key).filter(key=>data.attachments[key])
       if(!refs.length)throw Error('That project has no '+(face?'face':'body')+' references.')

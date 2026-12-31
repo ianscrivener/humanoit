@@ -25,7 +25,7 @@ It would mean a lot to me!
 
 ### [☕ Buy me a coffee](https://humanoit.dev/donate)
 
-[Run locally](#run-locally) · [Deutsch](docs/de.md) · [简体中文](docs/zh-CN.md) · [Türkçe](docs/tr.md) · [Bahasa Indonesia](docs/id.md) · [First character](#your-first-character) · [Editor guide](docs/editor.md) · [Export](#save-and-export) · [Contribute](CONTRIBUTING.md)
+[Run locally](#run-locally) · [Deutsch](docs/de.md) · [简体中文](docs/zh-CN.md) · [Türkçe](docs/tr.md) · [Bahasa Indonesia](docs/id.md) · [Tiếng Việt](docs/vi.md) · [First character](#your-first-character) · [Editor guide](docs/editor.md) · [Export](#save-and-export) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -50,7 +50,9 @@ The local browser preview opens Petite in desktop Chrome or Edge without Compani
 
 ## Run locally
 
-Use **Node.js 22.12 or newer**. This preview needs a private asset directory. From the repository root, run
+Use **Node.js 22.12 or newer** with npm. On Windows, extract the repository and double-click **Humanoit.cmd**. On Linux, choose **Run in Terminal** for **Humanoit.sh**. Follow the [first-run prompts](docs/local-setup.md#desktop-launchers) while online. After setup, use the same launcher offline.
+
+For manual setup, run these commands from the repository root
 
 ```sh
 npm ci
@@ -112,6 +114,8 @@ Save the editable project first. Then choose **Export** in the top bar.
 | Measurements | A CSV of targets, fitted values and slider bounds |
 | Viewport image | A PNG from the current camera |
 | Character sheet | A PNG with the front, three-quarter, left and back views at one scale |
+
+**Import file** also opens the body, face and clothing of an uncompressed [MetaHuman `.mhpkg` package](docs/metahuman-import.md) as a new project.
 
 See the [editor guide](docs/editor.md) for shortcuts, cloth previews, texture maps and rig setup. Check the [terms for the assets you use](LICENSES.md) before sharing a project or export.
 

@@ -14,9 +14,9 @@ function inspectPanels(mesh,item){
   const {geometry,material}=mesh
   const {index,groups,attributes:{position,strain,contact}}=geometry
   if(!index||!position||position.count!==strain?.count||position.count!==contact?.count||
-    groups.length!==item.pattern.panels.length)throw unavailable()
+    groups.length!==item.pattern.panels.length+(item.pattern.buttons?.length?1:0))throw unavailable()
   const visited=new Uint8Array(position.count)
-  return groups.map(({start,count,materialIndex},panel)=>{
+  return groups.slice(0,item.pattern.panels.length).map(({start,count,materialIndex},panel)=>{
     const mat=material[materialIndex],id=item.pattern.panels[panel].id
     const mode=garmentUniforms(mat)?.g_diagnostic
     if(!mode||!mat.visible||mat.name!==id||!count)throw unavailable()

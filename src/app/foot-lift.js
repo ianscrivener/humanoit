@@ -23,7 +23,9 @@ export function footLift(ctx){
     const digits=ctx.s.digits,spring=springProfile(digits,leg)
     const profile=spring?{spring,load:(digits[leg]?.padCompression??digits.padCompression??50)*.01,
       moving:true,inspect:true,applied:source.springPose?.[leg]}:restProfile(digits,leg)
-    const frame={...relax(pose,leg,t,profile),airToes:true,airToeSide:leg,airToeAmount:t}
+    const frame={...relax(pose,leg,t,profile),airToes:true,airToeSide:leg,airToeAmount:t,
+      posed:source.skinMatrices?source:source.posed}
+    surface.frame=frame
     const {base,delta}=surface
     for(let i=0;i<base.length;i++)delta[i]=frame.positions[i]-base[i]
     ctx.clothing.previewSurface(surface,frame)

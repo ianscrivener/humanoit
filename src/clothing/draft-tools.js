@@ -78,6 +78,7 @@ export function dropPanel(pattern,id) {
   pattern.panels=pattern.panels.filter(p=>p.id!==id)
   pattern.seams=pattern.seams.filter(s=>s.a.panel!==id&&s.b.panel!==id)
   pattern.pins=(pattern.pins||[]).filter(p=>p.panel!==id)
+  if(pattern.buttons)pattern.buttons=pattern.buttons.filter(b=>b.panel!==id)
   if(pattern.tacks)pattern.tacks=pattern.tacks.filter(t=>t.a.panel!==id&&t.b.panel!==id)
 }
 

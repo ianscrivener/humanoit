@@ -1,6 +1,7 @@
-import {moods,solidBackdrop} from '../studio/rig-light.js'
+import {moods,sceneRigLook,solidBackdrop} from '../studio/rig-light.js'
 import {preference} from './preferences.js'
 import {Vector2} from 'three'
+import {hasSceneBackground,suspendSceneBackground} from '../studio/ground-projection.js'
 
 // Render at the camera aspect, including when the reference grid is using
 // the full canvas. The live buffer must survive a failed still as well.
@@ -21,14 +22,19 @@ export function photo(ctx,max=Infinity,square=false,transparent=false,res=0){
 // Match the stage's elliptical CSS background when capturing transparent WebGL.
 function drawPhoto(ctx,max,square,transparent){
   const {stage}=ctx
-  stage.render({studioOnly:true})
+  // Imported textures are rendered by Three, not painted on the output
+  // canvas. Transparent exports still retain environmental illumination.
+  const scene=stage.scene,background=!stage.safeGraphics&&hasSceneBackground(scene)
+  const restore=transparent||stage.safeGraphics?suspendSceneBackground(scene):()=>{}
+  try{stage.render({studioOnly:true})}
+  finally{restore()}
   const image=stage.renderer.domElement,w=image.width,h=image.height
   const scale=Math.min(1,max/Math.max(w,h))
   const out=document.createElement('canvas')
   out.width=square?max:Math.round(w*scale)
   out.height=square?max:Math.round(h*scale)
   const g=out.getContext('2d')
-  if(!transparent){
+  if(!transparent&&!background){
     const view=stage.camera?.view
     if(view?.enabled){
       // Keep the original backdrop registration on a cropped frustum.
@@ -55,7 +61,7 @@ export function paintBackground(ctx,g,out){
     g.fillRect(0,0,out.width,out.height)
     return
   }
-  const bg=moods[look.light].bg
+  const bg=moods[sceneRigLook(look,false).light].bg
   const [_,tx,ty]=bg.match(/at (\d+)% (\d+)%/)
   const cx=+tx*.01*out.width,cy=+ty*.01*out.height
   const rx=Math.SQRT2*Math.max(cx,out.width-cx),ry=Math.SQRT2*Math.max(cy,out.height-cy)

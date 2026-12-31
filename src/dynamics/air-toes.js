@@ -103,7 +103,8 @@ export function airToes(body,model,digits=model.digits){
     }
     // A stable marker keeps the stocking toe envelope bound while the foot
     // passes through contact, and keeps Dynamics from adding the pose twice.
-    return {...frame,airToes:true,airToePose:pose}
+    // Own-skin garments follow the toe turn from the frame that still has matrices.
+    return {...frame,airToes:true,airToePose:pose,posed:source.skinMatrices?source:source.posed}
   }
 }
 

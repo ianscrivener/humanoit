@@ -7,6 +7,7 @@ const agreementKey='humanoit.export.character.2026-12-10'
 export const sourceNotices=Object.freeze({
   voice:'This animation includes facial motion baked with the optional MetaHuman speech models.',
   speechTake:'The editable project contains a recording with facial motion baked using the optional MetaHuman speech models.',
+  metaHumanPackage:'This character includes data imported from a MetaHuman package. Review the terms for your character and its assets before sharing an export.',
   attachedIdentity:'This character uses an attached DNA file or a saved legacy rig. Check the terms for that input before exporting.',
   legacyNormals:'Binary face exports use lower detail face records from the original character package.',
   legacyRelief:'The active body detail map comes from the original character package.'

@@ -3,22 +3,33 @@ import {cutPanels} from '../../src/clothing/stretch-fit.js'
 import {normalizeWardrobe} from '../../src/clothing/wardrobe.js'
 import {bounds,restore} from './room-packet.mjs'
 
-export function scene(packet,files,ids){
+export function scene(packet,files,ids,compareFits){
   const {body,ref}=restore(packet)
   const items=files.flatMap(file=>normalizeWardrobe(file).items)
     .filter(item=>!ids||ids.includes(item.id))
   if(!items.length||ids?.some(id=>!items.some(item=>item.id===id)))throw Error('Missing garment selection.')
   if(new Set(items.map(item=>item.id)).size!==items.length)throw Error('Use unique item IDs across files.')
   const meshes=[{positions:packet.positions,indices:packet.indices,colors:[0x818992]}]
+  const compare=compareFits?.(body,ref)
+  const fitted=compare?[meshes[0]]:undefined
   const pieces=items.map(item=>{
     if(!item.geometry)throw Error('Only project mesh items are supported.')
+    if(item.geometry.skin)throw Error('Inspect weighted garments in the editor. A fitting packet cannot pose their bind-space mesh.')
     const cut=cutPanels(body,ref,item)
     const positions=Array.from(cut.positions,v=>v*1000)
     const colors=cut.regions.map(name=>parseInt(item.regions[name].material.color.slice(1),16))
     meshes.push({positions,indices:cut.indices,colors})
-    return {id:item.id,type:item.type,triangles:cut.indices.length/3,bounds:bounds(positions)}
+    const piece={id:item.id,type:item.type,triangles:cut.indices.length/3,bounds:bounds(positions)}
+    if(compare){
+      const {base,comparison}=compare(item,cut)
+      const projected=Array.from(base,v=>v*1000)
+      fitted.push({positions:projected,indices:cut.indices,colors})
+      piece.fittedBounds=bounds(projected)
+      piece.comparison=comparison
+    }
+    return piece
   })
-  return {meshes,pieces}
+  return {meshes,pieces,fitted}
 }
 
 // Camera at +Z at zero yaw. Rasterize both sides with a depth buffer so a

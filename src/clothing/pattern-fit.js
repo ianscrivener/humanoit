@@ -1,5 +1,6 @@
 import {armPanel,sleeveLayout} from './pattern-sleeve.js'
 import {trouserLayout} from './trousers.js'
+import {shirtLayout} from './dress-shirt.js'
 import {followLap,constrainLap} from './seated-pleats.js'
 import {Matrix4,Vector3} from 'three'
 import {bodyColliders} from './cloth-contact.js'
@@ -128,8 +129,9 @@ export function arrangement(pattern,{body,frame,item,layer=0}={}){
     return dy<=555?curve(184,235,254,363,430,555):lerp(254,342,555,905)
   }
   const trousers=custom&&pattern.trousers&&frame?.joints&&body?trouserLayout(pattern,body,frame,fit):null
+  const shirt=custom&&pattern.shirt&&frame?.joints&&body?shirtLayout(pattern,body,frame,fit,sections):null
   function panelLayout(panel){
-    const wrap=trousers?.(panel)
+    const wrap=trousers?.(panel)??shirt?.(panel)
     const points=panel.points
     const center=panel.layout?.x??(Math.min(...points.map(p=>p.x))+Math.max(...points.map(p=>p.x)))*.5
     const origin=panel.layout?.y??Math.min(...points.map(p=>p.y))

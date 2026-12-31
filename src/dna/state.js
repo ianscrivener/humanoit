@@ -67,6 +67,14 @@ function projectState(b,s){
   if(s.scale!==undefined&&!finite(s.scale,1000))return null
   if(s.bodyDelta!==undefined&&(!finite(s.bodyDelta,1)||s.bodyDelta<0))return null
   const state=Object.fromEntries(fields.filter(k=>Object.hasOwn(s,k)).map(k=>[k,s[k]]))
+  // Standalone DNA cannot carry the source panorama or image. Keep the
+  // authored studio rig usable after reimport without modifying the project.
+  if(state.look.sceneBackground||state.look.light==='none'){
+    state.look={...state.look}
+    if(state.look.light==='none')state.look.light=state.look.sceneRigPreset||'nocturne'
+    delete state.look.sceneBackground
+    delete state.look.sceneRigPreset
+  }
   // Standalone body DNA carries no wardrobe assets. Preserve an explicit
   // empty attachment map for projects created without external assets.
   if(record(s.attachments)&&!Object.keys(s.attachments).length)state.attachments={}

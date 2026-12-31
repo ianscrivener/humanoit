@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {zipSync,strToU8} from 'fflate'
+import {chooseFolder} from '../../src/app/project-catalog.js'
 import {createProjectStore} from '../../src/platform/web/project-store.js'
 
 const file='Petite.humanoit'
@@ -110,6 +111,27 @@ test('one unavailable file does not hide other projects or mask lost folder acce
   failure='NotAllowedError'
   await assert.rejects(store.list(),/access was denied/)
   assert.equal(store.connected,false)
+})
+
+test('external folder import keeps readable projects but reports lost access',async t=>{
+  const project=new File([bundle('first')],file)
+  let failure
+  const dir={
+    name:'Import',
+    async *values(){
+      yield {kind:'file',name:'Missing.humanoit',async getFile(){throw new DOMException('Unavailable',failure)}}
+      yield {kind:'file',name:file,async getFile(){return project}}
+    }
+  }
+  globalThis.window={showDirectoryPicker:async({mode})=>{assert.equal(mode,'read');return dir}}
+  t.after(()=>{delete globalThis.window})
+  for(failure of ['NotFoundError','NotReadableError','TypeMismatchError']){
+    const rows=await chooseFolder()
+    assert.deepEqual(rows.map(row=>row.path),['Import/'+file])
+    assert.equal(rows[0].external,project)
+  }
+  failure='NotAllowedError'
+  await assert.rejects(chooseFolder(),{name:failure})
 })
 
 test('cross-folder and stale tab writes are rejected even for identical filenames and contents',async()=>{

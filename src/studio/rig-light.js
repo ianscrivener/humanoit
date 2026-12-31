@@ -37,8 +37,18 @@ export const moods={
   sand:{name:'Sienna',bg:'radial-gradient(ellipse at 45% 43%,#f0dbc7,#d3af9a 75%,#b89481 100%)',hemi:[0xffede8,0xffd1bb,1.5],key:[0xffe3ca,2.8],fill:[0xc3d6ff,.59],edge:[0xffede2,3.4],back:[0xffe7d8,1.7],deep:.2},
   graphite:{name:'Carbon',bg:'radial-gradient(ellipse at 49% 61%,#242731,#0e1017 65%,#08090e 100%)',hemi:[0xc7cce3,0xffeeea,1.09],key:[0xfff9ef,2],fill:[0xc7dcff,.62],edge:[0x8ecbff,4.25],back:[0xffd8b6,3.2],deep:1},
   softbox:{name:'Softbox',bg:'radial-gradient(ellipse at 49% 49%,#c5c3bf,#b8b7b3 60%,#a3a29e 100%)',
-    hemi:[0xfffeff,0xfff4ed,.659],key:[0xfff5ef,3.79],fill:[0xeef5ff,.184],edge:[0xfff8f2,.402],back:[0xf2f6ff,.254],deep:.15,turn:88,rotation:11,elevation:31}
+    hemi:[0xfffeff,0xfff4ed,.659],key:[0xfff5ef,3.79],fill:[0xeef5ff,.184],edge:[0xfff8f2,.402],back:[0xf2f6ff,.254],deep:.15,turn:88,rotation:11,elevation:31},
+  none:{name:'None',bg:'radial-gradient(ellipse at 48% 41%, #384252 0%, #262d39 38%, #171b24 76%, #13151e 100%)',
+    hemi:[0xffffff,0xffffff,0],key:[0xffffff,0],fill:[0xffffff,0],edge:[0xffffff,0],back:[0xffffff,0],deep:1}
 }
+// The Background tab stores 'none' to request environment lighting. Keep
+// the authored lamps until a matching panorama actually illuminates the scene.
+export function sceneRigLook(look,environmentReady){
+  if(look.light!=='none'||(environmentReady&&look.sceneBackground?.mode==='panorama'&&look.sceneBackground.lighting))return look
+  const preset=look.sceneRigPreset
+  return {...look,light:preset!=='none'&&Object.hasOwn(moods,preset)?preset:'nocturne'}
+}
+
 // Optional world-space lights. Positions are in centimetres in the panel,
 // intensity is in candela before exposure. Zero removes the light from
 // the shader so ordinary projects retain the original light count.
@@ -87,14 +97,19 @@ export function makeLight(scene){
   const defaults=[key,fill,edge,back].map(l=>l.position.clone())
   function setMood(name='nocturne',settings={}) {
     const sceneMood=moods[name]||moods.nocturne
+    // None mutes the rig without changing its light/shadow counts. Removing
+    // visible lights or a spot map makes Three compile new programs for every
+    // material; a zero gain keeps those GPU programs and authored values.
+    const muted=name==='none'
     const m=settings.realisticShading?.portrait?portraitLights:sceneMood
-    const exposure=2**(settings.exposure||0)
+    const exposure=muted?0:2**(settings.exposure||0)
     const independent=settings.rimIndependent===true
     const rim=independent?lightSetting(settings,'rimPower',100):settings.edgePower
     const gain=[settings.keyPower,settings.fillPower,rim,settings.edgePower]
     const ambient=Number.isFinite(settings.ambientPower)?T.MathUtils.clamp(settings.ambientPower,0,200)*.01:1
     // Change occluded key light independently of the fill and ambient terms.
     key.shadow.intensity=Number.isFinite(settings.keyShadow)?T.MathUtils.clamp(settings.keyShadow,0,100)*.01:.76
+    hemi.visible=edge.visible=back.visible=true
     hemi.color.set(m.hemi[0]);hemi.groundColor.set(m.hemi[1]);hemi.intensity=m.hemi[2]*exposure*ambient
     key.shadow.radius=m===portraitLights||name==='softbox'?softboxRadius(key.shadow):1
     tintAmbient(hemi,settings)
@@ -124,6 +139,12 @@ export function makeLight(scene){
     points.forEach((lamp,i)=>updatePoint(lamp,localLights[i],settings,exposure))
     closeKey.update(settings)
     closeFill.update(settings)
+    // Stop updating the expensive key shadow while its contribution is zero.
+    // Retain its texture and shader slot, initializing once if opened muted.
+    for(const lamp of new Set([key,closeKey.light])){
+      lamp.shadow.autoUpdate=!muted
+      if(muted)lamp.shadow.needsUpdate=!lamp.shadow.map
+    }
     return sceneMood
   }
   setMood()

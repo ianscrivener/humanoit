@@ -236,7 +236,7 @@ export class OgawaWriter {
 }
 
 function geomMeta(scope: string, pod: number, extent = 1): string {
-  const name = pod === POD_INT32 ? 'int32_t' : 'float32_t';
+  const name = pod === POD_INT32 ? 'int32_t' : pod === POD_UINT32 ? 'uint32_t' : 'float32_t';
   const interp = extent > 1 ? 'interpretation=vector;' : '';
   return `arrayExtent=1;geoScope=${scope};${interp}isGeomParam=true;podExtent=${extent};podName=${name}`;
 }
@@ -250,6 +250,10 @@ interface StrandPayload {
   uv: Float32Array;
   width: Float32Array;
   rgb: Float32Array;
+  sourceIds?: Uint32Array;
+  follicleIds?: Uint32Array;
+  guideIds?: Int32Array;
+  lockIds?: Int32Array;
 }
 
 export function asBytes(arr: ArrayBufferView): Uint8Array {
@@ -262,7 +266,7 @@ function buildPayload(
   radius: Float32Array,
   rgba: Float32Array,
   rootUv: Float32Array,
-  lockId: Int32Array,
+  groupIds: Int32Array | undefined,
   isGuide: boolean,
 ): StrandPayload {
   const nCurves = offsets.length - 1;
@@ -273,7 +277,7 @@ function buildPayload(
   const guideFlags = new Int32Array(nCurves);
   for (let c = 0; c < nCurves; c++) {
     cv[c] = offsets[c + 1] - offsets[c];
-    groups[c] = Math.max(0, lockId[c]);
+    if (groupIds) groups[c] = Math.max(0, groupIds[c]);
     ids[c] = c;
     guideFlags[c] = isGuide ? 1 : 0;
   }
@@ -303,14 +307,21 @@ function writeCurveObject(w: OgawaWriter, name: string, data: StrandPayload) {
     w.leaf(pName, pod, extent, asBytes(values), true, geomMeta(scope, pod, extent));
 
   const widthProp = geom('groom_width', data.width, 'vtx');
-  const arb = w.compound('.arbGeomParams', [
+  const attributes = [
     geom('groom_guide', data.guideFlags, 'uni', POD_INT32),
     geom('groom_group_id', data.groups, 'uni', POD_INT32),
     geom('groom_id', data.ids, 'uni', POD_INT32),
     geom('groom_root_uv', data.uv, 'uni', POD_F32, 2),
     widthProp,
     geom('groom_color', data.rgb, 'vtx', POD_F32, 3),
-  ]);
+  ];
+  // Keep UE's original groom attributes and add lossless Humanoit
+  // correspondence. Follicle IDs may repeat; they are not guide indices.
+  if (data.guideIds) attributes.push(geom('humanoit_guide_id', data.guideIds, 'uni', POD_INT32));
+  if (data.sourceIds) attributes.push(geom('humanoit_source_id', data.sourceIds, 'uni', POD_UINT32));
+  if (data.follicleIds) attributes.push(geom('humanoit_follicle_id', data.follicleIds, 'uni', POD_UINT32));
+  if (data.lockIds) attributes.push(geom('humanoit_lock_id', data.lockIds, 'uni', POD_INT32));
+  const arb = w.compound('.arbGeomParams', attributes);
 
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -334,18 +345,59 @@ function writeCurveObject(w: OgawaWriter, name: string, data: StrandPayload) {
   return w.object(name, `${CURVE_SCHEMA};schemaObjTitle=AbcGeom_Curve_v2:.geom`, w.compound('', [schema]));
 }
 
+function assertCurvePayload(count: number, pointCount: number, offsets: Int32Array, positions: Float32Array,
+  radius: Float32Array, color: Float32Array, uv: Float32Array, locks: Int32Array, expectedStations?: number): void {
+  if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(pointCount) || pointCount < 2 ||
+    !(offsets instanceof Int32Array) || offsets.length !== count + 1 || offsets[0] !== 0 || offsets[count] !== pointCount ||
+    !(positions instanceof Float32Array) || positions.length !== 3 * pointCount ||
+    !(radius instanceof Float32Array) || radius.length !== pointCount ||
+    !(color instanceof Float32Array) || color.length !== 4 * pointCount ||
+    !(uv instanceof Float32Array) || uv.length !== 2 * count || !(locks instanceof Int32Array) || locks.length !== count)
+    throw Error('Invalid Alembic groom curve payload.');
+  for (let i = 0; i < count; i++) {
+    const stations = offsets[i + 1] - offsets[i];
+    if (stations < 2 || (expectedStations !== undefined && stations !== expectedStations))
+      throw Error('Invalid Alembic groom station count.');
+  }
+  for (const values of [positions, radius, color, uv])
+    for (const value of values) if (!Number.isFinite(value)) throw Error('Invalid Alembic groom coordinates or attributes.');
+}
+
 export function exportGroomAlembic(groom: GroomBuffers, guidesOnly = false): Blob {
+  const identity = groom.identity;
+  assertCurvePayload(groom.guideCount, groom.guidePointCount, groom.guideOffsets, groom.guidePositions,
+    groom.guideRadius, groom.guideColor, groom.guideRootUv, groom.guideLockId, identity?.guideStations);
+  if (!guidesOnly && groom.renderCount > 0)
+    assertCurvePayload(groom.renderCount, groom.renderPointCount, groom.renderOffsets, groom.renderPositions,
+      groom.renderRadius, groom.renderColor, groom.renderRootUv, groom.renderLockId, identity?.renderStations);
+  if (identity) {
+    if (typeof identity.locked !== 'boolean' || !(identity.guideIds instanceof Int32Array) || identity.guideIds.length !== groom.guideCount ||
+      identity.guideIds.some((id, i) => id !== i) || !Number.isSafeInteger(identity.guideStations) || identity.guideStations < 2)
+      throw Error('Invalid Alembic guide identity.');
+    if (!guidesOnly && (!(identity.renderGuideIds instanceof Int32Array) || identity.renderGuideIds.length !== groom.renderCount ||
+      identity.renderGuideIds.some(id => id < 0 || id >= groom.guideCount) ||
+      !(identity.renderSourceIds instanceof Uint32Array) || identity.renderSourceIds.length !== groom.renderCount ||
+      (identity.renderFollicleIds !== undefined && (!(identity.renderFollicleIds instanceof Uint32Array) || identity.renderFollicleIds.length !== groom.renderCount)) ||
+      !Number.isSafeInteger(identity.renderStations) || identity.renderStations < 2))
+      throw Error('Invalid Alembic follower identity.');
+  }
   const w = new OgawaWriter();
+  // Editor locks are signed author labels. Only generic grooms use locks as group IDs.
   const guides = buildPayload(
     groom.guideOffsets, groom.guidePositions, groom.guideRadius,
-    groom.guideColor, groom.guideRootUv, groom.guideLockId, true,
+    groom.guideColor, groom.guideRootUv, identity ? undefined : groom.guideLockId, true,
   );
+  if (identity) { guides.guideIds = identity.guideIds; if (identity.locked) guides.lockIds = groom.guideLockId; }
   const children = [writeCurveObject(w, 'Guides', guides)];
   if (!guidesOnly && groom.renderCount > 0) {
     const render = buildPayload(
       groom.renderOffsets, groom.renderPositions, groom.renderRadius,
-      groom.renderColor, groom.renderRootUv, groom.renderLockId, false,
+      groom.renderColor, groom.renderRootUv, identity ? undefined : groom.renderLockId, false,
     );
+    if (identity) {
+      render.guideIds = identity.renderGuideIds; render.sourceIds = identity.renderSourceIds; render.follicleIds = identity.renderFollicleIds;
+      if (identity.locked) render.lockIds = groom.renderLockId;
+    }
     children.push(writeCurveObject(w, 'RenderStrands', render));
   }
   return finishGroom(w, children);

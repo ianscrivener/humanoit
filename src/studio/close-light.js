@@ -57,6 +57,7 @@ export function closeLight(scene,source,role='key'){
     if(source.visible){
       if(spot){
         spot.visible=false
+        spot.intensity=0
         clearKeyFlag(spot)
       }
       return

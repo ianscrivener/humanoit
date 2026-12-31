@@ -8,13 +8,22 @@ export function chunks(a){
   const json=JSON.parse(new TextDecoder().decode(a.subarray(20,20+n)))
   return {json,bin:a.subarray(start)}
 }
-export function writeGlb(json,bin){
-  const str=new TextEncoder().encode(JSON.stringify(json)),n=align4(str.length),b=align4(bin.byteLength)
+export function writeGlb(json,bin,extra=[]){
+  // Append aligned views directly to the output without copying the entire
+  // textured avatar into an intermediate buffer.
+  const b=extra.reduce((n,view)=>n+align4(view.byteLength),align4(bin.byteLength))
+  if(extra.length)json.buffers[0].byteLength=b
+  const str=new TextEncoder().encode(JSON.stringify(json)),n=align4(str.length)
   const out=new Uint8Array(n+28+b),v=new DataView(out.buffer)
   const put=(k,value)=>v.setUint32(k,value,true)
   put(0,0x46546c67);put(4,2);put(8,out.length);put(12,n);put(16,0x4e4f534a)
   out.set(str,20);out.fill(32,20+str.length,20+n)
   put(n+20,b);put(n+24,0x004e4942);out.set(bin,28+n)
+  let offset=28+n+align4(bin.byteLength)
+  for(const view of extra){
+    out.set(view,offset)
+    offset+=align4(view.byteLength)
+  }
   return out
 }
 // PNG encoding finishes in arbitrary order. Put image data in the order
@@ -32,10 +41,25 @@ function orderImages(images,views,contents){
   for(const image of images)if(move.has(image.bufferView))image.bufferView=move.get(image.bufferView)
 }
 
-export function compactGlb(bytes,{orderTextures=false,posed=false}={}){
+export function sparseRows(data){
+  const writer=data.length/3>65535?Uint32Array:Uint16Array
+  let active=0
+  for(let i=0;i<data.length;i+=3)if(data[i]||data[i+1]||data[i+2])active++
+  active=Math.max(active,1)
+  if(active*(12+writer.BYTES_PER_ELEMENT)>=data.byteLength)return
+  const indices=new writer(active),values=new Float32Array(active*3)
+  for(let i=0,j=0;i<data.length;i+=3)if(data[i]||data[i+1]||data[i+2]){
+    indices[j]=i/3
+    values[3*j]=data[i];values[3*j+1]=data[i+1];values[3*j+2]=data[i+2];j++
+  }
+  return {indices,values,componentType:writer===Uint32Array?5125:5123}
+}
+
+export function compactGlb(bytes,{orderTextures=false,posed=false,restoreImages}={}){
   const {json,bin}=chunks(bytes)
   const views=json.bufferViews
   const contents=views.map(q=>bin.subarray(q.byteOffset||0,(q.byteOffset||0)+q.byteLength))
+  restoreImages?.(json,contents)
   if(orderTextures&&json.images?.length)orderImages(json.images,views,contents)
   if(posed)return repack(json,contents,new Map())
   // glTF skinning is in world space. Keep skinned meshes at scene level so
@@ -57,17 +81,10 @@ export function compactGlb(bytes,{orderTextures=false,posed=false}={}){
     const a=json.accessors[id],k=a.bufferView,v=views[k]
     if(a.type!=='VEC3'||a.componentType!==5126||!v||a.byteOffset||v.byteStride&&v.byteStride!==12||v.byteLength!==a.count*12)continue
     const data=new Float32Array(bin.buffer,bin.byteOffset+(v.byteOffset||0),3*a.count)
-    const writer=a.count>65535?Uint32Array:Uint16Array
-    let active=0
-    for(let i=0;i<data.length;i+=3)if(data[i]||data[i+1]||data[i+2])active++
-    active=Math.max(active,1)
-    if(active*(12+writer.BYTES_PER_ELEMENT)>=v.byteLength)continue
-    const indices=new writer(active),values=new Float32Array(active*3)
-    for(let i=0,j=0;i<data.length;i+=3)if(data[i]||data[i+1]||data[i+2]){
-      indices[j]=i/3
-      values[3*j]=data[i];values[3*j+1]=data[i+1];values[3*j+2]=data[i+2];j++
-    }
-    a.sparse={count:active,indices:{bufferView:k,componentType:writer===Uint32Array?5125:5123},values:{bufferView:views.length}}
+    const rows=sparseRows(data)
+    if(!rows)continue
+    const {indices,values,componentType}=rows
+    a.sparse={count:indices.length,indices:{bufferView:k,componentType},values:{bufferView:views.length}}
     delete a.bufferView;delete a.byteOffset
     views[k]={buffer:0,byteLength:indices.byteLength}
     views.push({buffer:0,byteLength:values.byteLength})

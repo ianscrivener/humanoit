@@ -88,6 +88,8 @@ thumbs/garments/crossChain.webp
 thumbs/garments/cutoff-side.webp
 thumbs/garments/cutoff.webp
 thumbs/garments/diamondCuff.webp
+thumbs/garments/dressShirt-side.webp
+thumbs/garments/dressShirt.webp
 thumbs/garments/eyeletBelt-side.webp
 thumbs/garments/eyeletBelt.webp
 thumbs/garments/glasses-side.webp

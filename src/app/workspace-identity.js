@@ -28,14 +28,15 @@ export function rememberTabWorkspace(value,storage){
 
 // A remembered file is addressed by both its name and the selected folder ID.
 // Only an explicit URL may resolve a file name in the current folder without
-// that saved folder identity.
-export function workspaceFileTarget(workspace,folderId,{allowCurrentFolder=false}={}){
+// that saved folder identity. The exception: the local server has one Projects
+// folder without an ID, so its records carry none.
+export function workspaceFileTarget(workspace,folderId,{allowCurrentFolder=false,source}={}){
   if(typeof workspace?.file!=='string'||!workspace.file)return null
   if(typeof workspace.folderId==='string'&&workspace.folderId){
     if(workspace.folderId!==folderId)return null
     return {file:workspace.file,folderId:workspace.folderId}
   }
-  if(allowCurrentFolder)
+  if(allowCurrentFolder||source==='local')
     return {file:workspace.file,folderId}
   return null
 }

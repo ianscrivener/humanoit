@@ -70,7 +70,7 @@ export function reviewFrame({body,model,s},nodeId){
   return {...model,...frame,digits,seated:false,normals:normals(frame.positions,body.triangles)}
 }
 
-async function isolated(ctx,nodeId,check){
+async function isolated(ctx,nodeId,check,inspectHair){
   const {body,s,stage}=ctx
   if(body?.engine!=='epic'||!ctx.model?.rest?.positions)
     throw new CommandError('Load a fitted Creator character before capturing this comparison.')
@@ -127,7 +127,10 @@ async function isolated(ctx,nodeId,check){
     const light=makeLight(scene)
     try{
       light.setMood('daylight')
-      const result=await reviewFrames(stage.renderer,scene,figure,nodeId,portrait,pipeline)
+      const inspect=nodeId==='hair'&&inspectHair
+        ?view=>inspectHair({...view,studio:figure.studio,look,frame})
+        :undefined
+      const result=await reviewFrames(stage.renderer,scene,figure,nodeId,portrait,pipeline,inspect)
       check()
       return result
     }finally{light.dispose()}
@@ -159,5 +162,5 @@ export async function captureBranch(ctx,nodeId,options){
     if(nodeId==='clothing')checkOutfit(ctx)
   }
   check()
-  return isolated(ctx,nodeId,check)
+  return isolated(ctx,nodeId,check,options.inspectHair)
 }

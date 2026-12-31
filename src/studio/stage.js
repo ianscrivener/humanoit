@@ -1,4 +1,5 @@
 import {fittedHeight} from '../character/global-scale.js'
+import {sceneSpan,sceneTrace,traceNote,renderSceneCounters} from './scene-timing.js'
 import {previewFiberCulling} from '../portrait/fiber-culling.js'
 import {suspendFiberInspection} from '../portrait/fiber-contact.js'
 import {suspendSkinInspection} from '../skin/motion.js'
@@ -11,13 +12,16 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {createFigure,isDynamicFrame} from './figure.js'
 import {studioSeat} from './seat.js'
 import {createFloor} from './floor.js'
-import {makeLight,moods,solidBackdrop} from './rig-light.js'
+import {makeLight,moods,sceneRigLook,solidBackdrop} from './rig-light.js'
 import {keyDiskScale} from './key-disk.js'
 import {studioLook} from './fabric.js'
 import {createWire} from './wire.js'
 import {fitGate,readOptics,precisionNear} from './optics.js'
 import {graphicsRecovery} from './graphics-recovery.js'
 import {qualityPipeline} from './quality-pipeline.js'
+import {sceneBackground} from './scene-background.js'
+import {panoramaDefaults} from './background-settings.js'
+import {suspendSceneBackground} from './ground-projection.js'
 
 // OrbitControls can move the target without emitting change until it has
 // travelled 1 mm. At eye distance that's several pixels in an on-demand view.
@@ -74,25 +78,38 @@ export function syncComparisonPipeline(reference,appearance,pipeline){
   }
 }
 
-export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,onGraphics}={}){
+export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,onGraphics,onReflectionStatus,syntheticComparison=false}={}){
   const scene=new T.Scene()
   let camera=new T.PerspectiveCamera(20,1,.012,80)
   const renderer=new T.WebGLRenderer({antialias:!safeGraphics,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})
   renderer.setPixelRatio(safeGraphics?1:Math.min(devicePixelRatio,2))
-  let quality,safeMaterial,ready=false
+  let quality,safeMaterial,ready=false,comparison
   const graphics=onGraphics&&graphicsRecovery(renderer,{
-    safe:safeGraphics,report:onGraphics,cancel:()=>quality?.cancel(),redraw:render
+    safe:safeGraphics,report:onGraphics,cancel:()=>{quality?.cancel();comparison?.stop()},redraw:render
   })
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate=false
   renderer.setClearColor(0x000000,0)
+  const background=sceneBackground(scene,renderer,{
+    enabled:()=>!safeGraphics&&!graphics?.safe&&!graphics?.blocked,
+    onStatus:onReflectionStatus,
+    onReady:()=>{
+      if(!ready||graphics?.safe||graphics?.blocked)return
+      // Refresh light-dependent materials on the current posed frame.
+      pipeline=stagePipeline()
+      figure.update(state,pipeline.look)
+      applySceneRig(pipeline.look)
+      renderer.shadowMap.needsUpdate=true
+      render()
+    }
+  })
   const materials=previewMaterials()
   const ribbons=previewFiberCulling()
   function restorePass(){
     ribbons.restore()
     materials.restore()
   }
-  quality=qualityPipeline(renderer,restorePass)
+  quality=qualityPipeline(renderer,restorePass,syntheticComparison?()=>comparison?.invalidate():undefined)
   const detail=previewGeometry(()=>render())
   quality.stats.geometry=detail.stats
   host.appendChild(renderer.domElement)
@@ -118,10 +135,13 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
   scene.add(figure.group,wire.lines,seat.group)
   let state,appearance,reference=null,sequence=0
   let pipeline,pipelineDraft
+  function stagePipeline(){
+    return resolvePipeline(sceneRigLook(appearance,background.status().state==='ready'),pipelineDraft)
+  }
   function previewPipeline(draft){
     pipelineDraft=draft
     if(!appearance)return
-    pipeline=resolvePipeline(appearance,draft)
+    pipeline=stagePipeline()
     pipeline.preview?.({light,figure,wire},pipeline.look)
     if(pipeline.id==='realistic'){
       renderer.shadowMap.needsUpdate=true
@@ -271,6 +291,9 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     safeMaterial??=new T.MeshMatcapMaterial({side:T.DoubleSide})
     const before=scene.overrideMaterial
     const hidden=[]
+    // Recovery intentionally avoids photo/IBL shaders. Temporarily hide
+    // imported backdrops as well as the original transparent overlays.
+    const restoreBackground=suspendSceneBackground(scene)
     try{
       // Transparent overlays, hair cards and procedural ribbons need their
       // own shaders. Their raw triangles would cover the eyes or face.
@@ -290,13 +313,19 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     }finally{
       scene.overrideMaterial=before
       for(const obj of hidden)obj.visible=true
+      restoreBackground()
     }
   }
-  function render({studioOnly=false}={}){
+  function render(options={}){
+    if(!sceneTrace())return renderFrame(options)
+    return sceneSpan('Viewport render',()=>renderSceneCounters(renderer,()=>renderFrame(options)))
+  }
+  function renderFrame({studioOnly=false}={}){
     if(!ready||graphics?.blocked)return
     if(orbitFrame){cancelAnimationFrame(orbitFrame);orbitFrame=0}
     syncProjection()
     camera.updateMatrixWorld()
+    background.frame(camera)
     if(reference){
       screenX.set(1,0,0).applyQuaternion(camera.quaternion).multiplyScalar(spacing())
       for(const node of [reference.figure.group,reference.floor.floor,reference.wire.lines])node.position.set(screenX.x,node.position.y,screenX.z)
@@ -315,9 +344,12 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     try{
       if(graphics?.safe)simplePreview(lens,studioOnly)
       else if(preview&&!studioOnly){quality.cancel();preview()}
-      else quality.draw(scene,lens,orbit,pipeline.look,studioOnly)
+      else{
+        sceneSpan('Quality pipeline first draw',()=>quality.draw(scene,lens,orbit,pipeline.look,studioOnly))
+      }
     }finally{restoreFibers?.();restore?.();lens.userData.studioViewport=true}
     for(const fn of onRender)fn()
+    if(!studioOnly)comparison?.invalidate()
   }
   function padding(){
     if(host.classList.contains('canvas-host'))return Math.min(.845,Math.max(.72,1-48/host.clientHeight))
@@ -402,6 +434,8 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     syncComparisonPipeline(next,appearance??look,pipeline??resolvePipeline(look,pipelineDraft))
     if(!graphics?.safe&&!graphics?.blocked)shadow.refresh(other.geometry)
     shadow.surface.uniforms.deep.value=floor.surface.uniforms.deep.value
+    shadow.surface.uniforms.photoGround.value=floor.surface.uniforms.photoGround.value
+    shadow.surface.uniforms.photoShadowStrength.value=floor.surface.uniforms.photoShadowStrength.value
     scene.add(other.group,topology.lines)
     reference=next
     frame()
@@ -417,7 +451,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     // A solid color drag only changes CSS. The picker ends without
     // another draw, so keep the resolved look used by snapshots in sync.
     appearance={...appearance,backdrop}
-    pipeline=resolvePipeline(appearance,pipelineDraft)
+    pipeline=stagePipeline()
     paintBackdrop(pipeline.look)
   }
   function previewSurface(frame){
@@ -426,11 +460,27 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     wire.update(appearance.shade==='wire',pipeline.look.wireShading)
     render()
   }
+  function applySceneRig(look){
+    traceNote(sceneTrace(),'Rig state',{preset:look.light,muted:look.light==='none',studioPreview:background.pending})
+    const mood=sceneSpan('Light rig setMood',()=>light.setMood(look.light,look))
+    const diskScale=keyDiskScale(light.activeKey,look.keyDiameter)
+    figure.surface.keyDisk.update(diskScale,light.activeKey)
+    if(reference)reference.figure.surface.keyDisk.update(diskScale,light.activeKey)
+    paintBackdrop(look,mood)
+    floor.surface.uniforms.deep.value=mood.deep
+    if(reference)reference.floor.surface.uniforms.deep.value=mood.deep
+  }
   function update(m,look=studioLook,fit=false,contactOnly=false){
+    if(!sceneTrace())return updateStage(m,look,fit,contactOnly)
+    return sceneSpan('Stage update',()=>updateStage(m,look,fit,contactOnly))
+  }
+  function updateStage(m,look,fit,contactOnly){
     // Update wearable geometry in the same frame as body edits and motion playback.
-    for(const updateLayer of onUpdate)look=updateLayer(m,look)??look
+    sceneSpan('Wearable update layers',()=>{for(const updateLayer of onUpdate)look=updateLayer(m,look)??look})
     state=m;appearance=look
-    pipeline=resolvePipeline(look,pipelineDraft)
+    if(!contactOnly||!ready||fit||reference)
+      sceneSpan('Apply background/environment',()=>background.apply(look.sceneBackground,look.environmentResolution))
+    pipeline=sceneSpan('Resolve shading pipeline',stagePipeline)
     look=pipeline.look
     seat.update(m)
     if(contactOnly&&ready&&!fit&&!reference){
@@ -442,17 +492,16 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
       render()
       return
     }
-    if(!graphics?.safe&&!graphics?.blocked)quality.apply(look)
-    figure.update(m,look)
-    wire.update(look.shade==='wire',look.wireShading)
-    const mood=light.setMood(look.light,look)
-    const diskScale=keyDiskScale(light.activeKey,look.keyDiameter)
-    figure.surface.keyDisk.update(diskScale,light.activeKey)
-    if(reference)reference.figure.surface.keyDisk.update(diskScale,light.activeKey)
-    paintBackdrop(look,mood)
-    floor.surface.uniforms.deep.value=mood.deep
+    const photoGround=look.sceneBackground?.projection==='grounded'
+    for(const receiver of [floor,reference?.floor].filter(Boolean)){
+      receiver.surface.uniforms.photoGround.value=photoGround
+      receiver.surface.uniforms.photoShadowStrength.value=(look.sceneBackground?.groundShadowStrength??panoramaDefaults.groundShadowStrength)/100
+    }
+    if(!graphics?.safe&&!graphics?.blocked)sceneSpan('Apply rendering quality',()=>quality.apply(look))
+    sceneSpan('Character geometry/material update',()=>figure.update(m,look))
+    sceneSpan('Wire overlay update',()=>wire.update(look.shade==='wire',look.wireShading))
+    applySceneRig(look)
     if(reference){
-      reference.floor.surface.uniforms.deep.value=mood.deep
       reference.figure.surface.quality(appearance.quality)
       syncComparisonPipeline(reference,appearance,pipeline)
     }
@@ -460,7 +509,7 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     if(reference)reference.floor.floor.visible=floor.floor.visible
     // A local edit above the ground leaves the contact patch alone.
     // Keep the main shadow live and refresh ground contact on release.
-    if(!look.fixedGround&&!graphics?.safe&&!graphics?.blocked)lastFloor=updateFloorShadow(floor,figure.geometry,m,lastFloor,performance.now(),figure.group)
+    if(!look.fixedGround&&!graphics?.safe&&!graphics?.blocked)lastFloor=sceneSpan('Ground contact shadow refresh',()=>updateFloorShadow(floor,figure.geometry,m,lastFloor,performance.now(),figure.group))
     renderer.shadowMap.needsUpdate=true
     ready=true
     if(fit)frame()
@@ -492,15 +541,19 @@ export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,
     preview=draw
     if(cropGate)layoutGate()
   }
-  return {renderer,quality,setPreview,get camera(){return camera},setProjection,setLens,setOptics,padding,orbit,scene,frame,render,update,previewSurface,onRender,onUpdate,light,floor,figure,compare,clearComparison,
+  if(syntheticComparison){
+    const {mountSyntheticComparison}=await import('./synthetic-comparison.js')
+    comparison=mountSyntheticComparison(host,renderer.domElement)
+  }
+  return {renderer,quality,background,get safeGraphics(){return !!graphics?.safe},setPreview,get camera(){return camera},setProjection,setLens,setOptics,padding,orbit,scene,frame,render,update,previewSurface,onRender,onUpdate,light,floor,figure,compare,clearComparison,
     get lensNear(){return lensNear},setCropDepth,get cropDepth(){return cropDepth},get cropGate(){return cropGate},
     get floors(){return reference?[floor.floor,reference.floor.floor]:[floor.floor]},
     get pipeline(){return pipeline},previewPipeline,previewBackdrop,
     get baseDistance(){return baseDistance},get model(){return state},get look(){return appearance},get reference(){return reference},
     dispose(){
-      graphics?.dispose();safeMaterial?.dispose()
+      comparison?.dispose();graphics?.dispose();safeMaterial?.dispose()
       viewport?.classList.remove('camera-gate');host.style.removeProperty('--gate')
-      materials.dispose();seat.dispose();cancelAnimationFrame(orbitFrame);detail.dispose();quality.dispose();clearComparison();wire.dispose();observer.disconnect();orbit.dispose();figure.dispose();floor.destroy();light.dispose();renderer.dispose();renderer.domElement.remove()}}
+      background.dispose();materials.dispose();seat.dispose();cancelAnimationFrame(orbitFrame);detail.dispose();quality.dispose();clearComparison();wire.dispose();observer.disconnect();orbit.dispose();figure.dispose();floor.destroy();light.dispose();renderer.dispose();renderer.domElement.remove()}}
 }
 
 export function keepFrame(m){

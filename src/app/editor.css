@@ -305,6 +305,11 @@ button.tool[aria-pressed=true],button.secondary[aria-pressed=true],button.chip[a
 .toast.show,.busy{opacity:1;transform:translate(-50%,0)}
 .toast.error{background:#843c51}
 .busy{display:flex;gap:10px;align-items:center;animation:delay .35s ease both}
+/* Independent non-modal reflection status; never overlays/locks controls. */
+.reflection-status{position:absolute;z-index:5;left:50%;transform:translateX(-50%);bottom:112px;max-width:90%;width:max-content;padding:8px 12px;border-radius:8px;background:var(--paper);color:white;border:1px solid #ffffff25;font-size:12px;pointer-events:none}
+.reflection-status[data-state=failed]{background:#843c51}
+.reflection-cache-controls{margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
+.reflection-cache-usage{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
 .busy:before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid #ffffff48;border-top-color:#fff;animation:rotate .85s linear infinite}
 @keyframes rotate{to{transform:rotate(360deg)}}
 @keyframes delay{0%,65%{opacity:0}100%{opacity:1}}
@@ -396,6 +401,8 @@ button.danger{color:#ed8a7e}button.primary.danger{background:#ae3755;color:white
  :lang(tr) .show-hair .tlabel:after{content:"Saç"}
  :lang(id) .show-clothes .tlabel:after{content:"Pakaian"}
  :lang(id) .show-hair .tlabel:after{content:"Rambut"}
+ :lang(vi) .show-clothes .tlabel:after{content:"Quần áo"}
+ :lang(vi) .show-hair .tlabel:after{content:"Tóc"}
 }
 @container stage (max-width:610px){
  .stage-right .snap,.cam-selector>.ic:first-child{display:none}
@@ -585,3 +592,7 @@ button.danger{color:#ed8a7e}button.primary.danger{background:#ae3755;color:white
   background:#202329f2;color:#f4f6fa;box-shadow:0 3px 14px #0003;
   font:500 12px/1.4 system-ui;pointer-events:none;
 }
+
+/* Match the two-option Hair mode selector. */
+.scene-mode-bar{padding-top:4px;padding-bottom:4px}
+.scene-modes button{height:28px;font-weight:600;font-size:12px}

@@ -1,0 +1,189 @@
+<!doctype html><meta charset="utf-8">
+<script type="module">
+import * as T from 'three'
+import {sceneBackground} from '/src/studio/scene-background.js'
+import {makeLight} from '/src/studio/rig-light.js'
+import {qualityPipeline} from '/src/studio/quality-pipeline.js'
+import {qualitySet} from '/src/studio/quality.js'
+import {photo} from '/src/app/photo.js'
+import {backgroundDefaults,panoramaDefaults,checkedBackground} from '/src/studio/background-settings.js'
+import {storeCalibration,readCalibration,rememberBackground} from '/src/app/background-library.js'
+const check=(yes,msg)=>{if(!yes)throw Error(msg)}
+try{
+  const renderer=new T.WebGLRenderer({alpha:true,preserveDrawingBuffer:true,antialias:true})
+  renderer.setSize(128,128);renderer.setClearColor(0,0)
+  document.body.append(renderer.domElement)
+  const scene=new T.Scene();let camera=new T.PerspectiveCamera(50,1,.01,100)
+  camera.position.z=4;camera.lookAt(0,0,0)
+  const sphere=new T.Mesh(new T.SphereGeometry(.8,24,24),new T.MeshStandardMaterial({color:0xffffff,roughness:.9}))
+  scene.add(sphere)
+  const quality=qualityPipeline(renderer,()=>{}),background=sceneBackground(scene,renderer)
+  const canvas=document.createElement('canvas');canvas.width=128;canvas.height=64
+  const cg=canvas.getContext('2d')
+  cg.fillStyle='#008000';cg.fillRect(0,0,128,64)
+  cg.fillStyle='#ff0000';cg.fillRect(0,0,16,64)
+  cg.fillStyle='#0000ff';cg.fillRect(112,0,16,64)
+  const png=new Uint8Array(await (await new Promise(r=>canvas.toBlob(r,'image/png'))).arrayBuffer())
+  const bytes=[...new TextEncoder().encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 32 +X 64\n')]
+  for(let y=0;y<32;y++){
+    bytes.push(2,2,0,64)
+    for(let c=0;c<4;c++){
+      bytes.push(64)
+      for(let x=0;x<64;x++)bytes.push(c===3?129:c===0?(x<32?200:22):c===2?(x<32?22:200):Math.round(20+200*y/31))
+    }
+  }
+  const hdr=new Uint8Array(bytes)
+  const ids=['1'.repeat(64),'2'.repeat(64)]
+  const assets=[{id:ids[0],name:'Synthetic.png',format:'png',size:png.length,width:128,height:64},
+  {id:ids[1],name:'Synthetic.hdr',format:'hdr',size:hdr.length,width:64,height:32}]
+  const read=async id=>id===ids[0]?png:hdr
+  for(const asset of assets)await background.prepare(asset,read)
+  const look={light:'daylight'},orbit={state:-1,getDistance:()=>4}
+  const stage={scene,get camera(){return camera},renderer,render(){
+    camera.updateMatrixWorld()
+    background.frame(camera)
+    quality.apply(look)
+    quality.draw(scene,camera,orbit,look,true)
+  }}
+  const ctx={stage,s:{look}}
+  const pixel=(image,x=4,y=4)=>Array.from(image.getContext('2d').getImageData(x,y,1,1).data)
+  const results=[]
+  // A real WebGL draw checks that muting a rig changes radiance without
+  // compiling a new material-program variant. Include a spotlight/map
+  // and point light, not just the default directional configuration.
+  const rigScene=new T.Scene(),rig=makeLight(rigScene)
+  const rigSphere=new T.Mesh(new T.SphereGeometry(.8,24,24),new T.MeshStandardMaterial({color:0xffffff,roughness:.9}))
+  rigScene.add(rigSphere)
+  const gl=renderer.getContext()
+  const sample=()=>{const p=new Uint8Array(4);gl.readPixels(64,64,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return [...p]}
+  const rigChecks=[]
+  for(const settings of [{},{keySpot:true,keyFlag:true,point1Power:2}]){
+    rig.setMood('softbox',settings);renderer.render(rigScene,camera)
+    const before=sample(),programs=renderer.info.programs.length
+    rig.setMood('none',settings);renderer.render(rigScene,camera)
+    const muted=sample()
+    check(before[0]+before[1]+before[2]>20,'studio test sphere did not light up')
+    check(muted.slice(0,3).every(v=>v<=1),'muted rig still illuminated sphere '+muted)
+    check(renderer.info.programs.length===programs,'muting rig compiled a new material program')
+    rig.setMood('softbox',settings);renderer.render(rigScene,camera)
+    const restored=sample()
+    check(restored.slice(0,3).every((v,i)=>Math.abs(v-before[i])<=1),'restored rig changed illumination')
+    check(renderer.info.programs.length===programs,'restoring rig compiled a new material program')
+    rigChecks.push({programs,before,muted,restored})
+  }
+  rig.dispose();rigSphere.geometry.dispose();rigSphere.material.dispose()
+  // Keep the same HDR map; test both panorama projections with direct
+  // WebGL pixel readback to distinguish the backdrop from its lighting.
+  const brightnessChecks=[]
+  check(background.status().state==='idle','prepared HDR incorrectly started a job')
+  let interactiveFrames=0
+  for(const projection of ['infinite','grounded']){
+    const settings={...backgroundDefaults,...panoramaDefaults,id:ids[1],mode:'panorama',projection,lighting:true}
+    const brightness=[]
+    for(const gain of [100,50,0,100]){
+      background.apply({...settings,brightness:gain});renderer.render(scene,camera)
+      const deadline=performance.now()+45000
+      while(background.status().state==='pending'&&performance.now()<deadline){
+        await new Promise(r=>setTimeout(r,20));renderer.render(scene,camera);interactiveFrames++
+      }
+      check(background.status().state==='ready','worker reflection did not become ready')
+      const centre=sample()
+      const corner=new Uint8Array(4);gl.readPixels(4,4,1,1,gl.RGBA,gl.UNSIGNED_BYTE,corner)
+      brightness.push({gain,centre,corner:[...corner]})
+    }
+    const energy=p=>p[0]+p[1]+p[2]
+    check(energy(brightness[0].centre)>energy(brightness[1].centre)+5&&energy(brightness[1].centre)>energy(brightness[2].centre)+5,projection+' HDRI gain did not dim sphere')
+    check(energy(brightness[0].corner)>energy(brightness[1].corner)+5&&energy(brightness[1].corner)>energy(brightness[2].corner)+5,projection+' HDRI gain did not dim backdrop')
+    check(Math.abs(energy(brightness[0].centre)-energy(brightness[3].centre))<=3,projection+' HDRI gain round trip changed light')
+    brightnessChecks.push({projection,brightness})
+  }
+  // Render the photographed floor with the character temporarily hidden.
+  // A placement offset must give the same background as an equal camera
+  // translation with no offset, not just update a settings field.
+  sphere.visible=false
+  const originalCamera=camera.position.clone(),originalRotation=camera.quaternion.clone()
+  const ground={...backgroundDefaults,...panoramaDefaults,id:ids[1],mode:'panorama',projection:'grounded',brightness:25}
+  const drawPixels=settings=>{
+    background.apply(settings);renderer.render(scene,camera)
+    const pixels=new Uint8Array(128*128*4)
+    gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+    return pixels
+  }
+  const delta=(a,b)=>a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0)/a.length
+  camera.position.set(0,1.55,1.5);camera.lookAt(1,1.1,1.5)
+  const base=drawPixels(ground),placed=drawPixels({...ground,placementXMeters:1.2,placementYMeters:-2})
+  camera.position.x+=1.2;camera.position.z-=2
+  const translated=drawPixels(ground)
+  check(delta(base,placed)>2,'grounded placement did not change background '+delta(base,placed)+' pixels '+base.slice(0,8)+' / '+placed.slice(0,8))
+  check(delta(placed,translated)<.1,'placement differed from equivalent camera translation')
+  camera.position.set(0,1.55,0);camera.lookAt(1,1.55,0)
+  const plain=drawPixels(ground),oriented={...ground,rotation:32,pitch:25,roll:-15}
+  const tilted=drawPixels(oriented),infinite=drawPixels({...oriented,projection:'infinite'})
+  check(delta(plain,tilted)>5,'panorama tilt/rotation did not change rendered image '+delta(plain,tilted))
+  // At the photo capture center, the grounded projection reduces to an
+  // infinite panorama. Only the native cubemap filtering should differ.
+  check(delta(tilted,infinite)<10,'grounded and infinite orientations disagree '+delta(tilted,infinite))
+  const blurChecks=[]
+  for(const projection of ['grounded','infinite']){
+    const settings={...oriented,projection}
+    const sharp=drawPixels(settings),legacy=drawPixels({...settings,blur:100})
+    check(delta(sharp,legacy)===0,projection+' legacy blur still changes rendering')
+    blurChecks.push(projection)
+  }
+  const placementChecks={changed:delta(base,placed),equivalence:delta(placed,translated),orientation:delta(tilted,infinite),blurChecks}
+  camera.position.copy(originalCamera);camera.quaternion.copy(originalRotation);sphere.visible=true
+  const lightingOnly=new URLSearchParams(location.search).has('lightingOnly')
+  for(const mode of lightingOnly?[]:['Studio','Epic','High','Medium']){
+    look.quality=mode==='Studio'?{studio:true}:qualitySet(mode)
+    background.apply({...backgroundDefaults,id:ids[0],mode:'image'})
+    const flat=photo(ctx),p=pixel(flat)
+    check(p[1]>p[0]+30&&p[1]>p[2]+30&&p[3]===255,mode+' flat pixel '+p)
+    camera.position.set(0,0,-4);camera.lookAt(0,0,0)
+    const flatOther=pixel(photo(ctx))
+    check(Math.abs(flatOther[1]-p[1])<5,mode+' flat changed with orbit')
+    background.apply({...backgroundDefaults,id:ids[1],mode:'panorama',lighting:false})
+    const first=pixel(photo(ctx))
+    camera.position.set(0,0,4);camera.lookAt(0,0,0)
+    const other=pixel(photo(ctx))
+    check(Math.abs(first[0]-other[0])+Math.abs(first[2]-other[2])>35,mode+' panorama did not rotate '+first+' / '+other)
+    background.apply({...backgroundDefaults,id:ids[1],mode:'panorama',rotation:90,blur:15,lighting:true})
+    const lit=photo(ctx)
+    check(pixel(lit,64,64)[0]+pixel(lit,64,64)[2]>35,mode+' environment did not light the sphere')
+    const transparent=pixel(photo(ctx,Infinity,false,true))
+    check(transparent[3]===0,mode+' transparent corner '+transparent)
+    check(scene.background!==null&&scene.environment!==null,mode+' scene not restored')
+    // Keep the camera direction fixed while translating. The photographed
+    // floor is distance-dependent in grounded mode, unlike an infinite map.
+    const ground={...backgroundDefaults,...panoramaDefaults,id:ids[1],mode:'panorama',projection:'grounded',lighting:true,radiusMeters:6,brightness:40}
+    camera.position.set(0,1.55,1.5);camera.lookAt(0,1.55,0)
+    background.apply(ground)
+    const grounded=pixel(photo(ctx),8,115)
+    camera.position.z=5;camera.lookAt(0,1.55,3.5)
+    const translated=pixel(photo(ctx),8,115)
+    check(grounded[3]===255&&translated[3]===255,mode+' grounded backdrop is not opaque')
+    check(grounded.slice(0,3).reduce((sum,v,i)=>sum+Math.abs(v-translated[i]),0)>8,mode+' grounded parallax absent '+grounded+' / '+translated)
+    const priorFar=camera.far
+    camera.far=.9;camera.updateProjectionMatrix()
+    const clipped=pixel(photo(ctx),8,115)
+    check(translated.slice(0,3).reduce((sum,v,i)=>sum+Math.abs(v-clipped[i]),0)<12,mode+' background was cropped by far plane')
+    camera.far=priorFar;camera.updateProjectionMatrix()
+    const hidden=pixel(photo(ctx,Infinity,false,true),8,115)
+    check(hidden[3]===0,mode+' grounded transparency '+hidden)
+    const perspective=camera
+    camera=new T.OrthographicCamera(-1.5,1.5,1.5,-1.5,.1,10)
+    camera.position.set(0,1.55,4);camera.lookAt(0,1.55,0)
+    const ortho=photo(ctx),orthoA=pixel(ortho,8,8),orthoB=pixel(ortho,8,115)
+    check(orthoA[3]===255&&orthoB[3]===255,mode+' ortho coverage')
+    check(orthoA.slice(0,3).reduce((sum,v,i)=>sum+Math.abs(v-orthoB[i]),0)>10,mode+' ortho background has no spatial variation')
+    camera=perspective;camera.position.set(0,0,4);camera.lookAt(0,0,0)
+    results.push({mode,flat:p,panorama:first,opposite:other,transparent,grounded,translated,clipped,hidden,orthoA,orthoB})
+  }
+  await rememberBackground(assets[1])
+  const record={version:3,id:ids[1],metadata:{title:'Synthetic scene',tags:['test']},settings:checkedBackground({projection:'grounded',id:ids[1],mode:'panorama',radiusMeters:6,pitch:3,roll:-4,placementXMeters:1.2},assets[1])}
+  await storeCalibration(assets[1],record)
+  const persisted=await readCalibration(assets[1])
+  check(persisted.id===record.id&&persisted.metadata.title===record.metadata.title&&persisted.metadata.tags[0]==='test'&&Object.keys(record.settings).every(k=>record.settings[k]===persisted.settings[k]),'IndexedDB calibration did not round-trip')
+  background.dispose();quality.dispose();sphere.geometry.dispose();sphere.material.dispose();renderer.dispose()
+  window.result={ok:true,interactiveFrames,rigChecks,brightnessChecks,placementChecks,results}
+}catch(e){window.result={ok:false,error:e.stack}}
+</script>

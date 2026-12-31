@@ -91,7 +91,8 @@ function approve(signal,remember,offline){
         if(done)return
         if(data.service!=='humanoit-companion'||data.protocol!==1)throw Error()
         if(remember&&data.supportsRemember===true)query.set('remember','1')
-        popup.location.replace(base+'/connect?'+query)
+        const language=new URLSearchParams({lang:document.documentElement.lang||'en'})
+        popup.location.replace(base+'/connect?'+query+'#'+language)
       }).catch(()=>finish(null,offline))
   })
 }

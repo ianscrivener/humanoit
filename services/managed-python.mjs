@@ -2,9 +2,11 @@
 // keeps the user's Python, PATH, registry and other Companion features intact.
 import {execFile} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises'
+import {constants,createReadStream} from 'node:fs'
+import {lstat,mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {promisify} from 'node:util'
+import {humanoitPaths} from './humanoit-home.mjs'
 
 const execute=promisify(execFile)
 export const version='0.12.23',pythonVersion='3.12.15'
@@ -42,20 +44,61 @@ export function managedPython(home,platform=process.platform){
   return resolve(home,'env/.venv',platform==='win32'?'Scripts/python.exe':'bin/python')
 }
 
-async function downloadUv(target,signal){
-  const url='https://github.com/astral-sh/uv/releases/download/'+version+'/'+target.archive
-  const timeout=AbortSignal.timeout(180000)
-  const response=await fetch(url,{signal:signal?AbortSignal.any([timeout,signal]):timeout})
-  if(!response.ok)throw Error('Could not download the Python installer (HTTP '+response.status+'). Check access to GitHub and try again.')
+// Verify the exact bytes we will unpack. Never run a binary from the manual
+// download folder or reopen the source by path after verification.
+class InstallerError extends Error {}
+async function verifiedInstaller(source,target){
   const data=Buffer.alloc(target.size)
   let offset=0
-  for await(const chunk of response.body){
-    if(offset+chunk.length>data.length)throw Error('Unexpected Python installer size.')
+  for await(const chunk of source){
+    if(offset+chunk.length>data.length)throw new InstallerError('Unexpected Python installer size.')
     data.set(chunk,offset);offset+=chunk.length
   }
   if(offset!==target.size||createHash('sha256').update(data).digest('hex')!==target.sha256)
-    throw Error('The Python installer failed its integrity check. Try setup again.')
+    throw new InstallerError('The Python installer failed its integrity check.')
   return data
+}
+
+async function pythonInstaller(target,signal,stage){
+  const url='https://github.com/astral-sh/uv/releases/download/'+version+'/'+target.archive
+  const {tools}=humanoitPaths(),folder='uv-'+version
+  const location=process.env.HUMANOIT_HOME?'HUMANOIT_HOME':process.platform==='win32'?'%USERPROFILE%\\Humanoit':'~/Humanoit'
+  const destination=join(location,'Tools',folder)
+  const manual='Save '+url+' in '+destination+' without extracting it, then retry setup.'
+  const directory=join(tools,folder),file=join(directory,target.archive)
+  let info
+  try{
+    info=await lstat(file)
+  }catch(error){
+    if(error.code!=='ENOENT')throw Error('Cannot check the local Python installer in '+destination+'. Check folder permissions.')
+  }
+  signal?.throwIfAborted()
+  if(info){
+    stage('Checking the local Python installer')
+    try{
+      if(!info.isFile()||!(await lstat(tools)).isDirectory()||!(await lstat(directory)).isDirectory())
+        throw new InstallerError('The Python installer must be a regular file in an unlinked folder.')
+      if(info.size!==target.size)throw new InstallerError('Unexpected Python installer size.')
+      const flags=constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK
+      return await verifiedInstaller(createReadStream(file,{flags,signal}),target)
+    }catch(error){
+      signal?.throwIfAborted()
+      const reason=error instanceof InstallerError?error.message:'Cannot read the local Python installer.'
+      throw Error(reason+' Remove the local copy to retry the download. '+manual)
+    }
+  }
+  stage('Downloading the Python installer')
+  try{
+    const timeout=AbortSignal.timeout(180000)
+    const response=await fetch(url,{signal:signal?AbortSignal.any([timeout,signal]):timeout})
+    if(!response.ok)throw new InstallerError('Could not download the Python installer (HTTP '+response.status+').')
+    return await verifiedInstaller(response.body,target)
+  }catch(error){
+    signal?.throwIfAborted()
+    const reason=error instanceof InstallerError?error.message:
+      'Downloading the Python installer failed. Check access to github.com and release-assets.githubusercontent.com.'
+    throw Error(reason+' '+manual)
+  }
 }
 
 export async function installManagedPython(home,{progress=()=>{},signal,wheels,check}){
@@ -83,8 +126,8 @@ export async function installManagedPython(home,{progress=()=>{},signal,wheels,c
   let action,hint
   function stage(message,advice){action=message;hint=advice;progress({message})}
   try{
-    stage('Downloading the Python installer','Check access to github.com and release-assets.githubusercontent.com, then try again.')
-    const data=await downloadUv(target,signal)
+    const data=await pythonInstaller(target,signal,stage)
+    signal?.throwIfAborted()
     stage('Saving the Python installer','Check write access to the local installation folder.')
     await writeFile(join(work,target.archive),data)
     stage('Unpacking the Python installer','Check that the system tar utility can run and write to the local installation folder.')

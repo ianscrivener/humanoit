@@ -1,6 +1,7 @@
 import {nightPresets} from '../content/night.js'
 import silver from '../content/silver-jewelry.json' with {type:'json'}
 import {accessoryPackage} from '../content/accessories.js'
+import {isSheer} from './shader-settings.js'
 
 // Built-ins are shared by the inspector, wardrobe reader and motion workers.
 // Keep constructors and mutable state out of these declarations.
@@ -59,19 +60,24 @@ export function surfaceFamily(item){
 const closedShoes=new Set(['boots','buckles','strider','highTops'])
 export function underLayer(look,items){
   // Preview frames can reuse the last rendered appearance.
-  if(look.hairCover||look.closedFootwear||look.meshTop||look.meshShorts){
+  if(look.hairCover||look.closedFootwear||look.meshTop||look.meshShorts||look.hiddenSkin){
     look={...look}
+    delete look.hiddenSkin
     delete look.hairCover
     delete look.closedFootwear
     delete look.meshTop
     delete look.meshShorts
   }
   if(look.clothing===false)return look
-  const flags={meshTop:false,meshShorts:false,fittedStockings:false}
+  const flags={meshTop:false,meshShorts:false,fittedStockings:false},hidden=[]
   for(const item of items){
     if(!item.visible)continue
-    if((closedShoes.has(item.type)||item.type==='projectShoes'&&item.geometry?.closed)&&item.regions?.whole&&
-       Object.values(item.regions).every(r=>r.material?.opacity===1))flags.closedFootwear=true
+    const solid=item.regions?.whole&&Object.values(item.regions).every(r=>r.material?.opacity===1)
+    // Skin shows through cloth which lets light pass, so it stays drawn.
+    if(item.geometry?.skin?.hidden&&solid&&
+      !Object.values(item.regions).some(r=>r.material.opacityMap||isSheer(r.material.shader)))
+      hidden.push(item.geometry.skin.hidden)
+    if((closedShoes.has(item.type)||item.type==='projectShoes'&&item.geometry?.closed)&&solid)flags.closedFootwear=true
     if(item.type==='beanie')flags.hairCover=item.regions?.whole?.fit
     const template=definition(item)
     // A sewn layer might be an apron, a collar or an entire dress. Only
@@ -84,7 +90,8 @@ export function underLayer(look,items){
     if(key==='dress')flags.meshTop=flags.meshShorts=true
     else if(key)flags[key]=true
   }
-  if(!flags.meshTop&&!flags.meshShorts&&!flags.fittedStockings&&!flags.hairCover&&!flags.closedFootwear)return look
+  if(hidden.length)flags.hiddenSkin=hidden
+  else if(!flags.meshTop&&!flags.meshShorts&&!flags.fittedStockings&&!flags.hairCover&&!flags.closedFootwear)return look
   return {...look,...flags,stockings:flags.fittedStockings?0:look.stockings}
 }
 
@@ -108,9 +115,11 @@ export function damageRegions(item){
 export function supportsTool(item,tool,region='whole'){
   const template=definition(item)
   if(!template||item.regions&&!Object.hasOwn(item.regions,region))return false
-  if(template.surface==='jewelry')return tool==='select'
+  if(template.surface==='jewelry'||(['projectProp','projectShoes'].includes(item.type)&&item.geometry?.rigid))return tool==='select'
   switch(tool){
-    case 'select':case 'pull':case 'pin':return true
+    case 'select':return true
+    // A garment with its own skin follows its joints only.
+    case 'pull':case 'pin':return !item.geometry?.skin
     case 'slide':return !!template.slide
     case 'tear':case 'repair':return damageRegions(item).includes(region)
     default:return false

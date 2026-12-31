@@ -7,6 +7,7 @@ import {normals} from '../math/mesh.js'
 import {layerLightTrack} from '../clothing/layer-light.js'
 import {validFan} from './preview-fan.js'
 import {knitLength,samePreviewLayout} from './preview-layout.js'
+import {seamNormals} from '../clothing/own-skin.js'
 
 function mix(out,a,b,t){
   if(!t){out.set(a);return}
@@ -152,7 +153,10 @@ export function previewDecoder(body,samples,layouts,stride,track,first=0,items){
         ;(out.deferred??=[]).push(j)
         return dst
       }
-      return normals(positions[j+6],index,dst)
+      normals(positions[j+6],index,dst)
+      const skin=items?.find(item=>item.id===id)?.geometry?.skin
+      if(skin)seamNormals(skin,dst)
+      return dst
     })
     out.normal=take(positions[0].length)
     if(detail){

@@ -44,8 +44,12 @@ function checkState(state){
   }
   const face=state.head?.preset
   if(face!==undefined&&!/^[a-z]{2,20}$/.test(face))throw Error('Start the face from a Humanoit preset, not an imported one.')
-  for(const item of state.wardrobe?.items??[])if(/"(?:data|blob):/i.test(JSON.stringify(item)))
-    throw Error('Remove the garment “'+item.name+'”. It contains embedded images.')
+  for(const item of state.wardrobe?.items??[]){
+    if(item?.geometry?.wearer!==undefined)throw Error('Remove the garment “'+item.name+'”. It carries the shape of its wearer.')
+    if(item?.geometry?.skin!==undefined)throw Error('Remove the garment “'+item.name+'”. It carries its own skin weights.')
+    if(/"(?:data|blob):/i.test(JSON.stringify(item)))
+      throw Error('Remove the garment “'+item.name+'”. It contains embedded images.')
+  }
   for(const key of ['faceMap','lipMap'])if(state.look?.[key])throw Error('Remove the '+(key==='faceMap'?'photo detail':'lip map')+' from the face.')
   if(state.head?.partOffsets||state.head?.wrap)throw Error('Remove the fitted scan detail from the face.')
   for(const key of [...personal,'faceLibrary','lipLibrary'])if(Object.hasOwn(state,key))throw Error('Remove '+key+' from the character.')

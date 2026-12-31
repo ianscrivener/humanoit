@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+config/name="Humanoit illustrated face"
+run/main_scene="res://demo.tscn"
+
+[display]
+window/size/viewport_width=600
+window/size/viewport_height=600
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.14, 0.12, 0.19, 1)

@@ -20,7 +20,10 @@ const upload=value=>({offset:0,data:encoded(value),final:true})
 function fixture(t,type='shirt'){
   const original={document:globalThis.document,createImageBitmap:globalThis.createImageBitmap,Image:globalThis.Image}
   t.after(()=>Object.assign(globalThis,original))
-  globalThis.document={querySelector:()=>null}
+  globalThis.document={querySelector:()=>null,createElement:()=>{
+    let bitmap
+    return {getContext:()=>({drawImage:b=>{bitmap=b}}),toDataURL:()=>bitmap.uri??'data:image/png;base64,'+encoded(9)}
+  }}
   const undo=[],wardrobe=createWardrobe(),item=addGarment(wardrobe,type)
   item.name='Private layer'
   const ctx={s:{engine:'epic',look:{clothing:true},wardrobe},clothing:{hasDraft:()=>false},
@@ -100,7 +103,7 @@ test('chunks target a grant and a map, then replace and clear that one override 
   await set(start,grant)
   assert.equal(undo.length,0)
   let closed=0
-  globalThis.createImageBitmap=async()=>({width:1,height:1,close(){closed++}})
+  globalThis.createImageBitmap=async file=>({width:1,height:1,uri:'data:image/png;base64,'+Buffer.from(await file.arrayBuffer()).toString('base64'),close(){closed++}})
   const first=await set(finish,grant)
   const front=item.regions.front
   assert.equal(front.material.colorMap,'data:image/png;base64,'+data)

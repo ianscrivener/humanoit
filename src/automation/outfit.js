@@ -3,7 +3,7 @@ import {inspectSewing} from './sewing.js'
 import {preparePattern,readPattern} from './pattern.js'
 import {addGarmentPreset,garmentPresets} from '../clothing/atelier.js'
 import {surfaceFamily,templates,underLayer} from '../clothing/definitions.js'
-import {editRegion,moveGarment,packWardrobe,patternPhysicalRanges,removeGarment,setBaseCoverage} from '../clothing/wardrobe.js'
+import {checkTextureRoleEdit,editRegion,moveGarment,packWardrobe,patternPhysicalRanges,removeGarment,setBaseCoverage} from '../clothing/wardrobe.js'
 import {materialControls} from '../clothing/shader-settings.js'
 import {CommandError} from './errors.js'
 import {studioTint} from '../studio/base-layer.js'
@@ -151,6 +151,15 @@ export function run(ctx,name,args){
   }else if(name==='humanoit_adjust_garment')validate(item,args,items.length)
   else if(!visibility&&name!=='humanoit_remove_garment')throw new CommandError('Unknown outfit command.')
 
+  const finish=target=>{
+    if(args.shader)editRegion(target,args.region,'material','shader',args.shader)
+    for(const {group,key,value} of args.changes)if(group==='material')editRegion(target,args.region,group,key,value)
+  }
+  const sampler=c=>c.group==='material'&&(c.key==='opacity'||c.key==='opacityCutout')
+  if(name==='humanoit_adjust_garment'&&(args.shader||args.changes.some(sampler))){
+    try{checkTextureRoleEdit(s.wardrobe,item,finish)}
+    catch{throw new CommandError('Reduce garment textures to fit the wardrobe budget.')}
+  }
   let added,restore,applied=false
   ctx.edit(state=>{
     if(visibility){
@@ -166,15 +175,15 @@ export function run(ctx,name,args){
       }
       if(ctx.tab==='Clothing'&&proposal.selected===staged.id)clothing.showOutfit()
     }else if(name==='humanoit_wear_garment'){
-      added=addGarmentPreset(state,args.preset).id
+      added=addGarmentPreset(state,args.preset,{body:ctx.runtime.root,frame:ctx.model}).id
       if(ctx.tab==='Clothing')clothing.showOutfit()
     }else if(name==='humanoit_remove_garment'){
       removeGarment(state.wardrobe,item.id)
       restore=clothing?.clearTests?.(item.id)
       if(clothing)clothing.draftSelection=null
     }else{
-      if(args.shader)editRegion(item,args.region,'material','shader',args.shader)
-      for(const {group,key,value} of args.changes)editRegion(item,args.region,group,key,value)
+      finish(item)
+      for(const {group,key,value} of args.changes)if(group!=='material')editRegion(item,args.region,group,key,value)
       if(args.index!==undefined)moveGarment(state.wardrobe,item.id,args.index)
       if(args.baseCoverage!==undefined)setBaseCoverage(item,args.baseCoverage)
       if(args.visible!==undefined)item.visible=args.visible

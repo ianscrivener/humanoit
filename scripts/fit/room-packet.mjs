@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {sectionLabels,orderedSections} from './room-sections.mjs'
 import {unzipSync} from 'fflate'
 import {readProject} from '../../src/app/storage.js'
 import {bindRuntime,engineFor} from '../../src/app/runtime.js'
@@ -110,13 +111,24 @@ export function bodyPacket(body,ref){
     sections:[],positions,indices}
   validateFrame(packet)
   packet.sections=slices(positions,indices)
+  const labels=sectionLabels(body,positions.length/3)
+  if(labels)packet.sectionLabels=labels
   return {...packet,id:hash(JSON.stringify(packet))}
 }
 
-export function restore({id,...packet}){
+function validatePacket({id,...packet}){
   if(packet.version!==1||packet.units!=='mm'||packet.pose!=='fittingPose'||hash(JSON.stringify(packet))!==id)
     throw Error('Unsupported or changed body packet. Regenerate it from the project.')
   validateFrame(packet)
+}
+
+export function wearerSections(packet){
+  validatePacket(packet)
+  return orderedSections(packet)
+}
+
+export function restore(packet){
+  validatePacket(packet)
   const metres=a=>Float32Array.from(a,x=>x*.001)
   const {joints,positions,indices,dimensions}=packet
   return {body:{jointNames:joints.map(j=>j.name),triangles:Uint32Array.from(indices)},

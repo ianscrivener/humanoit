@@ -26,8 +26,8 @@ export function copyTacks(tacks){
 }
 
 // Keep attachments in the panel's drafting frame when moving or cutting it.
-export function attachmentPoints({pins,tacks}){
-  return tacks?.length?[...pins,...tacks.flatMap(({a,b})=>[a,b])]:pins
+export function attachmentPoints({pins,tacks=[],buttons=[]}){
+  return tacks.length||buttons.length?[...pins,...tacks.flatMap(({a,b})=>[a,b]),...buttons]:pins
 }
 
 // Avoid sliver triangles at a boundary. A tack may share an edge sample,

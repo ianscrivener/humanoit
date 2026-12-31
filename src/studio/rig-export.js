@@ -1,3 +1,6 @@
+import {preserveAccessoryImages} from '../accessories/images.mjs'
+import {addAccessories} from '../accessories/runtime.mjs'
+import {resolvedAccessories,accessoryFrame,visibleAccessories,requireFullRig} from '../accessories/assets.js'
 import {globalScale} from '../character/global-scale.js'
 import {portableDentition} from './enamel-export.js'
 import {portableEye} from '../portrait/cornea.js'
@@ -126,6 +129,7 @@ function prepareSource(stage,title,resolution,rigged,assembly,shapes,items=[],te
     out.add(mesh)
   })
   function accessory(obj){
+    if(obj.userData.accessory)return
     if(collectHair?.(obj))return
     if(!obj.isMesh||obj===figure.mesh||obj.userData.eyePreview)return
     if(obj.userData.faceFibers){
@@ -258,6 +262,7 @@ function scaleExport(out,state){
 
 export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarments,textures=true}={}){
   const b=stage.figure.body,m=stage.model
+  if(rig?.game)requireFullRig(state)
   const support=rigSupport(b,m,rig?.game?'game':rig?'animation':'glb',rig??{})
   if(support.status!=='available')throw Error(support.reason)
   await stage.figure.surface.library.ready()
@@ -297,6 +302,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
   const gameHair=hairOptions?.hair||hairOptions?.cards?
     (await import('./game-hair.js')).gameHair.bind(null,hairOptions):null
   const {out,garments,dispose}=await withTearPixels(items,()=>prepare(stage,title,resolution,true,assembly,rig?.shapes,items,textures,gameHair))
+  let disposeAccessories,restoreImages
   try{
     const animations=[]
     if(rig){
@@ -357,7 +363,7 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
       writeMesh(mesh,definition){
         // Some importers name a skinned object after its mesh data and
         // keep the glTF node name only on an empty parent.
-        if(out.userData.faceHair&&(mesh.name==='Fitted body'||mesh.userData.faceHair))definition.name=mesh.name
+        if(mesh.userData.accessory||out.userData.faceHair&&(mesh.name==='Fitted body'||mesh.userData.faceHair))definition.name=mesh.name
         writeFiberMorphs(writer,mesh,definition)
       }
     }))
@@ -365,16 +371,23 @@ export async function glb(stage,title,resolution,rig,{state=rig?.state,onGarment
     const avatar=vrm&&(await import('../rig/vrm.js')).prepareVrm(out,assembly,{
       ...vrm,name:state.name?.trim()||title,scale:globalScale(state)
     })
+    if(visibleAccessories(state)){
+      const items=await resolvedAccessories(state,b.jointNames,{textures})
+      if(textures)restoreImages=preserveAccessoryImages(items)
+      disposeAccessories=await addAccessories(T,out,items,animations,accessoryFrame(b,m))
+      if(out.userData.faceFidelity)out.userData.faceFidelity.clips=animations.length
+    }
     if(!avatar)scaleExport(out,state)
     const bytes=new Uint8Array(await exporter.parseAsync(out,{binary:true,onlyVisible:true,trs:true,animations}))
     const orderTextures=stage.look?.faceFidelity===true
-    if(!rig&&!orderTextures)return bytes
+    if(!rig&&!orderTextures&&!restoreImages)return bytes
     const {compactGlb}=await import('../rig/sparse.js')
-    const file=compactGlb(bytes,{orderTextures,posed:!rig})
+    const file=compactGlb(bytes,{orderTextures,posed:!rig,restoreImages})
     return avatar?avatar(file):file
-  }finally{dispose()}
+  }finally{disposeAccessories?.();dispose()}
 }
 export async function obj(stage,title,state){
+  requireFullRig(state)
   const {OBJExporter}=await import('three/addons/exporters/OBJExporter.js')
   const {out,dispose}=prepare(stage,title,null,false)
   try{

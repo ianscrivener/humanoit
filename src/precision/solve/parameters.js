@@ -26,8 +26,8 @@ export function sliders(h,split=false,includeGroom=false,cranium=false){
     add(id,label,group,[h.values?.[id]??allPresets[h.preset]?.values?.[id]??0],null,true)
   }
   for(const [region,items] of Object.entries(anatomy)){
-    for(const {id,label,structural,frame,groom} of items){
-      if((groom&&!includeGroom)||id.startsWith('pivot')||id.endsWith('Glide'))continue
+    for(const {id,label,structural,frame,groom,manual} of items){
+      if(manual||(groom&&!includeGroom)||id.startsWith('pivot')||id.endsWith('Glide'))continue
       const read=k=>h.anatomy?.[k]?.[id]??0
       if((groom||split)&&!structural&&!frame&&['Lower jaw','Cheeks','Outline','Chin','Tissue','Brows','Eyes'].includes(region)){
         for(const s of ['left','right'])add(id,label,region,[read(s)],s)

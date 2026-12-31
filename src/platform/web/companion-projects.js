@@ -1,4 +1,4 @@
-import {limit,problem} from '../project-file.js'
+import {projectArchiveLimit,problem} from '../project-file.js'
 import {hairstyleBytes,validHairstyle} from '../hairstyles.js'
 import {companion} from './companion.js'
 
@@ -32,7 +32,7 @@ export function companionProjects(id,request=(path,options)=>companion.request('
     async readMesh(file){return new File([await (await send(named(file)+'&mesh=1')).blob()],file)},
     async saveGlb(file,bytes,signal){return (await send(named(file),{bytes,signal})).json()},
     async save(file,bytes,version,signal){
-      if(bytes.byteLength>limit)throw problem(413,'Project exceeds the 256 MB limit.')
+      if(bytes.byteLength>projectArchiveLimit)throw problem(413,'The project exceeds its supported size.')
       return (await send(named(file),{bytes,version,signal})).json()
     },
     async listHairstyles(){

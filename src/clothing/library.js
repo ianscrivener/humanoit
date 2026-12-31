@@ -1,3 +1,4 @@
+import {translate} from '../app/i18n/engine.js'
 import {attr,button,div,h,info,span,titleRow,tool} from '../app/ui.js'
 import {nightLooks} from '../content/night.js'
 import {makeLook} from './atelier.js'
@@ -67,7 +68,7 @@ export function outfitLibrary(ctx){
   function tile(row,project){
     const box=div('outfit-tile',card(row.name,row.thumb,()=>applyOutfit(ctx,row.data)))
     const remove=tool('Trash2','Remove '+row.name+' from '+(project?'recent outfits':'library'),async()=>{
-      if(!window.confirm('Remove “'+row.name+'” from '+(project?'recent outfits':'the library')+'? Saved projects keep their copies.'))return
+      if(!window.confirm(translate('Remove “'+row.name+'” from '+(project?'recent outfits':'the library')+'? Saved projects keep their copies.')))return
       try{
         await removeOutfit(row,project?scope:null)
         box.remove()

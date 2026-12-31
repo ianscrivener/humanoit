@@ -7,6 +7,8 @@ description: Create, coordinate or review editable Humanoit clothing, footwear a
 
 **Start here for every piece.** Read [Photographic material review](references/materials.md) or `humanoit://clothing-materials` as well. In New Human, follow [Project garments](../humanoit-wizard/SKILL.md#project-garments) or `humanoit://wizard`. Use the approved dressed Preview views as the comparison targets. Use original photographs only to check fine details. Stay in the active project. Skip the Library implementation and delivery sections. Never change source, packages or presets, import vendor assets or spend on swatches to complete a wizard fit.
 
+**For a fitted top or sleeve**, use the [private panel and cuff example](references/room-cut.md) with a matching local checkout. Set the opening and ease against labeled wearer sections. Build attached bands from the finished edges. Compare one small plain cut with the target, then check the same cut after fitting and in a difficult pose before refining materials. The maker keeps the recipe and wearer private. Only the resulting project garment goes into the paired editor.
+
 ## Choose how the piece moves
 
 - For a fitted mesh spanning joints, use `projectGarment` in a private .garment.json. Build the mesh on the shared spread-arm wearer in absolute millimetres. Follow [the packet format](../../scripts/fit/room.md) and import with `humanoit_import_garment`. Confirm sleeves and knees bend with the wearer. Surface binding follows skin and cannot simulate a loose hem.

@@ -84,7 +84,7 @@ function png(bytes,name){
 
 // The scene, shadow casters, cameras and framebuffer are private. Borrow
 // the editor's GPU context only for two synchronous draws and readbacks.
-export async function reviewFrames(renderer,scene,figure,nodeId,portrait,pipeline){
+export async function reviewFrames(renderer,scene,figure,nodeId,portrait,pipeline,inspect){
   const materials=previewMaterials()
   scene.background=new Color(0xeeeeee)
   scene.updateMatrixWorld()
@@ -110,6 +110,9 @@ export async function reviewFrames(renderer,scene,figure,nodeId,portrait,pipelin
       if(!bytes.some((v,i)=>v!==bytes[i%4]))throw new CommandError('Review render was blank. Check the viewport.')
       return bytes
     })
+    // Sample the private figure synchronously, before encoding or disposal.
+    // Optional depth reads share the same cameras and renderer cleanup.
+    inspect?.({renderer,scene,cameras,width,height})
   }finally{
     Object.assign(renderer.shadowMap,{needsUpdate,enabled})
     renderer.setRenderTarget(prev,face,level)

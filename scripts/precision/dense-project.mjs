@@ -7,6 +7,7 @@ import {schemaPins} from '../../src/character/legacy-pins.js'
 import {headOffset,inHeadFrame} from '../../src/precision/solve/surface.js'
 import {HEAD} from '../../src/head/archive.js'
 import {checkWrap} from '../../src/head/wrap.js'
+import {storedMapIds} from '../../src/clothing/stored-maps.js'
 
 export const digest=bytes=>createHash('sha256').update(bytes).digest('hex')
 const sidecars=['wardrobe.json','faces.json','lips.json']
@@ -35,11 +36,13 @@ export function privateProject(bytes){
     photos.add(references[slot].id)
     delete doc.attachments[slot]
   }
+  // A wardrobe names its stored garment maps by hash, outside the attachments.
+  const wardrobe=files['wardrobe.json']?JSON.parse(strFromU8(files['wardrobe.json'])):doc.wardrobe
   const keep=new Set()
-  for(const meta of Object.values(doc.attachments??{})){
-    if(!/^[a-f0-9]{64}$/.test(meta?.id)||!files['assets/'+meta.id])throw Error('Missing project attachment.')
-    if(photos.has(meta.id))throw Error('A reference photo is also used as a project asset. Separate it before fitting.')
-    keep.add('assets/'+meta.id)
+  for(const id of [...Object.values(doc.attachments??{}).map(meta=>meta?.id),...storedMapIds(wardrobe?.items)]){
+    if(!/^[a-f0-9]{64}$/.test(id)||!files['assets/'+id])throw Error('Missing project attachment.')
+    if(photos.has(id))throw Error('A reference photo is also used as a project asset. Separate it before fitting.')
+    keep.add('assets/'+id)
   }
   // Exclude stale thumbnails and orphaned photos, including unlisted assets.
   for(const [name,data] of Object.entries(files)){

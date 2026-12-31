@@ -60,7 +60,7 @@ test('material imports accept bounded inline images and finite numeric settings 
   const m=normalizeMaterial({
     shader:'constructor',color:'bad',primaryShift:-10,opacity:Infinity,roughness:32,
     normalMap:'https://example.org/texture.png',colorMap:'data:image/svg+xml;base64,AA==',
-    detailNormal:'data:image/png;base64,'+'A'.repeat(1500000),opacityMap:'data:image/webp;base64,AA==',
+    detailNormal:'data:image/png;base64,'+'A'.repeat(24000000),opacityMap:'data:image/webp;base64,AA==',
     twoSided:0,bad:42
   },{shader:'silk',color:'#123456',opacity:.45})
   assert.equal(m.shader,'silk')

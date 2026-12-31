@@ -520,6 +520,17 @@ const surface=/* glsl */`
     diffuseColor.rgb=mix(diffuseColor.rgb,g_stripeColor,clamp(stripe+.45*stitch*thread,0.,1.));
   }
   #endif
+  #ifdef CLOTH_TOPSTITCH
+  {
+    float mm=vFabricRegion.z*1000.;
+    float aa=max(.08,.55*fwidth(mm));
+    float lip=exp(-mm/1.4);
+    float line=1.-smoothstep(.36-aa,.36+aa,abs(mm-3.));
+    float run=(vFabricUV.x+vFabricUV.y)*320.;
+    float thread=.5+.5*cos(6.2831853*run)*(1.-smoothstep(.15,.6,fwidth(run)));
+    diffuseColor.rgb*=1.-.32*lip+line*(.46*thread-.45);
+  }
+  #else
   if(g_kind==FAB_WOVEN&&vFabricRegion.z<.08){
     float waistMm=vFabricRegion.z*1000.;
     float softness=max(.23,fwidth(waistMm)*.55);
@@ -529,6 +540,7 @@ const surface=/* glsl */`
     diffuseColor.rgb*=1.-.11*lip-.53*line-.29*piping;
     slope.y+=.14*line-.16*piping;
   }
+  #endif
   if(g_colorMapSet){
     vec3 printColor=texture2D(g_colorMap,mapUV).rgb;
     clothPigment*=printColor;
@@ -841,6 +853,11 @@ const overlays=/* glsl */`
     diffuseColor.a=1.;
   }
 `
+// A packed ORM image keeps roughness in green (occlusion is already read from
+// red). Applied after installFabric, so other programs keep their text.
+export function readOrmRoughness(shader){
+  shader.fragmentShader=shader.fragmentShader.replace('texture2D(g_roughnessMap,mapUV).r','texture2D(g_roughnessMap,mapUV).g')
+}
 export function installFabric(shader,uniforms,fields,options){
   // Optional inputs for a viewport lighting model. The renderer needs
   // no knowledge of fabric types, library IDs, or diagnostic modes.

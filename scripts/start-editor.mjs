@@ -42,16 +42,20 @@ export async function serveEditor(port,{server=webServer(),request=fetch,read=re
   return url
 }
 
+export function editorHome(){
+  return process.env.HUMANOIT_HOME||loadEnv('web',root,'HUMANOIT_PREVIEW_HOME').HUMANOIT_PREVIEW_HOME
+}
+
 export async function localEditor(){
-  const home=process.env.HUMANOIT_HOME||loadEnv('web',root,'HUMANOIT_PREVIEW_HOME').HUMANOIT_PREVIEW_HOME
+  const home=editorHome()
   if(!home)throw Error('Set HUMANOIT_HOME to the prepared private preview directory.')
   const {api}=await localModelOnly(home,true)
   return webServer({...api,library:localObjects(home),motion:promptedMotion()})
 }
 
-async function main(){
-  const preview=process.argv[2]==='--preview'
-  const args=process.argv.slice(preview?3:2)
+export async function startEditor(argv=[],{logLevel}={}){
+  const preview=argv[0]==='--preview'
+  const args=preview?argv.slice(1):argv
   const port=preview&&!args.length?5850:editorPort(args)
   process.chdir(root)
   for(const dir of ['output','output/web']){
@@ -63,11 +67,13 @@ async function main(){
   // Use the web asset allowlist and verified downloads. Never mount public/
   // or serve the checkout, and remove stale files from the generated site.
   const server=await localEditor()
-  if(!preview)await build({mode:'web',build:{outDir:'output/web',emptyOutDir:true,copyPublicDir:false}})
+  if(!preview)await build({mode:'web',logLevel,build:{outDir:'output/web',emptyOutDir:true,copyPublicDir:false}})
   await serveEditor(port,{server})
-  console.log('Humanoit Editor at http://localhost:'+port+'/editor')
+  const url='http://localhost:'+port+'/editor'
+  console.log('Humanoit Editor at '+url)
+  return url
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  main().catch(error=>{console.error(error.message);process.exitCode=1})
+  startEditor(process.argv.slice(2)).catch(error=>{console.error(error.message);process.exitCode=1})
 }

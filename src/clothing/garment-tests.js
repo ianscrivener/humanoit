@@ -1,3 +1,4 @@
+import {translate} from '../app/i18n/engine.js'
 import {checkWardrobeSize} from '../app/storage.js'
 import {damageRegions} from './definitions.js'
 import {committedMarks,createDamageTest,damageRecord} from './damage-test.js'
@@ -27,7 +28,7 @@ export function garmentTests(ctx,{records,selected,canInteract,dragging,redraw})
   }
   function hasDraft(target){return affected(target).some(([,test])=>test.dirty)}
   function confirmReplace(target){
-    return !hasDraft(target)||window.confirm('Discard unbaked damage changes? Cancel to keep editing or bake them first.')
+    return !hasDraft(target)||window.confirm(translate('Discard unbaked damage changes? Cancel to keep editing or bake them first.'))
   }
   function clearTests(target){
     const removed=affected(target)

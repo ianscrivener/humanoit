@@ -547,6 +547,7 @@ function blendFile(body, desc, data, composition) {
       positions: world,
       joints: out.joints.slice(),
       rotations: out.rotations.slice(),
+      skinMatrices: out.skinMatrices?.slice() ?? null,
       normals: normals(world, body.triangles),
       restPositions: projected.positions,
       restJoints: projected.joints,

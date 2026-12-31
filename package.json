@@ -1,6 +1,6 @@
 {
   "name": "humanoit-editor",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "author": "Avetis Zakharyan",
   "license": "MIT",
   "private": true,
@@ -22,6 +22,7 @@
     "licenses:generate": "node scripts/licenses.mjs",
     "licenses:check": "node scripts/licenses.mjs --check",
     "build": "vite build --mode web --outDir dist",
+    "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "companion": "node companion/main.mjs",
     "build:companion": "node companion/build.mjs",
@@ -33,7 +34,7 @@
     "build:web": "vite build --mode web",
     "preview:web": "node scripts/start-editor.mjs --preview",
     "test": "node --test --test-concurrency=6 'tests/**/*.test.mjs'",
-    "test:public": "node --test --test-concurrency=4 tests/platform/*.test.mjs tests/companion/package.test.mjs tests/app/licenses.test.mjs tests/app/head-scale.test.mjs tests/app/global-scale.test.mjs tests/hair-studio/lock-game.test.mjs tests/hair-studio/portrait-player.test.mjs tests/hair-studio/alembic-export.test.mjs tests/rig/optimize.test.mjs tests/rig/game.test.mjs tests/clothing/*-fit-qa.test.mjs tests/clothing/wardrobe.test.mjs tests/studio/collar-alpha-mips.test.mjs tests/studio/precision-near.test.mjs tests/extremities/finger-painted-bed-fit.test.mjs",
+    "test:public": "node --test --test-concurrency=4 tests/platform/*.test.mjs tests/metahuman/*.test.mjs tests/character-runtime/migrate-paint.test.mjs tests/companion/package.test.mjs tests/app/licenses.test.mjs tests/app/head-scale.test.mjs tests/app/global-scale.test.mjs tests/hair-studio/lock-game.test.mjs tests/hair-studio/portrait-player.test.mjs tests/hair-studio/alembic-export.test.mjs tests/hair-studio/editor-groom-export.test.mjs tests/rig/optimize.test.mjs tests/rig/game.test.mjs tests/clothing/*-fit-qa.test.mjs tests/clothing/wardrobe.test.mjs tests/studio/collar-alpha-mips.test.mjs tests/studio/precision-near.test.mjs tests/extremities/finger-painted-bed-fit.test.mjs tests/head/proportions-synthetic.test.mjs",
     "test:export": "node scripts/qa/exports.mjs",
     "test:web": "node scripts/qa/browser-start.mjs",
     "test:workspace": "node scripts/qa/workspace.mjs",
@@ -67,6 +68,7 @@
     "esbuild": "0.28.2",
     "playwright-core": "1.66.0",
     "rollup": "4.70.2",
+    "typescript": "7.1.2",
     "vite": "7.3.8",
     "ws": "8.23.2"
   }

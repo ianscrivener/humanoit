@@ -405,15 +405,38 @@ test('T stance control sets the base pose at full strength and keeps joint edits
   assert.throws(()=>call('set_controls',{changes:[{id:'pose.t',value:0}]}),/locked/)
 })
 
-test('face map layering appears only with a face map and clamps to its range',()=>{
+test('face map strength follows any primary channel while skin detail stays on base color or normals',()=>{
   const {ctx,call}=editor()
-  const ids=['appearance.mapFaceDetail']
-  assert.throws(()=>call('list_controls',{ids}))
-  ctx.s.attachments={mapFaceNormal:{id:'a'}}
-  assert.equal(call('list_controls',{ids}).controls[0].value,0)
-  call('set_controls',{changes:[{id:ids[0],value:60}]})
-  assert.equal(ctx.s.look.mapFaceDetail,60)
-  assert.throws(()=>call('set_controls',{changes:[{id:ids[0],value:140}]}))
+  const strength='appearance.mapFaceStrength',detail='appearance.mapFaceDetail'
+  const read=ids=>call('list_controls',{ids}).controls
+  assert.throws(()=>call('list_controls',{ids:[strength]}),/Unknown slider/)
+  assert.throws(()=>call('list_controls',{ids:[detail]}),/Unknown slider/)
+
+  for(const channel of ['Specular','Roughness']){
+    ctx.s.look.mapFaceStrength=100
+    ctx.s.attachments={['mapFace'+channel]:{id:channel}}
+    assert.deepEqual(read([strength])[0],{
+      id:strength,label:'Face map strength',group:'Face maps',unit:'%',min:0,max:100,step:1,value:100,readOnly:false
+    })
+    assert.throws(()=>call('list_controls',{ids:[detail]}),/Unknown slider/)
+    const before=structuredClone(ctx.s),undo=ctx.undo.length
+    assert.throws(()=>call('set_controls',{changes:[
+      {id:strength,value:65,expected:100},{id:detail,value:30}
+    ]}),/Unknown slider/)
+    assert.deepEqual(ctx.s,before)
+    assert.equal(ctx.undo.length,undo)
+    assert.throws(()=>call('set_controls',{changes:[{id:strength,value:65,expected:99}]}),/Slider changed/)
+    assert.throws(()=>call('set_controls',{changes:[{id:strength,value:101,expected:100}]}),/outside slider range/)
+    call('set_controls',{changes:[{id:strength,value:65,expected:100}]})
+    assert.equal(ctx.s.look.mapFaceStrength,65)
+  }
+
+  for(const channel of ['BaseColor','Normal']){
+    ctx.s.attachments={['mapFace'+channel]:{id:channel}}
+    assert.equal(read([detail])[0].value,ctx.s.look.mapFaceDetail??0)
+    call('set_controls',{changes:[{id:detail,value:60,expected:ctx.s.look.mapFaceDetail??0}]})
+    assert.equal(ctx.s.look.mapFaceDetail,60)
+  }
 })
 test('independent face chroma is discoverable while attached and cannot enable inactive overrides',()=>{
   const {ctx,call}=editor()
@@ -432,6 +455,19 @@ test('independent face chroma is discoverable while attached and cannot enable i
   assert.throws(()=>call('set_controls',{changes:[{id:ids[0],value:101}]}))
   delete ctx.s.attachments.mapFaceChroma
   assert.throws(controls)
+})
+
+test('each face map attachment exposes only the sliders that affect it',()=>{
+  const {ctx,call}=editor()
+  const listed=(...slots)=>{
+    ctx.s.attachments=Object.fromEntries(slots.map(k=>['mapFace'+k,{id:k}]))
+    return call('list_controls',{query:'mapFace'}).controls.map(c=>c.id.replace('appearance.mapFace','')).sort()
+  }
+  assert.deepEqual(listed('Roughness'),['Strength'])
+  assert.deepEqual(listed('Chroma'),['ChromaStrength'])
+  assert.deepEqual(listed('Roughness','Chroma'),['ChromaStrength','Strength'])
+  assert.deepEqual(listed('BaseColor'),['Detail','Strength'])
+  assert.deepEqual(listed('Normal'),['Detail','Scatter','Strength'])
 })
 
 test('arm pose batches keep other axes, respect locks and label manual target edits as pins',()=>{

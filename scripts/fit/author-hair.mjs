@@ -29,5 +29,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   if((await stat(source)).size>1e6)throw Error('Choose a lock recipe under 1 MB.')
   const bytes=authorArchive(JSON.parse(await readFile(source,'utf8')))
   await writeFile(dest,bytes,{flag:'wx',mode:0o600})
-  console.log('Saved editable strands to',dest,'under the editor’s default strand-only research restrictions.')
+  console.log('Saved authored editable strands to',dest)
 }

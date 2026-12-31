@@ -1,3 +1,4 @@
+import {translate} from '../app/i18n/engine.js'
 import {preference} from '../app/preferences.js'
 import {researchHair} from './export-terms.js'
 import {listHairstyles,saveHairstyle,removeHairstyle,saveAsset,listRecentHairstyles,removeRecentHairstyle,saveRecentHairstyle} from '../app/storage.js'
@@ -131,7 +132,7 @@ export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal}){
     const options=tool('Ellipsis','Manage '+entry.name,()=>ctx.showMenu(options,[
       ['Add to library','Library',()=>promote(entry)],
       ['Remove from project','Trash2',async()=>{
-        if(!window.confirm('Remove “'+entry.name+'” from Recent? This keeps the current hairstyle and any library copies.'))return
+        if(!window.confirm(translate('Remove “'+entry.name+'” from Recent? This keeps the current hairstyle and any library copies.')))return
         try{
           await removeRecentHairstyle(state.hairHistoryId,entry.recentId)
           forget(entry.recentId)
@@ -162,7 +163,7 @@ export function libraryPanel(ctx,{open,generate,edit,remove,forget,signal}){
     if(entry.recentId)recentOptions(box,entry)
     else if(!entry.builtIn){
       box.append(tool('Trash2','Delete '+name+' from library',async()=>{
-        if(!window.confirm('Remove “'+name+'” from the hair library? Saved projects will keep their copies.'))return
+        if(!window.confirm(translate('Remove “'+name+'” from the hair library? Saved projects will keep their copies.')))return
         try{await removeHairstyle(id);box.remove()}catch(e){ctx.error(e)}
       },'hair-trash'))
     }

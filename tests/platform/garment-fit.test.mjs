@@ -74,6 +74,20 @@ test('a skirt with a partial tape cannot press on the wearer',()=>{
   assert.deepEqual(garmentContacts(wardrobe,frame),[])
 })
 
+test('a garment with its own skin names the joint a character lacks and leaves the others on',()=>{
+  const {body,frame}=dressForm()
+  const zeros=Buffer.alloc(6).toString('base64'),ones=Buffer.alloc(6,255).toString('base64')
+  const item=createGarment('projectGarment',{geometry:{version:3,
+    parts:[{region:'cloth',positions:[0,900,120,100,900,120,0,1000,120],indices:[0,1,2]}],
+    skin:{version:1,joints:['missing_joint'],bindJoints:[0,.9,0],influences:1,indices:zeros,weights:ones}}})
+  const ctx={runtime:{root:body},model:frame,s:{wardrobe:{items:[item,piece('boots')]}}}
+  const support=garmentSupport(body,frame,item)
+  assert.equal(support.status,'unsupported')
+  assert.match(support.reason,/no missing_joint joint/)
+  assert.deepEqual(supportedGarments(ctx).map(i=>i.type),['boots'])
+  assert.equal(garmentSupport({...body,jointNames:[...body.jointNames,'missing_joint']},frame,item).status,'available')
+})
+
 test('missing measurements exclude only the affected layers without editing the outfit',()=>{
   const {body,frame}=dressForm()
   const items=['plaidDress','glasses','beanie','boots','choker'].map(piece)

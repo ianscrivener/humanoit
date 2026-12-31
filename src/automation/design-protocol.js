@@ -3,6 +3,8 @@ import {designSchema} from '../hair-studio/design/schema.js'
 
 const token=z.uuidv4()
 const groups=z.array(z.string().max(64)).max(128)
+const change=z.strictObject({affected:groups,reason:z.enum(['not-requested','explicit-paths','uncovered','no-improvement','outside-region','zero']).optional()})
+const controls=z.strictObject({explicit:groups,front:change,profile:change,cheek:change,curl:change})
 const delta=z.number().nullable()
 const report=z.strictObject({meanMm:z.number().nullable(),uncovered:z.int(),rows:z.array(z.tuple([z.number(),delta,delta]))})
 const fit=z.strictObject({before:report,after:report})
@@ -18,9 +20,9 @@ export const commands={
     }))}),readOnly:true
   },
   humanoit_design_hair:{
-    description:'Propose a new editable cut from a design, no project edit. Read humanoit://hair first. Use scalp-relative mm from approved portraits. For photo paths from reference-hair.py use family reference with explicit locks. Returns a single-use proposal, lock names and estimated signed edge errors before settling. No row means unmeasured. After settling check both edges on each side for extra bends. Use cheek for face clearance. Requires editor control and Allow project files. Check humanoit_inspect for files=true first.',
+    description:'Propose a new editable cut from a design, no project edit. Read humanoit://hair first. Use scalp-relative mm from approved portraits. For photo paths from reference-hair.py use family reference with explicit locks. Returns a single-use proposal, lock names and estimated signed edge errors before settling. No row means unmeasured. Full strand expansion and validation run on apply. After settling check both edges on each side for extra bends. Read controls for affected names and no-op reasons. Rows and cheek skip explicit paths. For a local change adjust lock points or sections. Requires editor control and Allow project files. Check humanoit_inspect for files=true first.',
     inputSchema:z.strictObject({design:designSchema}),
-    outputSchema:z.strictObject({proposal:token,groups,front:fit,profile:fit,warnings:z.array(z.string()),curls:z.strictObject({changed:z.int(),limited:z.int()}),researchOnly:z.boolean()}),readOnly:true
+    outputSchema:z.strictObject({proposal:token,groups,controls,front:fit,profile:fit,warnings:z.array(z.string()),curls:z.strictObject({changed:z.int(),limited:z.int()}),researchOnly:z.boolean()}),readOnly:true
   },
   humanoit_apply_hair_design:{
     description:'Replace active hair using the last proposal, preserving headwear. Checkpoint first. The cut carries no research-only terms. Undoable. Capture both views after settling. Requires editor control and Allow project files. Check humanoit_inspect for files=true first.',

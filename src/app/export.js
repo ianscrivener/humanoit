@@ -4,6 +4,7 @@ import {confirmExport} from './download.js'
 import {characterNotice,usesCharacterPackage} from '../character/export-source.js'
 import {confirmHairExport,exportGroom,includeHairNotice} from '../hair-studio/export-terms.js'
 import {isRigged} from '../rig/schema.js'
+import {skinExportBlock} from '../clothing/own-skin.js'
 import {boneNames} from '../rig/bone-names.js'
 import {preference} from './preferences.js'
 import {download,slug} from './ui.js'
@@ -48,6 +49,8 @@ export async function exportAsset(ctx,kind,save=download,{names=preference('bone
   const vrm=kind==='vrm'?{version,author}:undefined
   if(!isCharacterFile(kind)&&!['glb','obj','assembly','animation','game','vrm','csv','maps','faceMaps','faceCurves'].includes(kind))
     throw Error('Unsupported export format.')
+  const blocked=skinExportBlock(ctx.s.wardrobe?.items,kind)
+  if(blocked)throw Error(blocked)
   const notice=characterNotice(ctx.runtime?.root,ctx.s,kind)
   if(notice&&!await confirmExport(notice))return false
   const studio=ctx.stage?.figure?.studio

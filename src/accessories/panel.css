@@ -1,0 +1,19 @@
+.aw-panel { display:grid; gap:10px; min-width:0; padding:8px 10px; grid-template-columns:minmax(0,1fr); }
+.aw-panel .line { gap:8px; }
+.aw-panel .select { min-width:0; }
+.aw-panel .line .select { width:62%; }
+.aw-panel .aw-number { min-width:0; width:78px; text-align:right; border:1px solid #594c44; background:#211d1b; color:inherit; border-radius:4px; padding:4px; font-variant-numeric:tabular-nums; }
+.aw-vector,.aw-actions,.aw-piece,.aw-byline,.aw-track,.aw-clock,.aw-vector label { display:flex; align-items:center; gap:6px; }
+.aw-vector { max-width:74%; }
+.aw-vector label { min-width:0; font-size:11px; gap:2px; }
+.aw-vector .aw-number { width:100%; }
+.aw-list { border:1px solid #50443e; border-radius:6px; padding:3px; max-height:180px; overflow:auto; }
+.aw-piece .aw-label { flex:1; min-width:0; text-align:left; padding:5px 8px; border-radius:4px; justify-content:flex-start; }
+.aw-label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.aw-label[aria-pressed=true] { background:#51362b; color:#ffb18e; }
+.aw-byline,.aw-clock { color:#baa998; font-size:12px; justify-content:space-between; }
+.aw-track { width:65%; justify-content:flex-end; }
+.aw-clock span,.aw-track span { min-width:42px; font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
+.aw-actions button { flex:1 1 auto; }
+.aw-panel input[type=range] { appearance:auto; min-width:0; flex:1; cursor:pointer; accent-color:#dd8f6a; }
+.aw-panel .section-inner { display:grid; gap:6px; grid-template-columns:minmax(0,1fr); }

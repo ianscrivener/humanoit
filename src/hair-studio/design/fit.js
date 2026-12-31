@@ -1,20 +1,27 @@
 import {smooth} from '../../portrait/surface.js'
 import {curlPaths} from '../lock-curl.js'
 import {library} from './library.js'
+import {envelope} from './sections.js'
 import {designSchema} from './schema.js'
 
 // Cheap orthographic envelope of lock centerlines plus approximate radii.
 // Compare signed left/right errors separately. Never infer Z from front X.
+// Section paths are always explicit, so their projected edges can be
+// reused during the optimizer. Curl can change them afterwards.
+function estimates(locks){
+  return locks.map(l=>l.sections?{...l,points:envelope(l)}:l)
+}
 function errors(locks,rows,axis){
   return rows.map(([y,left,right])=>{
     let lo=Infinity,hi=-Infinity
-    for(const {points,width,depth} of locks){
+    for(const {points,width,depth,sections} of locks){
       for(let i=1;i<points.length;i++){
         const a=points[i-1],b=points[i]
         if((a[1]-y)*(b[1]-y)>0)continue
         const t=(y-a[1])/(b[1]-a[1]||1)
         const x=a[axis]+t*(b[axis]-a[axis])
-        const r=(axis===0?width*.32:depth*.55)*(1-.65*smooth(.62,1,(i-1+t)/(points.length-1)))
+        const edge=axis===0?3:4
+        const r=sections?a[edge]+t*(b[edge]-a[edge]):(axis===0?width*.32:depth*.55)*(1-.65*smooth(.62,1,(i-1+t)/(points.length-1)))
         lo=Math.min(lo,x-r);hi=Math.max(hi,x+r)
       }
     }
@@ -61,7 +68,10 @@ function smoothEdits(paths,axis,prior,straight){
     }
   }
 }
-function fitAxis(locks,rows,axis,fixed,straight=false){
+function outcome(affected,reason){
+  return affected.length?{affected}:{affected,reason}
+}
+function fitAxis(locks,rows,axis,fixed,straight,controls,key){
   const before=errors(locks,rows,axis)
   let current=before
   if(rows.length){
@@ -101,7 +111,10 @@ function fitAxis(locks,rows,axis,fixed,straight=false){
       }
       current=next
     }
-  }
+    const moved=paths.filter(l=>l.points.some(p=>prior.get(p)!==p[axis])).map(l=>l.name)
+    controls[key]=outcome(moved,!paths.length?'explicit-paths':
+      before.every(([,l,r])=>l===null&&r===null)?'uncovered':'no-improvement')
+  }else controls[key]=outcome([],'not-requested')
   return {before:summary(before),after:summary(current)}
 }
 export function designHair(input){
@@ -114,29 +127,40 @@ export function designHair(input){
   const straight=['bob','straight'].includes(spec.family)&&(spec.wave??1)<=4
   // Deform the inner sweep before fitting, so the slope constraint
   // also applies to adjustments suggested by the settled photo review.
+  const cheek=[]
   if(spec.cheek){
     for(const lock of locks){
       if(fixed.has(lock.name)||!/(frame|side|support|detail)/.test(lock.name))continue
+      let moved=false
       for(const p of lock.points.slice(1)){
+        const x=p[0]
         const weight=smooth(25,70,p[2])*(1-smooth(78,98,Math.abs(p[0])))
         p[0]+=Math.sign(p[0])*spec.cheek*weight*smooth(-47,34,-p[1])*(1-smooth(33,110,-p[1]))
+        if(x!==p[0])moved=true
       }
+      if(moved)cheek.push(lock.name)
     }
   }
-  const front=fitAxis(locks,spec.front??[],0,fixed,straight)
-  const profile=fitAxis(locks,spec.profile??[],2,fixed)
+  const controls={explicit:[...fixed],cheek:outcome(cheek,spec.cheek===undefined?'not-requested':
+    spec.cheek===0?'zero':fixed.size===locks.length?'explicit-paths':'outside-region')}
+  const outline=estimates(locks)
+  const front=fitAxis(outline,spec.front??[],0,fixed,straight,controls,'front')
+  const profile=fitAxis(outline,spec.profile??[],2,fixed,false,controls,'profile')
   const warnings=[]
   if(spec.family==='reference')
     warnings.push('Reference paths only. Check the part, fringe, turns and tips in both settled views. Shape settings and edge rows do not move these locks.')
   else if(fixed.size===locks.length)
     warnings.push('All locks are explicit. Family, wave, period, turnIn and outline fitting cannot change them. Use curl or edit the named paths.')
+  const original=spec.curl&&locks.map(l=>l.points)
   const curls=spec.curl?curlPaths(locks,spec.curl):{changed:0,limited:0}
+  controls.curl=outcome(spec.curl?locks.filter((l,i)=>l.points!==original[i]).map(l=>l.name):[],'not-requested')
   if(curls.changed){
-    front.after=summary(errors(locks,spec.front??[],0))
-    profile.after=summary(errors(locks,spec.profile??[],2))
+    const curled=estimates(locks)
+    front.after=summary(errors(curled,spec.front??[],0))
+    profile.after=summary(errors(curled,spec.profile??[],2))
     if(curls.limited)warnings.push('Curl pitch increased on long locks to stay within the strand resolution.')
   }
-  return {recipe:{name,seed,color,rootColor,accent,version:1,locks},front,profile,warnings,curls}
+  return {recipe:{name,seed,color,rootColor,accent,version:1,locks},front,profile,warnings,curls,controls}
 }
 export function finishDesign(groom,spec){
   Object.assign(groom,{width:spec.width??42,gloss:spec.gloss??31,tipFullness:spec.tipFullness??43,rootFade:10,strandDepth:spec.strandDepth??62,frizz:spec.frizz??6,

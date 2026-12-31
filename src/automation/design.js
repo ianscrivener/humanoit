@@ -2,7 +2,8 @@ import {CommandError} from './errors.js'
 import {preference} from '../app/preferences.js'
 import {saveAsset} from '../app/storage.js'
 import {setHairStyle} from '../hair-studio/library.js'
-import {authorHair} from '../hair-studio/author.js'
+import {authorHair,parseLockRecipe} from '../hair-studio/author.js'
+import {lockFrames} from '../hair-studio/design/sections.js'
 import {designHair,finishDesign} from '../hair-studio/design/fit.js'
 import {encodeAsset} from '../hair-studio/import.js'
 import {researchHair} from '../hair-studio/export-terms.js'
@@ -30,6 +31,10 @@ function verify(ctx,token,guard){
   return record
 }
 export function cleanup(ctx){drafts.delete(ctx)}
+function planError(error){
+  if(/^Unknown curl group|^No curlable locks/.test(error.message))throw new CommandError(error.message)
+  throw new CommandError('Invalid lock recipe. Check omissions, unique names, group count, root positions and path spacing.')
+}
 export async function run(ctx,name,args,{guard}){
   if(ctx.s.engine!=='epic')throw new CommandError('Use a MetaHuman character for Hair Studio.')
   if(name==='humanoit_measure_hair_guides'){
@@ -46,18 +51,19 @@ export async function run(ctx,name,args,{guard}){
     let plan
     try{
       plan=designHair(args.design)
-      authorHair(plan.recipe)
-    }catch(error){
-      if(/^Unknown curl group|^No curlable locks/.test(error.message))throw new CommandError(error.message)
-      throw new CommandError('Invalid lock recipe. Check omissions, unique names, group count, root positions and path spacing.')
-    }
+      // Check paths and frames now. Expand and validate all followers only
+      // when applying the selected proposal, before any asset is saved.
+      for(const lock of parseLockRecipe(plan.recipe).rows)lockFrames(lock)
+    }catch(error){planError(error)}
     return {proposal:remember(ctx,args.design),groups:plan.recipe.locks.map(l=>l.name),
-      front:plan.front,profile:plan.profile,curls:plan.curls,warnings:plan.warnings,researchOnly:false}
+      controls:plan.controls,front:plan.front,profile:plan.profile,curls:plan.curls,warnings:plan.warnings,researchOnly:false}
   }
   if(name==='humanoit_apply_hair_design'){
     const {design}=verify(ctx,args.proposal,guard)
     if(!design)throw new CommandError('Create a new proposal before replacing the hairstyle.')
-    const {data,groom,color,name:title}=authorHair(designHair(design).recipe)
+    let built
+    try{built=authorHair(designHair(design).recipe)}catch(error){planError(error)}
+    const {data,groom,color,name:title}=built
     finishDesign(groom,design)
     const item=await saveAsset(encodeAsset(data),title)
     verify(ctx,args.proposal,guard)

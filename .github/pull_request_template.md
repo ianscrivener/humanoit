@@ -1,5 +1,7 @@
 <!-- Please set the base branch to dev before submitting. Maintainers use main for releases. -->
 
+<!-- Change type: bug, enhancement, documentation, maintenance, or test-only. Maintainers may apply the matching label. -->
+
 ## What changed and why?
 
 <!-- Link the issue if there is one. For visible changes, include a screenshot you can share. -->

@@ -1,9 +1,25 @@
 import {characterProblem} from '../character/support.js'
 import {framePoints} from '../head/projection.js'
 import {surfaceFamily,templates} from './definitions.js'
+import {wearerProblem} from './garment-wearer.js'
+import {skinProblem} from './own-skin.js'
 
 const available={status:'available',reason:'The character supplies the measurements for this garment.'}
 const unsupported=reason=>({status:'unsupported',reason})
+
+// Whether this body can wear a garment with its own skin. Asked on every frame.
+const checked=new WeakMap()
+function ownProblem(body,model,geometry){
+  const {skin,wearer}=geometry??{}
+  if(!skin)return ''
+  const {jointNames}=body,count=wearer?model.positions.length/3:0
+  let known=checked.get(geometry)
+  if(known?.jointNames!==jointNames||known.count!==count){
+    const problem=wearer&&wearerProblem(body,wearer,count)||skinProblem(body,skin)
+    checked.set(geometry,known={jointNames,count,problem})
+  }
+  return known.problem
+}
 
 export function hasWaistTape(model){
   const waist=model.tapes?.waist
@@ -13,6 +29,8 @@ export function hasWaistTape(model){
 export function garmentSupport(body,model,item,engine){
   const problem=characterProblem(body,engine)
   if(problem)return problem
+  const own=ownProblem(body,model,item.geometry)
+  if(own)return unsupported(own)
   const {type}=item,family=surfaceFamily(item)
   if(family==='tailored'&&(type==='beanie'||type==='glasses')){
     const {landmarks,headRanges,jointNames}=body,n=model.positions?.length/3

@@ -64,3 +64,15 @@ test('a blocked or full cache still permits editing, and old private study keys 
   assert.throws(()=>directFile('Addons/footsie2/fit.bin'),/Unknown/)
   assert.throws(()=>directFile('Addons/faces/unknown.face'),/Unknown/)
 })
+
+test('missing local face files explain setup while hosted failures keep the network hint',async t=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,'location')
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'location',original);else delete globalThis.location})
+  t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:502}))
+  const {directFile}=await import('../../src/platform/library-cache.js?missing-face')
+  globalThis.location={hostname:'localhost'}
+  await assert.rejects(directFile('Addons/faces/sora-05.face'),/npm run setup:local -- --faces-only/)
+  await assert.rejects(directFile('Addons/faces/lexi.face'),/npm run setup:local -- --faces-only/)
+  globalThis.location.hostname='humanoit.dev'
+  await assert.rejects(directFile('Addons/faces/sora-05.face'),/Check your connection/)
+})

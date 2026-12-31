@@ -1,8 +1,8 @@
-import {RigidClothingError} from '../clothing/project-geometry.js'
-import {addGarment,createWardrobe,normalizeWardrobe,packWardrobe} from '../clothing/wardrobe.js'
+import {byteArray,GarmentFileError,readGarmentFile} from '../clothing/garment-file.js'
+import {RigidClothingError,SkinRecordError} from '../clothing/project-geometry.js'
+import {addGarment,createWardrobe} from '../clothing/wardrobe.js'
 import {checkWardrobeSize} from '../clothing/wardrobe-size.js'
 import {garmentSlot} from '../clothing/definitions.js'
-import {materialFields} from '../clothing/shader-settings.js'
 import {readZmod} from '../clothing/wardrobe-zmod.js'
 import {applyZfab} from '../clothing/wardrobe-zfab.js'
 import {CommandError} from './errors.js'
@@ -32,59 +32,11 @@ export function collect(transfer,{s,origin},{version,format,id,region,chunk},map
     return {version,nextOffset:upload.offset}
   }
   if(upload.offset%4)throw new CommandError('Incomplete garment upload. Supply the full base64 file.')
-  const encoded=upload.parts.join(''),binary=atob(encoded)
-  if(mapKey)return {binary,encoded}
+  const encoded=upload.parts.join('')
+  if(mapKey)return {encoded}
+  const binary=atob(encoded)
   if(binary.length>maxBytes)throw new CommandError('Choose a garment file up to 32 MB.')
   return byteArray(binary)
-}
-
-function byteArray(binary){
-  const bytes=new Uint8Array(binary.length)
-  for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i)
-  return bytes
-}
-
-export async function decodeMap(raw,header){
-  const mime=raw.startsWith('\x89PNG\r\n\x1a\n')?'png':raw.startsWith('\xff\xd8\xff')?'jpeg':
-    raw.startsWith('RIFF')&&raw.slice(8,12)==='WEBP'?'webp':null
-  if(!mime||header!==undefined&&header!=='data:image/'+mime+';base64')throw new CommandError('Invalid garment image format.')
-  const buffer=byteArray(raw)
-  const bitmap=await createImageBitmap(new Blob([buffer],{type:'image/'+mime})).catch(()=>null)
-  if(!bitmap)throw new CommandError('Could not decode a garment texture.')
-  const {width,height}=bitmap
-  bitmap.close()
-  return {width,height,mime}
-}
-
-async function readGarment(bytes,signal){
-  const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
-  if(!Array.isArray(data?.items)||data.items.length!==1)
-    throw new CommandError('Upload one saved .garment.json with exactly one item.')
-  if(data.maps?.length>64)throw new CommandError('Use up to 64 distinct garment maps.')
-  const wardrobe=normalizeWardrobe(data)
-  const item=wardrobe.items[0]
-  for(const [region,{material}] of Object.entries(item.regions)){
-    const original=data.items[0].regions?.[region]?.material
-    for(const {type,key} of materialFields(material.shader,material.knitVersion)){
-      if(type==='texture'&&original?.[key]&&!material[key])
-        throw new CommandError('Use embedded PNG, JPEG or WebP garment maps. Paths and external images cannot be imported.')
-    }
-  }
-  // The native importer resolves map references and filters material fields.
-  // Check the remaining embedded raster data before the renderer sees it.
-  const {maps=[]}=packWardrobe(wardrobe)
-  if(maps.length>64)throw new CommandError('Use up to 64 distinct garment maps.')
-  let pixels=0
-  for(const map of maps){
-    signal.throwIfAborted()
-    const [header,payload]=map.split(',')
-    const raw=atob(payload)
-    const {width,height}=await decodeMap(raw,header)
-    pixels+=width*height
-    if(Math.max(width,height)>4096||pixels>32e6)
-      throw new CommandError('Use garment maps up to 4096 px and 32 megapixels total.')
-  }
-  return item
 }
 
 export function ready(ctx,version){
@@ -112,7 +64,8 @@ async function prepare(s,bytes,{format,id,region='whole'},signal){
   const receipt={}
   const item=format==='zmod'?readZmod(bytes,({omittedJoins,skippedParts})=>{
     Object.assign(receipt,{omittedJoins,skippedParts})
-  }):await readGarment(bytes,signal)
+  }):await readGarmentFile(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),
+    {signal,maxMaps:64,maxPixels:32e6})
   checkPattern(item)
   // addGarment can hide previous footwear. Detach those layer headers
   // first so a rejected import cannot change their visibility.
@@ -151,7 +104,7 @@ export async function run(ctx,name,args,{signal,guard,transfer=ctx}){
     transfers.delete(transfer)
     signal.throwIfAborted()
     if(error instanceof CommandError)throw error
-    if(error instanceof RigidClothingError)throw new CommandError(error.message)
+    if(error instanceof RigidClothingError||error instanceof SkinRecordError||error instanceof GarmentFileError)throw new CommandError(error.message)
     throw new CommandError('Invalid or unsupported .'+args.format+' file. Check the data and upload again from offset 0.')
   }
 }

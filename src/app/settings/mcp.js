@@ -1,3 +1,4 @@
+import {translate} from '../i18n/engine.js'
 import {web} from '../../platform/host.js'
 import {mcpLauncher} from '../../platform/companion.js'
 import {attr,button,div,h,icon,info,span,toggle} from '../ui.js'
@@ -29,7 +30,7 @@ export function mcpPage(session,handoff){
   function grant(scope,label,details){
     const toggleRow=toggle(label,false,allowed=>{
       const who=session.paired?'the connected assistant':'your saved assistant'
-      if(allowed&&session.linked&&!window.confirm('Allow '+who+' to '+details+'?')){
+      if(allowed&&session.linked&&!window.confirm(translate('Allow '+who+' to '+details+'?'))){
         input.checked=false
         return
       }

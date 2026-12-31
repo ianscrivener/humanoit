@@ -1,3 +1,5 @@
+import {readGarmentFile} from '../../src/clothing/garment-file.js'
+import {pngTexture} from './texture-fixture.mjs'
 import test from 'node:test'
 import {templateOptions} from './project-geometry-fixture.mjs'
 import assert from 'node:assert/strict'
@@ -7,6 +9,7 @@ import {
   syncRegions,resetRegion,resetGarment,defaultRegion,normalizeWardrobe,packWardrobe
 } from '../../src/clothing/wardrobe.js'
 import {mirrorPanel} from '../../src/clothing/pattern.js'
+import {decodedTextureBudget,rgbaMipBytes,maxDecodedMaps,garmentTextureRole,rigidShoeMaterial} from '../../src/clothing/texture-budget.js'
 
 test('legacy projects stay unchanged; each template survives JSON and packed project round trips',()=>{
   assert.equal(normalizeWardrobe(),undefined)
@@ -129,7 +132,7 @@ test('panel edits track stable IDs and inherit the master cloth while preserving
 
 test('shared images are stored once in the archive, restored to each material, and never written back to the live item',()=>{
   const w=createWardrobe(),item=addGarment(w,'dress')
-  const image='data:image/png;base64,'+'AAAB'.repeat(4096)
+  const image=pngTexture(64,64)
   editRegion(item,'whole','material','normalMap',image)
   editRegion(item,'front','material','colorMap',image)
   duplicateGarment(w)
@@ -158,7 +161,7 @@ test('loading bounds author controls, rejects ambiguous records and drops unknow
   assert.equal(clean.regions.band.fit.height,72)
   assert.equal(clean.regions.band.material.colorMap,'')
   assert.equal(clean.regions.band.physical.selfCollision,true)
-  assert.throws(()=>normalizeWardrobe({...w,version:3}),/version/)
+  assert.throws(()=>normalizeWardrobe({...w,version:4}),/version/)
   assert.throws(()=>normalizeWardrobe({...w,items:[item,item]}),/duplicate/)
   assert.throws(()=>normalizeWardrobe({...w,items:[{...item,id:'__proto__'}]}),/ID/)
   assert.throws(()=>createGarment('constructor'),/type/)
@@ -240,4 +243,80 @@ test('finger bands can reach the anatomical base crease without extending toe or
   resetRegion(item,'whole')
   assert.equal(item.regions.whole.fit.height,0)
   assert.equal(resetGarment(w,item.id).regions.whole.fit.height,0)
+})
+
+test('real compressed 4K mixed-role material set round-trips; aggregate and side caps stay bounded',()=>{
+ const w=createWardrobe(),item=addGarment(w,'stocking')
+ const a=pngTexture(4096,4096,10),b=pngTexture(4096,4096,20),c=pngTexture(4096,4096,30),d=pngTexture(4096,4096,40)
+ Object.assign(item.regions.leg.material,{colorMap:a,normalMap:a,roughnessMap:b,occlusionMap:c,opacityMap:d,opacity:1,opacityCutout:true})
+ const packed=packWardrobe(w)
+ assert.equal(packed.maps.length,4)
+ assert.deepEqual(normalizeWardrobe(JSON.parse(JSON.stringify(packed))),w)
+ const budget=decodedTextureBudget()
+ budget.material(item.regions.leg.material,{type:item.type,region:'leg'})
+ assert.equal(budget.bytes,4*rgbaMipBytes(4096,4096)+4*4096*4096)
+ assert.ok(budget.bytes<maxDecodedMaps)
+ // Hidden layers still count: they can become visible without reimport.
+ const other=addGarment(w,'stocking')
+ other.visible=false
+ other.regions.leg.material.colorMap=pngTexture(4096,4096,50)
+ other.regions.leg.material.normalMap=pngTexture(4096,4096,60)
+ assert.throws(()=>packWardrobe(w),/decoded project budget/)
+ assert.throws(()=>normalizeWardrobe(structuredClone(w)),/decoded project budget/)
+ other.regions.leg.material.normalMap=''
+ assert.doesNotThrow(()=>packWardrobe(w))
+ const rejected=structuredClone(packed)
+ rejected.maps.push(pngTexture(4097,1))
+ assert.throws(()=>normalizeWardrobe(rejected),/4096/)
+})
+
+test('texture estimator matches color/data/cutout cache roles and counts shared resources once',()=>{
+ const uri=pngTexture(32,32,10),m={colorMap:uri,normalMap:uri,opacityMap:uri,opacity:1,shader:'leather'}
+ const budget=decodedTextureBudget()
+ assert.equal(garmentTextureRole('opacityMap',m,rigidShoeMaterial('projectProp','shoe')),'cutout')
+ budget.material(m,{type:'projectProp',region:'shoe'})
+ const expected=2*rgbaMipBytes(32,32)+4*32*32
+ assert.equal(budget.bytes,expected)
+ budget.material(m,{type:'projectShoes',region:'left'})
+ budget.material({...m,opacity:.5},{type:'projectProp',region:'shoe'})
+ assert.equal(budget.bytes,expected) // data role already exists
+ const blendOnly=decodedTextureBudget()
+ blendOnly.material({opacityMap:uri,opacity:.5})
+ assert.equal(blendOnly.bytes,rgbaMipBytes(32,32))
+ const cutoutOnly=decodedTextureBudget()
+ cutoutOnly.material({opacityMap:uri,opacity:1,opacityCutout:true})
+ assert.equal(cutoutOnly.bytes,4*32*32)
+})
+
+test('standalone garment imports re-encode each distinct map once while saved project images remain intact',async t=>{
+  const original={document:globalThis.document,createImageBitmap:globalThis.createImageBitmap}
+  t.after(()=>Object.assign(globalThis,original))
+  const w=createWardrobe(),item=addGarment(w,'stocking')
+  const a=pngTexture(4096,4096,1),b=pngTexture(4096,4096,2)
+  Object.assign(item.regions.leg.material,{colorMap:a,normalMap:b})
+  item.regions.band.material.colorMap=a
+  const data=packWardrobe(w)
+  let opened=0,closed=0,canvas
+  globalThis.createImageBitmap=async()=>{
+    assert.equal(opened,closed)
+    opened++
+    return {width:4096,height:4096,close(){closed++}}
+  }
+  globalThis.document={createElement:()=>canvas={
+    getContext:()=>({drawImage(){}}),toDataURL:()=>opened===1?b:a
+  }}
+  await assert.rejects(readGarmentFile(data,{maxPixels:32e6}),/32 megapixels/)
+  assert.equal(opened,0)
+  const imported=await readGarmentFile(data)
+  assert.equal(opened,2)
+  assert.equal(closed,2)
+  assert.equal(canvas.width+canvas.height,0)
+  assert.equal(imported.regions.leg.material.colorMap,b)
+  assert.equal(imported.regions.band.material.colorMap,b)
+  assert.equal(imported.regions.leg.material.normalMap,a)
+  assert.deepEqual(normalizeWardrobe(data),w)
+  assert.equal(opened,2)
+  globalThis.createImageBitmap=async()=>{throw Error('private file')}
+  await assert.rejects(readGarmentFile(data),/Could not decode/)
+  assert.deepEqual(normalizeWardrobe(data),w)
 })

@@ -2,6 +2,7 @@ import {nightDesigns} from './night.js'
 import {includedAccessories,conflicts,garmentSlot} from './definitions.js'
 import {starter} from '../content/starter.js'
 import {addGarment,createGarment,createWardrobe,editRegion,moveGarment,setFabric} from './wardrobe.js'
+import {sewnPreset,sewnRegions} from './sewn-presets.js'
 import {applySheerKnit} from './stocking-material.js'
 import {dyeNightTights} from './night-hosiery.js'
 import {applyKnifePleats} from './pleated-skirt.js'
@@ -38,19 +39,25 @@ const outsideIn=['eyes','hat','neck','collar','belt','ribbon','coat','feet','dre
 const depthOf=type=>outsideIn.indexOf(garmentSlot(type)??type)
 
 const alternatives={
-  sweater:['sandTop'],pleats:['sandShorts'],
-  sandTop:['sandTop','sweater','jacket'],sandShorts:['sandShorts','skirt']
+  sweater:['sandTop','dressShirt'],pleats:['sandShorts'],
+  // Fitted coats are cut close to the skin and leave no room for loose cloth.
+  dressShirt:['sandTop','sweater','jacket','motoJacket','checkShirt'],motoJacket:['dressShirt'],checkShirt:['dressShirt'],
+  sandTop:['sandTop','sweater','jacket','dressShirt'],sandShorts:['sandShorts','skirt']
 }
 
-export function addGarmentPreset(state,kind){
+// A sewn preset layers and conflicts like the fitted garment it resembles.
+const sewnAs=item=>item.type==='custom'?findPreset(item.preset)?.sewn:undefined
+const layerType=item=>sewnAs(item)??item.type
+
+export function addGarmentPreset(state,kind,wearer){
   const preset=findPreset(kind)
   if(!preset)throw Error('Choose a valid garment preset.')
   if(preset.accessory)return addAccessory(state,preset)
   const w=state.wardrobe??=createWardrobe()
   // Keep the starter pieces as editable alternatives when changing looks.
-  const item=addGarment(w,preset.type,{name:preset.name,preset:kind})
+  const item=addGarment(w,preset.type,preset.sewn?sewnPreset(preset,wearer):{name:preset.name,preset:kind})
   for(const other of w.items){
-    if(other!==item&&(alternatives[kind]?.includes(other.type)||conflicts(item.type,other.type)))other.visible=false
+    if(other!==item&&(alternatives[kind]?.includes(sewnAs(other)?other.preset:other.type)||conflicts(layerType(item),layerType(other))))other.visible=false
   }
   state.look.clothing=true
   state.look.shade='studio'
@@ -61,9 +68,9 @@ export function addGarmentPreset(state,kind){
   if(kind==='pleats'||preset.slot==='bottom'||preset.slot==='dress')state.look.skirt=false
   // Insert beneath outer pieces even if tights are added last. Never
   // reorder layers the user already arranged.
-  const depth=depthOf(item.type)
+  const depth=depthOf(layerType(item))
   const index=w.items.findLastIndex(i=>{
-    const layer=depthOf(i.type)
+    const layer=depthOf(layerType(i))
     return layer>=0&&layer<depth
   })
   if(index>0)moveGarment(w,item.id,index)
@@ -111,7 +118,9 @@ function configure(item,kind,knitVersion=2){
 // Legacy garments without a preset still use their original template defaults.
 export function presetRegions(item){
   if(item.accessory)return createGarment(item.type,{id:item.id,accessory:item.accessory}).regions
-  if(findPreset(item.preset)?.type!==item.type)return
+  const preset=findPreset(item.preset)
+  if(preset?.type!==item.type)return
+  if(preset.sewn)return item.pattern&&sewnRegions(item)
   const base=createGarment(item.type,{id:item.id})
   // A reset retains each region's chosen response, including legacy tights.
   configure(base,item.preset,key=>item.regions[key].material.knitVersion??1)

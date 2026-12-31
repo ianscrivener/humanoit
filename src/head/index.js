@@ -17,6 +17,7 @@ import {shapeCrowns,styleSmile} from './dental-identity.js'
 import {neckBlend} from './neck.js'
 import {createSupport} from './support.js'
 import {jawFit} from './jaw.js'
+import {proportionFit} from './proportions.js'
 import {smileCorrective,cheekCorrective} from './smile.js'
 import {lipContact} from './lip-contact.js'
 import {facialActions} from './performance.js'
@@ -171,7 +172,7 @@ export async function loadHead(data,options={}){
   let relax,unfiltered,smoothingKey,fieldState
   const calibration=jawCalibration(db)
   const support=createSupport(calibration.model,anchor)
-  const sculpt=createAnatomy(db,anchor),jaw=jawFit(calibration.model,anchor),orbit=ocularFit(db,anchor)
+  const sculpt=createAnatomy(db,anchor),jaw=jawFit(calibration.model,anchor),orbit=ocularFit(db,anchor),proportion=proportionFit(calibration.model,anchor)
   let socket,patches,wrapped
   const layout={dnaToAnchor:db.fit,lashBase:base.slice(LIDS*3),blinkLeft:db.raw.indexOf('eyeBlinkL'),blinkRight:db.raw.indexOf('eyeBlinkR'),teethBase:base.slice(HEAD*3,LEFT*3),eyeLeftBase:base.slice(LEFT*3,RIGHT*3),eyeRightBase:base.slice(RIGHT*3,LIDS*3),teeth:db.teethFaces,toothUV:db.toothUV,eyeLeft:db.eyeLeftFaces,eyeRight:db.eyeRightFaces,
     lashAtlas:{vertex:db.lashAtlasVertex,faces:db.lashAtlasFaces,uv:db.lashAtlasUV,fans:db.lashFans},
@@ -232,7 +233,7 @@ export async function loadHead(data,options={}){
     return Object.hasOwn(allPresets,id)||!!nativeIdentity(db,id)
   }
   function fitShape(base,{anatomy,precision:points,wrap,neckInfluence}){
-    const structure=jaw(base,anatomy)
+    const structure=proportion(jaw(base,anatomy),anatomy)
     const shaped=sculpt(calibration.place(base,support(structure,anatomy)),anatomy)
     const eyes=orbit(rig.browRest(shaped,anatomy),anatomy)
     if(wrap){
@@ -313,6 +314,7 @@ export async function loadHead(data,options={}){
     if(db.jointNames?.length!==JOINTS)throw Error('The face binding tables need to be refreshed.')
     const fit=neutral(settings),base=delta
     return {...fit,jointNames:db.jointNames.slice(),mask:db.mask.slice(),transform:db.fit.slice(),
+      jawPins:layout.jaws.flatMap(frame=>frame.ids),
       ...(db.fieldOffsets&&{fieldOffsets:db.fieldOffsets.slice(),fieldIds:db.fieldIds.slice(),fieldGains:db.fieldGains.slice()}),
       channels:(raw,output)=>rig.channels(base,styleSmile(db,raw,settings.smileStyle),output,settings.anatomy),raw:pose=>express(settings.faceFidelity===true?{...pose,faceFidelity:true}:pose,fit.head,base)}
   }

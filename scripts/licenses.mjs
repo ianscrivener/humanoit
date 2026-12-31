@@ -24,6 +24,7 @@ export function notices(){
     if(!files.length)throw Error('Missing notice for '+name)
     for(const file of files)sections.push(read(join(dir,file)).trim())
   }
+  sections.push('\nHumanoit Plugin Suite · articulated accessories\n',read('src/accessories/LICENSE').trim())
   return {'Humanoit.txt':read('LICENSE'),'Dependencies.txt':sections.join('\n')+'\n'}
 }
 

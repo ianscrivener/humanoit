@@ -1,6 +1,6 @@
 import {Color,Vector2,Vector3} from 'three'
 import {reviewBounds} from '../automation/review-render.js'
-import {solidBackdrop,moods} from '../studio/rig-light.js'
+import {solidBackdrop,moods,sceneRigLook} from '../studio/rig-light.js'
 import {translate} from './i18n/engine.js'
 import {views} from '../studio/view.js'
 import {paintBackground,photo} from './photo.js'
@@ -35,7 +35,7 @@ export function sheetLayout(bounds,size,angles=sheetViews){
 function inkOn(look,transparent){
   if(transparent)return '#7d808a'
   const color=solidBackdrop(look)
-  const dark=color?new Color(color).getHSL({}).l<.28:moods[look.light].deep>.5
+  const dark=color?new Color(color).getHSL({}).l<.28:moods[sceneRigLook(look,false).light].deep>.5
   return dark?'#d9dce3':'#4b4e57'
 }
 

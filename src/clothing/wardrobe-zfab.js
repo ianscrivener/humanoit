@@ -1,4 +1,5 @@
 // Read only the fabric's physical properties from the selected .zfab file.
+import {buttonRegion} from './pattern-buttons.js'
 import {unzipSync} from 'fflate'
 
 const decoder=new TextDecoder('utf-8',{fatal:true})
@@ -122,7 +123,8 @@ export function applyZfab(item,key,bytes){
   if(!item.pattern||!Object.hasOwn(item.regions,key))throw Error('Select a pattern or panel to load a fabric.')
   const source=readZfab(bytes)
   const preview=physicalPreview(source)
-  for(const region of key==='whole'?Object.values(item.regions):[item.regions[key]]){
+  for(const [id,region] of Object.entries(item.regions)){
+    if(key==='whole'?id===buttonRegion&&item.pattern.buttons?.length:id!==key)continue
     region.zfab=structuredClone(source)
     Object.assign(region.physical,preview)
   }

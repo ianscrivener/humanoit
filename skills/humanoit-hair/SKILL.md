@@ -9,6 +9,8 @@ Start with [Humanoit fitting](../humanoit-fitting/SKILL.md). Preserve the exact 
 
 **Beard or mustache from photos?** Follow the [local fit and MCP import](references/beard.md) after final head and lip edits. Fit per-root density, comb and thickness, check lip clearance and review `root-review.png` for cheek conflicts. Add `--shadow` for full-beard contact shadows on a compatible clean copy.
 
+**Choose what to edit before generating strands.** Use a family and measured rows for the bulk. Replace a distinctive lock by name. For entirely traced hair choose `reference`. Run the [private draft and ear-gap example](references/photo.md#correct-one-lock-without-moving-the-root) to inspect both edges before building an archive. Read `controls` in the proposal or report. When rows or cheek skip explicit locks, adjust the named path or its local cross-sections. Keep the root, seed, lock order and allocation fixed.
+
 **Matching specific locks from approved views?** Use [reference reconstruction](references/photo.md#reconstruct-a-reference-hairstyle) with reference-hair.py. Compare automatic paths, trace the missing turns, check each named lock with humanoit_measure_hair_guides and review the settled pair on the actual character. Reserve the curl modifier for an already correct structure.
 
 **New cut from a photo?** Start with the [photo script, nine procedural families and paired editor recipe](references/photo.md). Use the fast draft to test the silhouette and known routes before detailing. Keep the original on a separate checkpoint.

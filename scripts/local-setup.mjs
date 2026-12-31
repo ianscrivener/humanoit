@@ -7,6 +7,10 @@ import {homedir} from 'node:os'
 import {basename,join,resolve,sep} from 'node:path'
 import {createInterface} from 'node:readline/promises'
 import {fileURLToPath} from 'node:url'
+import {contentOrigin,libraryItems,manifestRecord} from '../services/content-catalog.mjs'
+import {downloadVerified} from '../services/package-download.mjs'
+import {readVerified} from '../services/package-store.mjs'
+import files from '../services/pack-files.json' with {type:'json'}
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const defaultSource='https://humanoit.dev/character'
@@ -20,18 +24,20 @@ export function parseArgs(args){
   for(let i=0;i<args.length;i++){
     const arg=args[i]
     if(arg==='--yes')out.yes=true
+    else if(arg==='--faces-only')out.facesOnly=true
     else if(arg==='--accept-terms')out.acceptTerms=true
     else if(arg==='--home'||arg==='--source')out[arg.slice(2)]=args[++i]
     else if(arg.startsWith('--home=')||arg.startsWith('--source='))out[arg.slice(2,arg.indexOf('='))]=arg.slice(arg.indexOf('=')+1)
-    else throw Error('Unknown option '+arg+'. Use --home <directory>, --source <url>, --yes or --accept-terms.')
+    else throw Error('Unknown option '+arg+'. Use --faces-only, --home <directory>, --source <url>, --yes or --accept-terms.')
   }
   return out
 }
 
 // Choosing a directory is not agreement. Only a typed answer or the explicit
 // flag lets the first request leave this computer.
-export async function confirmTerms({accepted=false,ask,log=console.log}){
-  log('The character files include MetaHuman data from Epic Games. Review the publisher terms before downloading:\n'+terms)
+export async function confirmTerms({accepted=false,ask,log=console.log,facesOnly=false}){
+  if(facesOnly)log('Review the Humanoit content terms for Sora 05 and Lexi before downloading:\nhttps://humanoit.dev/licenses/index.html#library')
+  else log('The character files include MetaHuman data from Epic Games. Review the publisher terms before downloading:\n'+terms)
   if(accepted)return
   if(!ask)throw Error('Review the terms, then run again with --accept-terms. Nothing was downloaded.')
   const answer=await ask('Type "I agree" to accept these terms and download: ')
@@ -129,6 +135,22 @@ export async function install({home,source=defaultSource,request=fetch,log=conso
   await mkdir(join(home,'PrivateAssets','Library'),{recursive:true})
 }
 
+// The local browser serves pinned objects by digest, independently of Companion.
+export const facePins=libraryItems.filter(item=>['sora-05','lexi'].includes(item.id))
+  .flatMap(item=>[manifestRecord(item.revision),...item.keys.map(key=>files[key]),...(item.preview?[item.preview]:[])])
+
+export async function installFaces({home,pins=facePins}){
+  const dir=join(home,'PrivateAssets','Library')
+  if(await realpath(dir).catch(()=>null)!==dir)
+    throw Error('Expected the private Library directory. Run npm run setup:local first and check for linked folders.')
+  for(const {bytes,sha256} of pins){
+    const pin={bytes,sha256}
+    try{await readVerified(dir,sha256,pin);continue}
+    catch{/* Repair missing or damaged objects without touching the rest of the library. */}
+    await downloadVerified(join(dir,sha256),{...pin,url:contentOrigin+sha256},()=>{})
+  }
+}
+
 export async function writeEnv(home,envPath=join(root,'.env.local')){
   const old=await readFile(envPath,'utf8').catch(()=>'')
   await writeFile(envPath,setEnvValue(old,'HUMANOIT_PREVIEW_HOME',home))
@@ -152,6 +174,11 @@ async function main(){
   const source=(args.source||defaultSource).replace(/\/$/,'')
   const checkout=await realpath(root)
   let home=args.home
+  if(args.facesOnly){
+    if(args.source)throw Error('Face presets use the Humanoit content library. Omit --source.')
+    home||=process.env.HUMANOIT_HOME||process.env.HUMANOIT_PREVIEW_HOME||await currentHome()
+    if(!home)throw Error('Run npm run setup:local first.')
+  }
   if(!home){
     const folders=['Humanoit','HumanoitAssets'].map(name=>join(homedir(),name))
     const fallback=await defaultHome([await currentHome(),...folders],checkout)
@@ -163,8 +190,13 @@ async function main(){
   if(!parent?.isDirectory())throw Error('The parent directory does not exist: '+resolve(home,'..'))
   home=await realHome(home)
   if(insideCheckout(home,checkout))throw Error('Choose a directory outside the checkout: '+home)
-  console.log('Source: '+source+'\nTarget: '+home)
-  await confirmTerms({accepted:args.acceptTerms,ask:process.stdin.isTTY?question:null})
+  console.log('Source: '+(args.facesOnly?contentOrigin:source)+'\nTarget: '+home)
+  await confirmTerms({facesOnly:args.facesOnly,accepted:args.acceptTerms,ask:process.stdin.isTTY?question:null})
+  if(args.facesOnly){
+    await installFaces({home})
+    console.log('Sora 05 and Lexi are ready. Reload the local editor.')
+    return
+  }
   await install({home,source})
   await writeEnv(home)
   console.log('\nSet HUMANOIT_PREVIEW_HOME in .env.local.\nDONE. Run: npm run dev')

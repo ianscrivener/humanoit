@@ -1,10 +1,13 @@
 import {damageHold,damageRegions} from './definitions.js'
+import {storedMapIds} from './stored-maps.js'
 
 export const MAX_DAMAGE_MARKS=128
 
 // A wardrobe is editable in memory. Choose the minimum file version at
 // each write, including after an undo or when exporting just one garment.
+// Stored maps and the look of the author need version 3.
 export function wardrobeVersion(items){
+  if(items.some(item=>item.author)||storedMapIds(items).length)return 3
   for(const item of items){
     if(item.damageBake!==undefined||item.damageProfile==='staged')return 2
     for(const {damage,material} of Object.values(item.regions??{})){
